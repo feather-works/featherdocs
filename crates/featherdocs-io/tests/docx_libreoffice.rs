@@ -23,6 +23,9 @@ fn o_docx_do_libreoffice_volta_sem_perder() {
     // 1440 twips na primeira seção; a seção em paisagem (sem cabeçalho) grava 0 e não apaga.
     assert_eq!(doc.extras.documento.distancia_cabecalho, 72.0);
     assert_eq!(doc.extras.documento.distancia_rodape, 72.0);
+    // Sem letra na corrida, o cabeçalho tem a do Normal do arquivo (Liberation Serif 12), como no LibreOffice.
+    let cab = &doc.blocos.iter().find_map(|b| b.secao.as_ref()).expect("a primeira seção").cabecalho;
+    assert_eq!((cab.esquerda.as_str(), cab.tamanho, cab.estilo & featherdocs_core::modelo::SERIFA), ("Cabeçalho ZQH", 12.0, featherdocs_core::modelo::SERIFA));
 
     let volta = docx::gravar(&doc).unwrap();
     let corpo = parte(&volta, "word/document.xml");

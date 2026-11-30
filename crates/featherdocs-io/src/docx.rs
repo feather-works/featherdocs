@@ -608,6 +608,8 @@ struct EstilosDocx {
     fontes_do_tema: (String, String),
     /// O que o parágrafo sem estilo (o Normal) traz de alinhamento, espaços e recuos.
     atrib_normal: Atrib,
+    /// A letra do Normal não é a que o FeatherDocs grava (o idioma não conta): o arquivo é de outro programa.
+    letra_propria: bool,
 }
 
 impl EstilosDocx {
@@ -767,8 +769,11 @@ fn estilos_do_word(xml: Option<&[u8]>, tema: String, numeracao: &mut Numeracoes)
         modelo.padrao.por_paragrafo(&lidos.padrao.atrib);
         modelo.padrao.desligados = lidos.padrao.desligados;
     }
+    let mut sem_idioma = lidos.padrao.clone();
+    sem_idioma.fmt.mais.idioma = Familia::default();
+    let letra_propria = !sem_idioma.mesma_aparencia(&embutidos.padrao) || modelo.lista.iter().any(|e| e.codigo == "Normal" && !e.caractere);
     let atrib_normal = modelo.resolvido_do_bloco(&featherdocs_core::modelo::Bloco::novo(0, Conteudo::Paragrafo { texto: Vec::new() })).map(|e| e.paragrafo_do_estilo()).unwrap_or_default();
-    EstilosDocx { mapa: lidos.mapa, ids, modelo, fontes_do_tema, atrib_normal }
+    EstilosDocx { mapa: lidos.mapa, ids, modelo, fontes_do_tema, atrib_normal, letra_propria }
 }
 
 /// Os `w:style w:type="table"` do `styles.xml`, como vieram (os estilos não se aninham).
@@ -1166,6 +1171,15 @@ fn faixa_do_pacote(zip: &mut Zip, caminho: &str, estilos: &EstilosDocx) -> Optio
     let (pasta, nome) = caminho.rsplit_once('/').unwrap_or(("", caminho));
     let rels = parte(zip, &format!("{pasta}/_rels/{nome}.rels")).map(|x| relacoes(&x)).unwrap_or_default();
     let (mut f, ancoras) = ler_faixa(&xml);
+    // Sem letra na corrida, a do Normal do documento (como no Word), não o cinza miúdo do aplicativo.
+    let com_texto = [&f.esquerda, &f.centro, &f.direita].iter().any(|t| !t.is_empty());
+    if com_texto && estilos.letra_propria && f.tamanho == 0.0 && f.estilo == 0 && f.cor == 0 {
+        let normal = estilos.modelo.resolvido_do_bloco(&featherdocs_core::modelo::Bloco::novo(0, Conteudo::Paragrafo { texto: Vec::new() }));
+        if let Some(n) = normal.filter(|n| n.tamanho > 0.0) {
+            (f.estilo, f.tamanho) = (n.bits, n.tamanho);
+            f.cor = if n.cor != 0 { n.cor } else { featherdocs_core::layout::COR_TEXTO };
+        }
+    }
     // O que não cabe nas três posições (tabela, vários parágrafos) fica também em blocos, lidos como o corpo.
     let mut l = Leitor::novo(estilos.clone(), Numeracoes::default(), rels.clone());
     let mut leitor = Reader::from_reader(xml.as_slice());
