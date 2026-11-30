@@ -199,7 +199,7 @@
 - [~] `\footnoterule` `\footnotesep` `\skip\footins`
 - [ ] `\marginpar{}` (nota na margem)
 - [ ] `\marginparwidth` `\marginparsep` `\reversemarginpar`
-- [ ] `\sidenote` / `\marginnote` (`sidenotes`/`marginnote`)
+- [~] `\sidenote` / `\marginnote` (`sidenotes`/`marginnote`/`tufte`): viram nota de rodapé (com número); `\newthought` em versalete
 - [x] `\mpfootnote` (nota em `minipage`)
 - [x] `footmisc` — `bottom` `perpage` `symbol` `stable` `hang` `multiple`
 - [x] `\footnote` repetida com `\footref{}`

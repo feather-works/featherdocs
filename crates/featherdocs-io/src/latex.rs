@@ -1138,10 +1138,10 @@ fn sem_comentarios(fonte: &str) -> String {
 /// O tamanho do `*|código|` depois de `\verb`/`\lstinline` (o delimitador é o primeiro caractere,
 /// que não pode ser `{` nem espaço; o `\lstinline{…}` é argumento comum).
 fn verbatim_na_linha(nome: &str, depois: &str) -> Option<usize> {
-    if !matches!(nome, "verb" | "lstinline") {
+    if !matches!(nome, "verb" | "Verb" | "lstinline") {
         return None;
     }
-    let d = if nome == "verb" { depois.strip_prefix('*').unwrap_or(depois) } else { depois };
+    let d = if nome != "lstinline" { depois.strip_prefix('*').unwrap_or(depois) } else { depois };
     let delim = d.chars().next().filter(|c| !matches!(c, '{' | '[') && !c.is_whitespace() && !c.is_ascii_alphabetic())?;
     let a = delim.len_utf8();
     let f = d[a..].find(delim).filter(|f| !d[a..a + f].contains('\n'))?;
@@ -1529,6 +1529,14 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     }
     macros.entry("legend".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par #1\\par ".into(), ..MacroDef::default() });
     abntex2_capa_e_listas(&mut macros);
+    // As notas na margem do `tufte` e do `marginnote` viram notas de rodapé; os `[…]` são número e deslocamento.
+    // shortcut: a nota de margem ganha número como a de rodapé; um tipo de nota sem número, se pedirem.
+    macros.entry("sidenote".into()).or_insert_with(|| MacroDef { args: 3, corpo: "\\footnote{#3}".into(), padroes: vec![Some(String::new()), Some(String::new())], fim: None });
+    macros.entry("marginnote".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\footnote{#2}".into(), padroes: vec![Some(String::new())], fim: None });
+    for nome in ["newthought", "smallcaps", "allcaps"] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\textsc{#1}".into(), ..MacroDef::default() });
+    }
+    macros.entry("ABNTEXchapterfont".into()).or_default();
     // `\IBGEtab{legenda}{tabela}{fonte}`: tudo no meio, um embaixo do outro.
     // shortcut: a tabela fica na letra do texto (no PDF ela sai reduzida); sem o grupo, o `tabular` é bloco.
     for nome in ["IBGEtab", "ibgetab"] {
@@ -2687,7 +2695,7 @@ impl Inline<'_> {
             }
             // O `\\texttt` com comando dentro (`\\texttt{$\\backslash$}`) se lê; sem, fica como está (o `--` não vira travessão).
             "texttt" if arg.contains(['\\', '$']) => self.com_estilo(CODIGO, arg),
-            "texttt" | "code" | "verb" | "lstinline" => self.texto(arg, CODIGO),
+            "texttt" | "code" | "verb" | "Verb" | "lstinline" => self.texto(arg, CODIGO),
             "MakeUppercase" | "uppercase" => self.trocar_caixa(arg, true),
             "MakeLowercase" | "lowercase" => self.trocar_caixa(arg, false),
             "url" => {
@@ -5183,6 +5191,15 @@ mod testes {
     }
 
     #[test]
+    fn notas_de_margem_do_tufte_e_verb_do_fancyvrb() {
+        let l = ler_na_pasta("\\documentclass{article}\\begin{document}\nUm\\sidenote{lado} dois\\marginnote[-1cm]{margem} \\newthought{Assim} \\Verb|\\x%y| fim.\n\n{\\ABNTEXchapterfont\\large Autor}\n\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let t = l.documento.blocos[0].conteudo.textos()[0];
+        assert_eq!(texto_puro(t), "Um dois Assim \\x%y fim.");
+        assert_eq!(t.iter().filter(|x| matches!(x.marca.as_deref(), Some(Marca::Nota { .. }))).count(), 2, "as duas notas de margem");
+    }
+
+    #[test]
     fn rotulo_curto_do_pacote_enumerate() {
         let lista = |o: &str| {
             let l = ler_na_pasta(&format!("\\documentclass{{article}}\\usepackage{{enumerate}}\\begin{{document}}\\begin{{enumerate}}{o}\n\\item x\n\\end{{enumerate}}\\end{{document}}"), None);
@@ -6063,4 +6080,5 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
