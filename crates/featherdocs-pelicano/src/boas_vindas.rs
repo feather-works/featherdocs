@@ -19,17 +19,27 @@ pub use feather_ui::novidades::Versao;
 
 /// Da mais nova para a mais antiga. A primeira é a desta compilação.
 pub const VERSOES: &[Versao] = &[
-    // A próxima versão (em lote): a data entra quando sair a tag.
     Versao {
-        numero: "0.1.11",
-        data: "16/11/2026",
-        resumo: "Inglês e espanhol completos",
+        numero: "0.2.0",
+        data: "30/11/2026",
+        resumo: "Trabalhos em LaTeX e documentos do LibreOffice como no original",
         ilustracao: Ilustracao::Atualizacao,
         destaques: &[
+            ("code", "Trabalhos em LaTeX abrem prontos", "Modelos abnTeX2, currículos (moderncv, altacv), cartas e pseudocódigo abrem como no PDF."),
+            ("table", "Documentos do LibreOffice iguais", "Fontes, tabelas mescladas, listas, cabeçalho, rodapé e notas saem como no LibreOffice."),
+            ("wand", "AutoTexto", "Inserir → AutoTexto guarda um trecho formatado e o põe em qualquer documento."),
             ("world", "Inglês e espanhol completos", "Primeiros passos, menu Arquivos, recuperação, atalhos e gráficos agora mudam de língua."),
         ],
         tambem: &[
             "As dicas dos botões do painel de comentários e os avisos dos diálogos também seguem a língua escolhida.",
+            "Ir para a página (Ctrl+G) leva o cursor ao começo da página escolhida.",
+            "Fotos do celular entram em pé e mantêm o perfil de cor.",
+            "Meta de caracteres ao lado da meta de palavras, contada na barra de status.",
+            "Botão direito numa tabela → Abrir no FeatherSheet.",
+            "No PDF, o texto depois de aspas em itálico não fica mais encavalado.",
+            "Referência de página dentro de nota de rodapé mostra o número da página.",
+            "Markdown: alinhamento das colunas, tarefas, subitens e quebras de linha vão e voltam.",
+            "Um .docx corrompido abre com aviso de erro em vez de fechar o aplicativo.",
         ],
     },
     Versao {

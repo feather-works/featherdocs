@@ -1272,5 +1272,20 @@
  "Tabela aberta no FeatherSheet (uma cópia: o documento não muda).": "Tabla abierta en FeatherSheet (una copia: el documento no cambia).",
  "Abrir no FeatherSheet": "Abrir en FeatherSheet",
  "O FeatherSheet não foi encontrado. Instale pelo site da FeatherWorks.": "No se encontró FeatherSheet. Instálelo desde el sitio de FeatherWorks.",
- "Não foi possível abrir o FeatherSheet: {}": "No se pudo abrir FeatherSheet: {}"
+ "Não foi possível abrir o FeatherSheet: {}": "No se pudo abrir FeatherSheet: {}",
+ "Trabalhos em LaTeX e documentos do LibreOffice como no original": "Trabajos en LaTeX y documentos de LibreOffice como en el original",
+ "Trabalhos em LaTeX abrem prontos": "Los trabajos en LaTeX se abren listos",
+ "Modelos abnTeX2, currículos (moderncv, altacv), cartas e pseudocódigo abrem como no PDF.": "Plantillas abnTeX2, currículos (moderncv, altacv), cartas y pseudocódigo se abren como en el PDF.",
+ "Documentos do LibreOffice iguais": "Documentos de LibreOffice iguales",
+ "Fontes, tabelas mescladas, listas, cabeçalho, rodapé e notas saem como no LibreOffice.": "Fuentes, tablas combinadas, listas, encabezado, pie y notas salen como en LibreOffice.",
+ "AutoTexto": "Autotexto",
+ "Inserir → AutoTexto guarda um trecho formatado e o põe em qualquer documento.": "Insertar → Autotexto guarda un fragmento con formato y lo pone en cualquier documento.",
+ "Ir para a página (Ctrl+G) leva o cursor ao começo da página escolhida.": "Ir a la página (Ctrl+G) lleva el cursor al comienzo de la página elegida.",
+ "Fotos do celular entram em pé e mantêm o perfil de cor.": "Las fotos del móvil entran derechas y conservan el perfil de color.",
+ "Meta de caracteres ao lado da meta de palavras, contada na barra de status.": "Meta de caracteres junto a la meta de palabras, contada en la barra de estado.",
+ "Botão direito numa tabela → Abrir no FeatherSheet.": "Clic derecho en una tabla → Abrir en FeatherSheet.",
+ "No PDF, o texto depois de aspas em itálico não fica mais encavalado.": "En el PDF, el texto después de comillas en cursiva ya no se superpone.",
+ "Referência de página dentro de nota de rodapé mostra o número da página.": "Una referencia de página dentro de una nota al pie muestra el número de página.",
+ "Markdown: alinhamento das colunas, tarefas, subitens e quebras de linha vão e voltam.": "Markdown: la alineación de columnas, tareas, subelementos y saltos de línea van y vuelven.",
+ "Um .docx corrompido abre com aviso de erro em vez de fechar o aplicativo.": "Un .docx dañado se abre con un aviso de error en vez de cerrar la aplicación."
 }

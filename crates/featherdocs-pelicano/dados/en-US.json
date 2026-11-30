@@ -1272,5 +1272,20 @@
  "Tabela aberta no FeatherSheet (uma cópia: o documento não muda).": "Table opened in FeatherSheet (a copy: the document does not change).",
  "Abrir no FeatherSheet": "Open in FeatherSheet",
  "O FeatherSheet não foi encontrado. Instale pelo site da FeatherWorks.": "FeatherSheet was not found. Install it from the FeatherWorks site.",
- "Não foi possível abrir o FeatherSheet: {}": "Could not open FeatherSheet: {}"
+ "Não foi possível abrir o FeatherSheet: {}": "Could not open FeatherSheet: {}",
+ "Trabalhos em LaTeX e documentos do LibreOffice como no original": "LaTeX papers and LibreOffice documents as in the original",
+ "Trabalhos em LaTeX abrem prontos": "LaTeX papers open ready",
+ "Modelos abnTeX2, currículos (moderncv, altacv), cartas e pseudocódigo abrem como no PDF.": "abnTeX2 templates, CVs (moderncv, altacv), letters and pseudocode open as in the PDF.",
+ "Documentos do LibreOffice iguais": "LibreOffice documents look the same",
+ "Fontes, tabelas mescladas, listas, cabeçalho, rodapé e notas saem como no LibreOffice.": "Fonts, merged tables, lists, header, footer and notes come out as in LibreOffice.",
+ "AutoTexto": "AutoText",
+ "Inserir → AutoTexto guarda um trecho formatado e o põe em qualquer documento.": "Insert → AutoText saves formatted text and puts it in any document.",
+ "Ir para a página (Ctrl+G) leva o cursor ao começo da página escolhida.": "Go to page (Ctrl+G) puts the cursor at the start of the chosen page.",
+ "Fotos do celular entram em pé e mantêm o perfil de cor.": "Phone photos go in upright and keep their color profile.",
+ "Meta de caracteres ao lado da meta de palavras, contada na barra de status.": "Character goal beside the word goal, counted in the status bar.",
+ "Botão direito numa tabela → Abrir no FeatherSheet.": "Right-click a table → Open in FeatherSheet.",
+ "No PDF, o texto depois de aspas em itálico não fica mais encavalado.": "In the PDF, text after italic quotes no longer overlaps.",
+ "Referência de página dentro de nota de rodapé mostra o número da página.": "A page reference inside a footnote shows the page number.",
+ "Markdown: alinhamento das colunas, tarefas, subitens e quebras de linha vão e voltam.": "Markdown: column alignment, tasks, sub-items and line breaks survive a round trip.",
+ "Um .docx corrompido abre com aviso de erro em vez de fechar o aplicativo.": "A damaged .docx opens with an error message instead of closing the app."
 }
