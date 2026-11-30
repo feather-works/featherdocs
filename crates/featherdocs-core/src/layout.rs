@@ -1319,7 +1319,9 @@ fn celulas_da_linha(linha: &[Vec<Trecho>], g: &GradeDaTabela, cabecalho: bool, i
     let tb = &props.bordas;
     for (c, celula) in compostas.into_iter().enumerate() {
         let x0 = g.xs[c];
-        let pc = props.celula(indice_linha, c).or_else(|| props.encoberta_por(indice_linha, c));
+        // O interior da mescla horizontal leva as bordas da célula que a começa (no Word, só ela tem propriedades).
+        let origem = g.mesclagens.iter().find(|m| m.contem(indice_linha, c)).map_or(c, |m| m.coluna);
+        let pc = props.celula(indice_linha, c).or_else(|| props.celula(indice_linha, origem)).or_else(|| props.encoberta_por(indice_linha, c));
         if let Some(f) = pc.map(|p| p.fundo).filter(|f| *f != 0) {
             let n = g.mesclagens.iter().find(|m| m.contem(indice_linha, c)).map_or(1, |m| m.colunas);
             if !interior(c) {
@@ -1364,13 +1366,15 @@ fn celulas_da_linha(linha: &[Vec<Trecho>], g: &GradeDaTabela, cabecalho: bool, i
             saida.deco.push(divisa(fio, x0, total, g.xs[c + 1], total));
         }
         // A de cima: na primeira linha, a da tabela; nas outras, só a que a célula definiu (por cima da de baixo da vizinha).
+        // A célula encoberta (mescla vertical) não tem divisa em cima: é o meio da célula de cima.
+        let encoberta = props.encoberta_por(indice_linha, c).is_some();
         let cima_propria = pc.and_then(|p| p.bordas.cima.as_ref());
-        if indice_linha == 0 || cima_propria.is_some() {
+        if !encoberta && (indice_linha == 0 || cima_propria.is_some()) {
             let fio = fio_do_lado(cima_propria, tb.cima.as_ref(), padrao);
             saida.deco.push(divisa(fio, x0, 0.0, g.xs[c + 1], 0.0));
         }
     }
-    let ultima_pc = props.celula(indice_linha, colunas - 1);
+    let ultima_pc = props.celula(indice_linha, colunas - 1).or_else(|| props.encoberta_por(indice_linha, colunas - 1));
     saida.deco.push(divisa(fio_do_lado(ultima_pc.and_then(|p| p.bordas.direita.as_ref()), tb.direita.as_ref(), padrao), x_fim, 0.0, x_fim, total));
     saida
 }
@@ -2015,6 +2019,23 @@ fn compor_bloco(c: &Conteudo, a: &Atrib, limite: f32, en: &Entorno, mesclagens: 
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn mescla_do_word_leva_as_bordas_da_celula_que_a_comeca() {
+        use crate::modelo::{BordasDeTabela, PropsCelula};
+        // Como o LibreOffice grava: a tabela sem fio, cada célula com o dela; A1B1 mesclada, C1C2 na vertical.
+        let fio = |e: &str| Some(FioDeBorda { estilo: e.into(), espessura: 4, cor: 0 });
+        let todos = |e: &str| BordasDeTabela { cima: fio(e), esquerda: fio(e), baixo: fio(e), direita: fio(e), dentro_h: fio(e), dentro_v: fio(e) };
+        let celula = |linha, coluna, linhas| PropsCelula { linha, coluna, linhas, bordas: todos("single"), ..PropsCelula::default() };
+        let props = PropsTabela { bordas: todos("nil"), celulas: vec![celula(0, 0, 1), celula(0, 2, 2)], ..PropsTabela::default() };
+        let linhas = vec![vec![vec![Trecho::simples("A1B1")], vec![], vec![Trecho::simples("C")]], vec![vec![Trecho::simples("A2")], vec![Trecho::simples("B2")], vec![]]];
+        let mescla = [MesclagemTabela { linha: 0, coluna: 0, colunas: 2 }];
+        let lay = compor_em_tabela(&Conteudo::Tabela { cabecalho: false, linhas }, &Atrib::default(), 300.0, &Entorno::default(), &mescla, &props);
+        let em_cima = |l: &Linha| l.deco.iter().filter(|d| matches!(d, Deco::Traco { y1, y2, .. } if *y1 == 0.0 && *y2 == 0.0)).count();
+        assert_eq!(em_cima(&lay.linhas[0]), 3, "o interior da mescla (B1) tem o fio de cima de A1");
+        assert_eq!(em_cima(&lay.linhas[1]), 0, "o meio de C1C2 não tem divisa");
+        assert!(matches!(lay.linhas[1].deco.last(), Some(Deco::Traco { .. })), "a direita de C2 é o fio de C1");
+    }
 
     fn par(texto: &str) -> LayoutBloco {
         compor(&Conteudo::Paragrafo { texto: vec![Trecho::simples(texto)] }, &Atrib::default(), 200.0)
