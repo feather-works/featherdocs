@@ -842,7 +842,7 @@ fn texto_formatado(trechos: &[Trecho], b: &Base, a: &Atrib) -> Vec<Linha> {
     } else {
         decorar(&mut linhas, esq, util, a);
     }
-    prender_notas(&mut linhas, trechos, b.largura_da_pagina());
+    prender_notas(&mut linhas, trechos, b.largura_da_pagina(), b.extra & SERIFA);
     linhas
 }
 
@@ -872,12 +872,12 @@ fn acomodar_formulas(altura: &mut f32, base: &mut f32, pedacos: &mut [Pedaco]) {
 pub const CORPO_NOTA: f32 = 9.0;
 
 /// Compõe o texto de cada nota do parágrafo e o prende à linha onde está a chamada dela.
-fn prender_notas(linhas: &mut [Linha], trechos: &[Trecho], largura_pagina: f32) {
+fn prender_notas(linhas: &mut [Linha], trechos: &[Trecho], largura_pagina: f32, familia: u8) {
     let mut pos = 0;
     for t in trechos {
         let k = linhas.iter().rposition(|l| l.de <= pos).unwrap_or(0);
         match (t.marca.as_deref(), linhas.get_mut(k)) {
-            (Some(Objeto::Nota { fim, texto }), Some(l)) => l.notas.push(NotaComposta { fim: *fim, linhas: compor_nota(&t.rotulo, texto, largura_pagina), desl: pos, coluna: None }),
+            (Some(Objeto::Nota { fim, texto }), Some(l)) => l.notas.push(NotaComposta { fim: *fim, linhas: compor_nota(&t.rotulo, texto, largura_pagina, familia), desl: pos, coluna: None }),
             (Some(Objeto::Comentario { id, fim: false }), Some(l)) => l.comentarios.push(*id),
             _ => {}
         }
@@ -885,13 +885,14 @@ fn prender_notas(linhas: &mut [Linha], trechos: &[Trecho], largura_pagina: f32) 
     }
 }
 
-/// O texto de uma nota: corpo menor, o número sobrescrito na frente (fora do texto).
-pub fn compor_nota(numero: &str, texto: &[Trecho], largura_pagina: f32) -> Vec<Linha> {
+/// O texto de uma nota: corpo menor, o número sobrescrito na frente (fora do texto), na família
+/// (`SERIFA`) da letra do parágrafo que a chama.
+pub fn compor_nota(numero: &str, texto: &[Trecho], largura_pagina: f32, familia: u8) -> Vec<Linha> {
     // Uma nota dentro de nota não existe: o texto dela não traz objetos.
     let limpo: Vec<Trecho> = texto.iter().filter(|t| t.marca.is_none()).cloned().collect();
-    let b = Base::novo(CORPO_NOTA, 0, COR_TEXTO, 0.0, largura_pagina);
+    let b = Base::novo(CORPO_NOTA, familia, COR_TEXTO, 0.0, largura_pagina);
     let tam_num = CORPO_NOTA * 0.65;
-    let recuo = largura(numero, 0, tam_num) + 3.0;
+    let recuo = largura(numero, familia, tam_num) + 3.0;
     let mut linhas = texto_formatado(&limpo, &b, &Atrib { entrelinha: 1.0, ..Atrib::default() });
     for l in &mut linhas {
         for p in &mut l.pedacos {
@@ -901,7 +902,7 @@ pub fn compor_nota(numero: &str, texto: &[Trecho], largura_pagina: f32) -> Vec<L
     }
     if let Some(l) = linhas.first_mut() {
         let y = l.base;
-        l.pedacos.insert(0, Pedaco { x: 0.0, y, texto: numero.to_string(), estilo: 0, tamanho: tam_num, cor: COR_TEXTO, desloc: CORPO_NOTA * 0.35, ..Pedaco::default() });
+        l.pedacos.insert(0, Pedaco { x: 0.0, y, texto: numero.to_string(), estilo: familia, tamanho: tam_num, cor: COR_TEXTO, desloc: CORPO_NOTA * 0.35, ..Pedaco::default() });
     }
     linhas
 }
@@ -2022,6 +2023,16 @@ fn compor_bloco(c: &Conteudo, a: &Atrib, limite: f32, en: &Entorno, mesclagens: 
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn nota_tem_a_familia_do_paragrafo_que_a_chama() {
+        let nota = Objeto::Nota { fim: false, texto: vec![Trecho::simples("nota")] };
+        let chamada = Trecho { rotulo: "1".into(), marca: Some(Box::new(nota)), ..Trecho::simples("\u{fffc}") };
+        let estilo = Estilo { bits: SERIFA, tamanho: 12.0, ..Estilo::default() };
+        let lay = compor_em(&Conteudo::Paragrafo { texto: vec![Trecho::simples("Texto"), chamada] }, &Atrib::default(), 300.0, &Entorno { numero: None, estilo: Some(&estilo) });
+        let nota = &lay.linhas[0].notas[0].linhas[0];
+        assert!(nota.pedacos.iter().all(|p| p.estilo & SERIFA != 0), "{:?}", nota.pedacos);
+    }
 
     #[test]
     fn mescla_do_word_leva_as_bordas_da_celula_que_a_comeca() {

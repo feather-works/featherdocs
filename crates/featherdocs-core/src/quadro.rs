@@ -316,7 +316,10 @@ impl Sessao {
         }
         if let Some((topo, _)) = self.paginas[pagina].notas_fim.iter().find(|(_, r)| r.is_none()) {
             let y = cfg.margem_sup + topo + crate::objetos::TITULO_DAS_NOTAS * 0.6;
-            e.texto(cfg.margem_esq, y, 15.0, crate::modelo::NEGRITO, COR_TEXTO, self.titulo_das_notas());
+            // Na família das notas que ele encabeça (a serifada do documento do Word ou do LaTeX).
+            let primeira = self.paginas[pagina].notas_fim.iter().find_map(|(_, r)| self.nota_composta((*r)?));
+            let familia = primeira.and_then(|n| n.linhas.first()?.pedacos.first()).map_or(0, |p| p.estilo & crate::modelo::SERIFA);
+            e.texto(cfg.margem_esq, y, 15.0, crate::modelo::NEGRITO | familia, COR_TEXTO, self.titulo_das_notas());
         }
     }
 
