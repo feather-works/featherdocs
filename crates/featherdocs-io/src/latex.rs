@@ -320,8 +320,26 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     }
     titulos_em_bloco(&mut doc, preambulo, capitulo);
     lista_de_referencias_inteira(&mut doc, &corpo_expandido);
-    secoes_sem_faixas(&mut doc);
+    paginas(&mut doc);
     doc
+}
+
+/// O acabamento das páginas: as seções sem faixas e as quebras repetidas.
+fn paginas(doc: &mut Documento) {
+    secoes_sem_faixas(doc);
+    sem_quebras_repetidas(doc);
+}
+
+/// Como no LaTeX, a quebra logo depois de outra (`\\clearpage\\newpage`) ou no começo do documento não
+/// faz página em branco.
+fn sem_quebras_repetidas(doc: &mut Documento) {
+    let mut antes_quebra = true;
+    doc.blocos.retain(|b| {
+        let quebra = matches!(b.conteudo, Conteudo::QuebraDePagina);
+        let fica = !(quebra && antes_quebra);
+        antes_quebra = matches!(b.conteudo, Conteudo::QuebraDePagina | Conteudo::QuebraDeSecao { .. });
+        fica
+    });
 }
 
 /// A seção que a quebra do `\\textual` fecha (a pré-textual) tem o papel do documento e nem cabeçalho nem rodapé.
@@ -4444,6 +4462,10 @@ impl<'a> Analisador<'a> {
                 self.i += k;
             }
         }
+        // Com capítulos, as referências e o índice são um `\\chapter*`: começam numa página nova.
+        if nome != "nocite" && self.ctx.capitulo {
+            self.push_bloco(Conteudo::QuebraDePagina);
+        }
         match nome {
             "printindex" => self.push_bloco(Conteudo::IndiceRemissivo),
             "nocite" => {}
@@ -4544,7 +4566,8 @@ impl<'a> Analisador<'a> {
     /// capítulos, numa página nova.
     fn parte(&mut self, n: usize) -> bool {
         let de = self.saida.len();
-        if self.ctx.capitulo && self.saida.last().is_some_and(|b| !matches!(b.conteudo, Conteudo::QuebraDePagina)) {
+        // Também no começo de um ambiente (o `\\partapendices` dentro do `apendicesenv`): a quebra repetida sai no fim.
+        if self.ctx.capitulo {
             self.push_bloco(Conteudo::QuebraDePagina);
         }
         if !self.divisao(n, 1) {
@@ -5717,6 +5740,14 @@ mod testes {
         assert_eq!(d.blocos.iter().filter(|b| b.atrib.legenda == 1).count(), 2, "{:?}", tipos(&d));
         let ultimo = d.blocos.iter().rev().find_map(|b| b.conteudo.textos().first().map(|t| texto_puro(t))).unwrap();
         assert_eq!(ultimo, "Ver 1 e 2.");
+        // Com capítulos, as referências e a parte dentro de um ambiente abrem página; quebra repetida não faz página em branco.
+        let d = ler("\\documentclass{abntex2}\\begin{document}\\chapter{A}Texto.\\clearpage\\newpage\n\\bibliography{x}\n\\begin{apendicesenv}\\partapendices\\chapter{B}Mais.\\end{apendicesenv}\\end{document}");
+        let t = tipos(&d);
+        let pos = |n: &str| t.iter().position(|x| x == n).unwrap();
+        assert_eq!(t[pos("bibliografia") - 1], "quebra_de_pagina", "{t:?}");
+        let apendices = d.blocos.iter().position(|b| b.conteudo.textos().first().is_some_and(|x| texto_puro(x) == "Apêndices")).unwrap();
+        assert_eq!(t[apendices - 1], "quebra_de_pagina", "{t:?}");
+        assert!(!t.windows(2).any(|w| w[0] == "quebra_de_pagina" && w[1] == "quebra_de_pagina") && t[0] != "quebra_de_pagina", "{t:?}");
         // O `\\textual` do abntex2 fecha a seção pré-textual, sem rodapé (as páginas contam, sem número).
         let d = ler("\\documentclass{abntex2}\\begin{document}\\pretextual Capa.\\cleardoublepage\\textual\\chapter{A}Texto.\\end{document}");
         let q = d.blocos.iter().find(|b| matches!(b.conteudo, Conteudo::QuebraDeSecao { .. })).expect("quebra de seção");
@@ -6638,6 +6669,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 
