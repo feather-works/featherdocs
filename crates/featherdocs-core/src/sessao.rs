@@ -283,6 +283,37 @@ impl Sessao {
         }
     }
 
+    /// Seções seguidas com o mesmo papel se paginam juntas (a quebra contínua fica na mesma página);
+    /// papel diferente começa noutra página, com a altura dele.
+    fn paginar_secoes(&mut self, layouts: &[Arc<LayoutBloco>], marcas: &[Option<String>], cfgs: &[ConfigPagina], secao_de: &[usize]) {
+        self.paginas.clear();
+        let mut de = 0;
+        while de < layouts.len() {
+            let cfg = cfgs[secao_de[de]];
+            let ate = (de..layouts.len()).find(|&i| cfgs[secao_de[i]] != cfg).unwrap_or(layouts.len());
+            let (colunas, _, passo) = self.doc.colunas_em(&cfg);
+            // shortcut: as notas de fim saem no fim de cada trecho de papel próprio, não só no fim do documento.
+            let mut paginas = crate::paginacao::paginar_em_colunas(&layouts[de..ate], &marcas[de..ate], cfg.altura_util(), colunas, passo);
+            alinhar_na_vertical(&mut paginas, cfg.altura_util(), self.doc.extras.vertical);
+            // A quebra de seção no fim do trecho já abriu a página seguinte; o papel novo abre a dele.
+            if ate < layouts.len() && paginas.len() > 1 && paginas.last().is_some_and(|p| p.fatias.is_empty() && p.notas_fim.is_empty()) {
+                paginas.pop();
+            }
+            for p in &mut paginas {
+                p.cfg = cfg;
+                p.fatias.iter_mut().for_each(|f| f.bloco += de);
+                p.notas.iter_mut().for_each(|n| n.bloco += de);
+                p.notas_fim.iter_mut().filter_map(|(_, n)| n.as_mut()).for_each(|n| n.bloco += de);
+                p.secao = p.fatias.first().map_or(secao_de[de], |f| secao_de[f.bloco]);
+            }
+            self.paginas.extend(paginas);
+            de = ate;
+        }
+        if self.paginas.is_empty() {
+            self.paginas.push(crate::paginacao::Pagina { cfg: self.doc.pagina, ..Default::default() });
+        }
+    }
+
     fn compor_e_paginar(&mut self) {
         // O papel de cada seção: os blocos se compõem na largura dela e se paginam na altura dela.
         let cfgs: Vec<ConfigPagina> = (0..self.total_de_secoes()).map(|k| self.cfg_da_secao(k)).collect();
@@ -358,82 +389,16 @@ impl Sessao {
                             if antigo.is_some() {
                                 self.recompostos.push(b.id);
                             }
-                            let lay = Arc::new(match c {
-                                Conteudo::Tabela { linhas, .. } if !b.latex.is_empty() => {
-                                    let mut t = crate::layout::tabela_latex(linhas, &b.latex, limite, &b.mesclagens, &b.atrib);
-                                    // Como no LaTeX, a tabela que cabe numa página não se parte; a maior quebra linha a linha.
-                                    let cfg = cfgs[secao_de[i]];
-                                    if t.linhas.iter().map(|l| l.altura).sum::<f32>() <= cfg.altura - cfg.margem_sup - cfg.margem_inf {
-                                        t.minimo_antes = t.linhas.len();
-                                    }
-                                    t
-                                }
-                                Conteudo::Item { nivel, texto, .. } if rotulo.is_some() => {
-                                    let negrito = if b.latex.starts_with('b') { crate::modelo::NEGRITO } else { 0 };
-                                    let a_direita = b.latex.split_once('|').is_some_and(|(e, _)| e.contains('d'));
-                                    crate::layout::item_com_rotulo(*nivel, texto, limite, &b.atrib, rotulo.as_deref().unwrap_or(""), negrito, a_direita)
-                                }
-                                // O espaço de dentro da caixa (`topo=9`, ver `caixa_de_blocos` do leitor do LaTeX).
-                                Conteudo::Paragrafo { .. } if b.latex.starts_with("topo=") => {
-                                    let mut l = crate::layout::compor_em_mesclada(c, &b.atrib, limite, &Entorno { numero: numero.as_deref(), estilo }, &b.mesclagens);
-                                    crate::layout::acolchoar_em_cima(&mut l, b.latex[5..].parse().unwrap_or(0.0));
-                                    l
-                                }
-                                Conteudo::Codigo { linguagem, codigo } if !b.latex.is_empty() => crate::layout::codigo_latex(linguagem, codigo, &b.latex, limite, &b.atrib),
-                                // O `quote` do LaTeX: texto normal, recuado dos dois lados (o `b.latex` diz quanto).
-                                Conteudo::Citacao { texto } if !b.latex.is_empty() => {
-                                    let recuo = b.latex.parse::<f32>().unwrap_or(25.0);
-                                    let a = Atrib { recuo_esq: b.atrib.recuo_esq + recuo, recuo_dir: b.atrib.recuo_dir + recuo, ..b.atrib.clone() };
-                                    crate::layout::compor_em(&Conteudo::Paragrafo { texto: texto.clone() }, &a, limite, &Entorno { numero: None, estilo: None })
-                                }
-                                _ => crate::layout::compor_em_tabela(c, &b.atrib, limite, &Entorno { numero: numero.as_deref(), estilo }, &b.mesclagens, &b.tabela),
-                            });
+                            let lay = Arc::new(compor_bloco(b, rotulo.as_deref(), numero.as_deref(), estilo, limite, cfgs[secao_de[i]]));
                             self.cache.insert(b.id, (assinatura, Arc::clone(&lay)));
                             lay
                         }
                     }
                 }
             };
-            // A legenda de figura em cima da imagem (ABNT) não fica no pé da página sem ela.
-            let imagem_depois = matches!(self.doc.blocos.get(i + 1).map(|p| &p.conteudo), Some(Conteudo::Imagem { .. }));
-            // E a imagem não fica no pé da página sem a legenda dela embaixo.
-            let legenda_depois = self.doc.blocos.get(i + 1).is_some_and(|p| p.atrib.legenda == 1 && matches!(p.conteudo, Conteudo::Paragrafo { .. }));
-            let junto = (b.atrib.legenda == 1 && imagem_depois) || (matches!(b.conteudo, Conteudo::Imagem { .. }) && legenda_depois);
-            let lay = if junto && !lay.manter_com_proximo {
-                Arc::new(crate::layout::LayoutBloco { manter_com_proximo: true, ..(*lay).clone() })
-            } else {
-                lay
-            };
-            layouts.push(lay);
+            layouts.push(junto_da_legenda(&self.doc.blocos, i, lay));
         }
-        // Seções seguidas com o mesmo papel se paginam juntas (a quebra contínua fica na mesma página);
-        // papel diferente começa noutra página, com a altura dele.
-        self.paginas.clear();
-        let mut de = 0;
-        while de < layouts.len() {
-            let cfg = cfgs[secao_de[de]];
-            let ate = (de..layouts.len()).find(|&i| cfgs[secao_de[i]] != cfg).unwrap_or(layouts.len());
-            let (colunas, _, passo) = self.doc.colunas_em(&cfg);
-            // shortcut: as notas de fim saem no fim de cada trecho de papel próprio, não só no fim do documento.
-            let mut paginas = crate::paginacao::paginar_em_colunas(&layouts[de..ate], &marcas[de..ate], cfg.altura_util(), colunas, passo);
-            alinhar_na_vertical(&mut paginas, cfg.altura_util(), self.doc.extras.vertical);
-            // A quebra de seção no fim do trecho já abriu a página seguinte; o papel novo abre a dele.
-            if ate < layouts.len() && paginas.len() > 1 && paginas.last().is_some_and(|p| p.fatias.is_empty() && p.notas_fim.is_empty()) {
-                paginas.pop();
-            }
-            for p in &mut paginas {
-                p.cfg = cfg;
-                p.fatias.iter_mut().for_each(|f| f.bloco += de);
-                p.notas.iter_mut().for_each(|n| n.bloco += de);
-                p.notas_fim.iter_mut().filter_map(|(_, n)| n.as_mut()).for_each(|n| n.bloco += de);
-                p.secao = p.fatias.first().map_or(secao_de[de], |f| secao_de[f.bloco]);
-            }
-            self.paginas.extend(paginas);
-            de = ate;
-        }
-        if self.paginas.is_empty() {
-            self.paginas.push(crate::paginacao::Pagina { cfg: self.doc.pagina, ..Default::default() });
-        }
+        self.paginar_secoes(&layouts, &marcas, &cfgs, &secao_de);
         self.layouts = layouts;
         self.indices = self.doc.blocos.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
         self.titulo_na_pagina.clear();
@@ -883,4 +848,53 @@ fn nome_do_papel(p: &ConfigPagina) -> &'static str {
         .into_iter()
         .find(|n| tamanho_do_papel(n).is_some_and(|(pl, pa)| (pl - l).abs() < 0.5 && (pa - a).abs() < 0.5))
         .unwrap_or("personalizado")
+}
+
+/// O bloco que não depende do resto do documento composto na largura `limite`: tabela e código do
+/// LaTeX, item com rótulo de texto, caixa com espaço em cima, citação recuada e o resto.
+fn compor_bloco(b: &Bloco, rotulo: Option<&str>, numero: Option<&str>, estilo: Option<&Estilo>, limite: f32, cfg: ConfigPagina) -> LayoutBloco {
+    let c = &b.conteudo;
+    match c {
+        Conteudo::Tabela { linhas, .. } if !b.latex.is_empty() => {
+            let mut t = crate::layout::tabela_latex(linhas, &b.latex, limite, &b.mesclagens, &b.atrib);
+            // Como no LaTeX, a tabela que cabe numa página não se parte; a maior quebra linha a linha.
+            if t.linhas.iter().map(|l| l.altura).sum::<f32>() <= cfg.altura - cfg.margem_sup - cfg.margem_inf {
+                t.minimo_antes = t.linhas.len();
+            }
+            t
+        }
+        Conteudo::Item { nivel, texto, .. } if rotulo.is_some() => {
+            let negrito = if b.latex.starts_with('b') { crate::modelo::NEGRITO } else { 0 };
+            let a_direita = b.latex.split_once('|').is_some_and(|(e, _)| e.contains('d'));
+            crate::layout::item_com_rotulo(*nivel, texto, limite, &b.atrib, rotulo.unwrap_or(""), negrito, a_direita)
+        }
+        // O espaço de dentro da caixa (`topo=9`, ver `caixa_de_blocos` do leitor do LaTeX).
+        Conteudo::Paragrafo { .. } if b.latex.starts_with("topo=") => {
+            let mut l = crate::layout::compor_em_mesclada(c, &b.atrib, limite, &Entorno { numero: numero, estilo }, &b.mesclagens);
+            crate::layout::acolchoar_em_cima(&mut l, b.latex[5..].parse().unwrap_or(0.0));
+            l
+        }
+        Conteudo::Codigo { linguagem, codigo } if !b.latex.is_empty() => crate::layout::codigo_latex(linguagem, codigo, &b.latex, limite, &b.atrib),
+        // O `quote` do LaTeX: texto normal, recuado dos dois lados (o `b.latex` diz quanto).
+        Conteudo::Citacao { texto } if !b.latex.is_empty() => {
+            let recuo = b.latex.parse::<f32>().unwrap_or(25.0);
+            let a = Atrib { recuo_esq: b.atrib.recuo_esq + recuo, recuo_dir: b.atrib.recuo_dir + recuo, ..b.atrib.clone() };
+            crate::layout::compor_em(&Conteudo::Paragrafo { texto: texto.clone() }, &a, limite, &Entorno { numero: None, estilo: None })
+        }
+        _ => crate::layout::compor_em_tabela(c, &b.atrib, limite, &Entorno { numero: numero, estilo }, &b.mesclagens, &b.tabela),
+    }
+}
+
+/// A legenda de figura em cima da imagem (ABNT) não fica no pé da página sem ela, e a imagem não fica
+/// no pé da página sem a legenda dela embaixo.
+fn junto_da_legenda(blocos: &[Bloco], i: usize, lay: Arc<LayoutBloco>) -> Arc<LayoutBloco> {
+    let b = &blocos[i];
+    let imagem_depois = matches!(blocos.get(i + 1).map(|p| &p.conteudo), Some(Conteudo::Imagem { .. }));
+    let legenda_depois = blocos.get(i + 1).is_some_and(|p| p.atrib.legenda == 1 && matches!(p.conteudo, Conteudo::Paragrafo { .. }));
+    let junto = (b.atrib.legenda == 1 && imagem_depois) || (matches!(b.conteudo, Conteudo::Imagem { .. }) && legenda_depois);
+    if junto && !lay.manter_com_proximo {
+        Arc::new(LayoutBloco { manter_com_proximo: true, ..(*lay).clone() })
+    } else {
+        lay
+    }
 }

@@ -264,12 +264,20 @@ fn carta_timbrada(m: Montagem, le: Letra, cor: u32) -> Montagem {
         .par("**Nome do responsável**\nCargo", forte).entrelinha(1.3)
 }
 
-/// O documento do modelo `id`; `None` se não existe.
-pub fn criar(id: &str) -> Option<Documento> {
-    use Alinhamento::{Centro, Direita, Justificado};
-    let corpo_j = |m: Montagem, t: &str| m.par(t, CORPO).alinhado(Justificado).entrelinha(1.3).depois(8.0);
-    let secao = |m: Montagem, t: &str, cor: u32| m.titulo(2, t, l(14.0, cor).b()).antes(16.0).depois(6.0);
-    let d = match id {
+/// O parágrafo de texto corrido dos modelos: justificado, entrelinha 1,3.
+fn corpo_j(m: Montagem, t: &str) -> Montagem {
+    m.par(t, CORPO).alinhado(Alinhamento::Justificado).entrelinha(1.3).depois(8.0)
+}
+
+/// O título de seção dos modelos, na cor deles.
+fn secao(m: Montagem, t: &str, cor: u32) -> Montagem {
+    m.titulo(2, t, l(14.0, cor).b()).antes(16.0).depois(6.0)
+}
+
+/// O papel em branco, os timbrados e o orçamento.
+fn timbrados(id: &str) -> Option<Documento> {
+    use Alinhamento::Direita;
+    Some(match id {
         "em-branco" => Documento::vazio(),
         "timbrado" => {
             let formas = r##"<rect width="595.28" height="96" fill="#2e2d4d"/><path d="M462 0 H595.28 V96 H492 Z" fill="#f25c54"/>
@@ -333,6 +341,14 @@ pub fn criar(id: &str) -> Option<Documento> {
                 .par("Aprovado por: ______________________________   Data: ___/___/______", l(10.0, MARINHO)).antes(46.0)
                 .fim("Orçamento")
         }
+        _ => return None,
+    })
+}
+
+/// O comunicado e a carta.
+fn avisos_e_cartas(id: &str) -> Option<Documento> {
+    use Alinhamento::Direita;
+    Some(match id {
         "comunicado" => {
             let formas = r##"<rect width="595.28" height="104" fill="#e3f2f0"/><path d="M0 104 C120 130 220 84 340 104 S520 124 595.28 100 V104 H0 Z" fill="#e3f2f0"/>
                 <circle cx="40" cy="20" r="34" fill="#f4b942"/><circle cx="300" cy="22" r="6" fill="#f25c54"/><circle cx="330" cy="70" r="4" fill="#1f8a84"/>
@@ -380,6 +396,14 @@ pub fn criar(id: &str) -> Option<Documento> {
                 .par("Designer de Produto", l(10.0, CORAL))
                 .fim("Carta")
         }
+        _ => return None,
+    })
+}
+
+/// O relatório e o currículo.
+fn relatorio_e_curriculo(id: &str) -> Option<Documento> {
+    use Alinhamento::Centro;
+    Some(match id {
         "relatorio" => {
             let capa = svg(
                 r##"<rect width="595.28" height="560" fill="#2e2d4d"/>
@@ -465,6 +489,14 @@ pub fn criar(id: &str) -> Option<Documento> {
                 .apply(|m| etiquetas(m, &[&["Pesquisa com usuários", "Protótipos", "Sistemas de design"], &["Figma", "Acessibilidade", "Inglês avançado"]]))
                 .fim("Currículo")
         }
+        _ => return None,
+    })
+}
+
+/// A proposta, o folheto, o convite e a ata.
+fn comerciais(id: &str) -> Option<Documento> {
+    use Alinhamento::{Centro, Direita};
+    Some(match id {
         "proposta" => {
             let formas = svg(
                 r##"<path d="M300 0 H595.28 V330 Z" fill="#fde7e4"/><path d="M420 0 H595.28 V190 Z" fill="#f25c54"/>
@@ -560,6 +592,14 @@ pub fn criar(id: &str) -> Option<Documento> {
                 .tabela(&[&["Ação", "Responsável", "Prazo"], &["Enviar a proposta revisada", "Ana", "04/11"], &["Revisar o orçamento", "Bruno", "07/11"], &["Marcar a demonstração", "Carla", "10/11"]], &[247.0, 120.0, 100.0], l(10.0, MARINHO), VERDE, VERDE_CLARO)
                 .fim("Ata de reunião")
         }
+        _ => return None,
+    })
+}
+
+/// Os trabalhos da escola e da faculdade.
+fn escolares(id: &str) -> Option<Documento> {
+    use Alinhamento::{Centro, Direita};
+    Some(match id {
         "escolar" => {
             let formas = svg(
                 r##"<rect width="595.28" height="841.89" fill="#fff6e9"/>
@@ -626,6 +666,14 @@ pub fn criar(id: &str) -> Option<Documento> {
                 .apply(|m| corpo_j(m, "A hipótese foi confirmada? O que daria para melhorar se o experimento fosse repetido?"))
                 .fim("Relatório de experimento")
         }
+        _ => return None,
+    })
+}
+
+/// O fichamento e o trabalho acadêmico.
+fn academicos(id: &str) -> Option<Documento> {
+    use Alinhamento::{Centro, Direita, Justificado};
+    Some(match id {
         "fichamento" => {
             let formas = svg(r##"<rect width="16" height="841.89" fill="#f25c54"/><rect x="16" width="6" height="841.89" fill="#f4b942"/>"##);
             let citacao = |m: Montagem, t: &str, p: &str| {
@@ -685,8 +733,12 @@ pub fn criar(id: &str) -> Option<Documento> {
                 .fim("Trabalho acadêmico")
         }
         _ => return None,
-    };
-    Some(d)
+    })
+}
+
+/// O documento do modelo `id`; `None` se não existe.
+pub fn criar(id: &str) -> Option<Documento> {
+    timbrados(id).or_else(|| avisos_e_cartas(id)).or_else(|| relatorio_e_curriculo(id)).or_else(|| comerciais(id)).or_else(|| escolares(id)).or_else(|| academicos(id))
 }
 
 impl Montagem {

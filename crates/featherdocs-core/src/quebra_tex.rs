@@ -66,10 +66,9 @@ pub(super) fn quebrar(fichas: &mut [Ficha], primeira: f32, limite: f32) -> Optio
     [false, true].into_iter().find_map(|hifenizar| tentar(fichas, &fatores, primeira, limite, hifenizar))
 }
 
-/// Uma volta: sem hifenizar com a `\pretolerance`, hifenizando com a `\tolerance`.
-fn tentar(fichas: &[Ficha], fatores: &[f32], primeira: f32, limite: f32, hifenizar: bool) -> Option<Vec<Vec<Ficha>>> {
-    let tolerancia = if hifenizar { 200.0 } else { 100.0 };
-    // Os itens e, de cada um, a ficha e o pedaço dela (em caracteres).
+/// Os itens do parágrafo (caixas, colas e penalidades do Knuth-Plass) e, de cada um, a ficha e o
+/// pedaço dela (em caracteres).
+fn itens_do_paragrafo(fichas: &[Ficha], fatores: &[f32], hifenizar: bool) -> Vec<(Item, usize, usize, usize)> {
     let mut itens: Vec<(Item, usize, usize, usize)> = Vec::new();
     let mut comeco = true;
     for (k, f) in fichas.iter().enumerate() {
@@ -98,6 +97,13 @@ fn tentar(fichas: &[Ficha], fatores: &[f32], primeira: f32, limite: f32, hifeniz
     let fim = fichas.len();
     itens.push((Item::Cola { w: 0.0, estica: INFINITO, encolhe: 0.0 }, fim, 0, 0));
     itens.push((Item::Pena { w: 0.0, custo: -INFINITO, marcada: false }, fim, 0, 0));
+    itens
+}
+
+/// Uma volta: sem hifenizar com a `\pretolerance`, hifenizando com a `\tolerance`.
+fn tentar(fichas: &[Ficha], fatores: &[f32], primeira: f32, limite: f32, hifenizar: bool) -> Option<Vec<Vec<Ficha>>> {
+    let tolerancia = if hifenizar { 200.0 } else { 100.0 };
+    let itens = itens_do_paragrafo(fichas, fatores, hifenizar);
 
     // As somas antes de cada item.
     let (mut sw, mut sy, mut sz) = (vec![0.0f32; itens.len() + 1], vec![0.0f32; itens.len() + 1], vec![0.0f32; itens.len() + 1]);

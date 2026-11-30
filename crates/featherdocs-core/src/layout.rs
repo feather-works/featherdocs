@@ -1485,6 +1485,57 @@ fn colunas_latex(spec: &str) -> (Vec<char>, Vec<Option<f32>>, Vec<u8>, bool, boo
     (alin, largs, barras, sem_esq, sem_dir)
 }
 
+/// Os fios de uma divisa da tabela do LaTeX (`T` toprule, `M` midrule, `B` bottomrule, `H` hline,
+/// `c` cmidrule, `C` cline), a partir de `y`: devolve o `y` depois deles. `xs` são as bordas das colunas.
+fn fios_da_divisa(spec: &str, mut y: f32, deco: &mut Vec<Deco>, x0: f32, xs: &[f32]) -> f32 {
+    let n = xs.len() - 1;
+    let total = xs[n];
+    let (em, ex, fio) = (CORPO, 0.43 * CORPO, 0.4);
+    let mut anterior_h = false;
+    for f in spec.split(',').filter(|f| !f.is_empty()) {
+        let faixa = |f: &str| {
+            let (de, ate) = f[1..].split_once('-').unwrap_or((&f[1..], &f[1..]));
+            let (de, ate) = (de.trim().parse::<usize>().unwrap_or(1).max(1) - 1, ate.trim().parse::<usize>().unwrap_or(n).min(n));
+            (x0 + xs[de.min(n)], x0 + xs[ate.max(de + 1).min(n)])
+        };
+        let mut traco = |y: f32, e: f32, (x1, x2): (f32, f32)| deco.push(Deco::Traco { x1, y1: y + e / 2.0, x2, y2: y + e / 2.0, espessura: e, cor: COR_TEXTO });
+        match &f[..1] {
+            "T" => {
+                traco(y, 0.08 * em, (x0, x0 + total));
+                y += 0.08 * em + 0.65 * ex;
+            }
+            "M" => {
+                y += 0.4 * ex;
+                traco(y, 0.05 * em, (x0, x0 + total));
+                y += 0.05 * em + 0.65 * ex;
+            }
+            "B" => {
+                y += 0.4 * ex;
+                traco(y, 0.08 * em, (x0, x0 + total));
+                y += 0.08 * em;
+            }
+            "H" => {
+                if anterior_h {
+                    y += 2.0; // \doublerulesep
+                }
+                traco(y, fio, (x0, x0 + total));
+                y += fio;
+            }
+            "c" => {
+                y += 0.4 * ex;
+                // O `\cmidrule` sem `(lr)` vai de ponta a ponta das colunas.
+                traco(y, 0.03 * em, faixa(f));
+                y += 0.03 * em + 0.65 * ex;
+            }
+            // O `\cline` se sobrepõe à linha de cima: não ocupa espaço.
+            "C" => traco(y - fio, fio, faixa(f)),
+            _ => {}
+        }
+        anterior_h = f == "H";
+    }
+    y
+}
+
 /// Tabela de um `tabular` do LaTeX (11 pt), com os fios e as colunas do código: cada coluna da largura
 /// do maior texto, mais o `\tabcolsep` (6 pt) de cada lado; a linha com a altura do `\strut`
 /// (13,6 pt × `\arraystretch`); o `\toprule`/`\bottomrule` (0,08 em) e o `\midrule` (0,05 em) com o
@@ -1498,7 +1549,7 @@ pub fn tabela_latex(linhas: &[Vec<Celula>], regua: &str, limite: f32, mesclagens
     let (alin, largs, barras, sem_esq, sem_dir) = colunas_latex(spec);
     let n = linhas.iter().map(Vec::len).max().unwrap_or(0).max(alin.len()).max(1);
     let tam = CORPO;
-    let (em, ex, sep, fio) = (tam, 0.43 * tam, 6.0, 0.4);
+    let (sep, fio) = (6.0, 0.4);
     let estica = fator_entrelinha(a);
     let altura = 13.6 * estica;
     let mesclada = |i: usize, c: usize| mesclagens.iter().find(|m| m.contem(i, c));
@@ -1535,52 +1586,7 @@ pub fn tabela_latex(linhas: &[Vec<Celula>], regua: &str, limite: f32, mesclagens
     // O recuo da caixa em volta (`tcolorbox`): a tabela começa onde começa o texto dela.
     let x0 = a.recuo_esq + if a.alinhamento == Alinhamento::Centro { ((limite - a.recuo_esq - a.recuo_dir - total) / 2.0).max(0.0) } else { 0.0 };
     let fundo = |i: usize| if i >= 1 && ((i + 1) % 2 == 0) == a.marcado { a.fundo } else { 0 };
-    // Os fios de uma divisa, a partir de `y`: devolve o `y` depois deles.
-    let divisa = |k: usize, mut y: f32, deco: &mut Vec<Deco>| -> f32 {
-        let mut anterior_h = false;
-        for f in fios.get(k).copied().unwrap_or("").split(',').filter(|f| !f.is_empty()) {
-            let faixa = |f: &str| {
-                let (de, ate) = f[1..].split_once('-').unwrap_or((&f[1..], &f[1..]));
-                let (de, ate) = (de.trim().parse::<usize>().unwrap_or(1).max(1) - 1, ate.trim().parse::<usize>().unwrap_or(n).min(n));
-                (x0 + xs[de.min(n)], x0 + xs[ate.max(de + 1).min(n)])
-            };
-            let mut traco = |y: f32, e: f32, (x1, x2): (f32, f32)| deco.push(Deco::Traco { x1, y1: y + e / 2.0, x2, y2: y + e / 2.0, espessura: e, cor: COR_TEXTO });
-            match &f[..1] {
-                "T" => {
-                    traco(y, 0.08 * em, (x0, x0 + total));
-                    y += 0.08 * em + 0.65 * ex;
-                }
-                "M" => {
-                    y += 0.4 * ex;
-                    traco(y, 0.05 * em, (x0, x0 + total));
-                    y += 0.05 * em + 0.65 * ex;
-                }
-                "B" => {
-                    y += 0.4 * ex;
-                    traco(y, 0.08 * em, (x0, x0 + total));
-                    y += 0.08 * em;
-                }
-                "H" => {
-                    if anterior_h {
-                        y += 2.0; // \doublerulesep
-                    }
-                    traco(y, fio, (x0, x0 + total));
-                    y += fio;
-                }
-                "c" => {
-                    y += 0.4 * ex;
-                    // O `\cmidrule` sem `(lr)` vai de ponta a ponta das colunas.
-                    traco(y, 0.03 * em, faixa(f));
-                    y += 0.03 * em + 0.65 * ex;
-                }
-                // O `\cline` se sobrepõe à linha de cima: não ocupa espaço.
-                "C" => traco(y - fio, fio, faixa(f)),
-                _ => {}
-            }
-            anterior_h = f == "H";
-        }
-        y
-    };
+    let divisa = |k: usize, y: f32, deco: &mut Vec<Deco>| fios_da_divisa(fios.get(k).copied().unwrap_or(""), y, deco, x0, &xs);
     let mut saida: Vec<Linha> = Vec::new();
     for (i, l) in compostas.into_iter().enumerate() {
         let mut linha = Linha::default();
