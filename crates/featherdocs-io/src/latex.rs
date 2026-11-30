@@ -1483,6 +1483,55 @@ fn ambiente_novo(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -
 /// A capa, a folha de rosto e as listas de siglas e de símbolos do `abntex2`, como o `abntex2.cls` as
 /// monta: `\titulo{…}` e os outros guardam o valor que o `\imprimirtitulo` escreve.
 /// shortcut: o coorientador e a ficha catalográfica não saem na folha de rosto.
+/// O pseudocódigo do `algpseudocode` (e do `algorithmic`, em maiúsculas): cada `\\State` é uma linha,
+/// e o que abre um bloco (`\\If`, `\\For`, `\\Function`) desce um nível, numa lista sem marcador.
+fn pseudocodigo(macros: &mut HashMap<String, MacroDef>) {
+    const ABRE: &str = "\\begin{itemize}[label={}]";
+    const FECHA: &str = "\\end{itemize}";
+    let m = |args: usize, corpo: String| MacroDef { args, corpo, ..MacroDef::default() };
+    let negrito = |p: &str| format!("\\textbf{{{p}}}");
+    let mut defs: Vec<(String, String, MacroDef)> = [
+        ("State", "STATE", m(0, "\\item ".into())),
+        ("Statex", "STATEx", m(0, "\\item ".into())),
+        ("Return", "RETURN", m(0, format!("{} ", negrito("return")))),
+        ("Require", "REQUIRE", m(0, format!("\\item {} ", negrito("Require:")))),
+        ("Ensure", "ENSURE", m(0, format!("\\item {} ", negrito("Ensure:")))),
+        ("Call", "CALL", m(2, "\\textsc{#1}(#2)".into())),
+        ("Comment", "COMMENT", m(1, "\\quad$\\triangleright$ #1".into())),
+        ("Else", "ELSE", m(0, format!("{FECHA}\\item {}{ABRE}", negrito("else")))),
+        ("ElsIf", "ELSIF", m(1, format!("{FECHA}\\item {} #1 {}{ABRE}", negrito("else if"), negrito("then")))),
+        ("Repeat", "REPEAT", m(0, format!("\\item {}{ABRE}", negrito("repeat")))),
+        ("Until", "UNTIL", m(1, format!("{FECHA}\\item {} #1", negrito("until")))),
+    ]
+    .into_iter()
+    .map(|(a, b, d)| (a.to_string(), b.to_string(), d))
+    .collect();
+    // O que abre e fecha: `\\If{c}` … `\\EndIf`.
+    for (abre, maiuscula, args, antes, depois, fim) in [
+        ("If", "IF", 1, "if", "then", "end if"),
+        ("For", "FOR", 1, "for", "do", "end for"),
+        ("ForAll", "FORALL", 1, "for all", "do", "end for"),
+        ("While", "WHILE", 1, "while", "do", "end while"),
+        ("Loop", "LOOP", 0, "loop", "", "end loop"),
+        ("Function", "FUNCTION", 2, "function", "", "end function"),
+        ("Procedure", "PROCEDURE", 2, "procedure", "", "end procedure"),
+    ] {
+        let corpo = match args {
+            0 => format!("\\item {}{ABRE}", negrito(antes)),
+            1 => format!("\\item {} #1 {}{ABRE}", negrito(antes), negrito(depois)),
+            _ => format!("\\item {} \\textsc{{#1}}(#2){ABRE}", negrito(antes)),
+        };
+        defs.push((abre.into(), maiuscula.into(), m(args, corpo)));
+        defs.push((format!("End{abre}"), format!("END{maiuscula}"), m(0, format!("{FECHA}\\item {}", negrito(fim)))));
+    }
+    for (nome, maiuscula, def) in defs {
+        macros.entry(maiuscula).or_insert_with(|| def.clone());
+        macros.entry(nome).or_insert(def);
+    }
+    macros.entry(chave_de_ambiente("algorithmic")).or_insert_with(|| MacroDef { args: 1, corpo: ABRE.into(), padroes: vec![Some(String::new())], fim: Some(FECHA.into()) });
+    macros.entry(chave_de_ambiente("algorithm")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{featherbloco}".into(), padroes: vec![Some(String::new())], fim: Some("\\end{featherbloco}".into()) });
+}
+
 /// O que a classe `altacv` define: o cabeçalho, as seções com ícone, os eventos, as etiquetas e as referências.
 fn altacv(macros: &mut HashMap<String, MacroDef>) {
     let m = |args: usize, corpo: &str| MacroDef { args, corpo: corpo.into(), ..MacroDef::default() };
@@ -1623,6 +1672,9 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry("raisebox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), ..MacroDef::default() });
     if texto.contains("{moderncv}") {
         moderncv(&mut macros);
+    }
+    if texto.contains("{algpseudocode}") || texto.contains("{algorithmic}") {
+        pseudocodigo(&mut macros);
     }
     if texto.contains("{altacv}") {
         altacv(&mut macros);
@@ -5170,6 +5222,10 @@ impl Analisador<'_> {
             let rotulo = opcoes.iter().find(|(k, _)| k == "label").map_or_else(|| rotulo_do_pacote_enumerate(o, ordenado), |(_, v)| v.clone());
             let alinhado = opcoes.iter().any(|(k, v)| k == "align" && v.trim() == "left");
             (marcador, modelo) = modelo_de_rotulo(&rotulo, opcoes.iter().any(|(k, _)| k == "resume"), alinhado);
+            // `label={}`: o item sem marcador (o pseudocódigo).
+            if opcoes.iter().any(|(k, v)| k == "label" && v.trim_matches(['{', '}', ' ']).is_empty()) {
+                modelo = Some("d|".into());
+            }
             corpo = &corpo[k..];
         }
         // Sem rótulo dado, o do LaTeX pela profundidade do `itemize`/`enumerate` (•, –, ∗, ·; 1., (a), i., A.)
@@ -5399,6 +5455,19 @@ mod testes {
         assert!(textos.contains(&"P 1".to_string()) && textos.contains(&"P 7".to_string()), "{textos:?}");
         assert!(textos.iter().any(|t| t.ends_with("a\u{2028}b")), "o \\\\#1 continua quebra e argumento: {textos:?}");
         assert!(!textos.iter().any(|t| t.contains("pc") || t.contains("-1>0")), "{textos:?}");
+    }
+
+    #[test]
+    fn pseudocodigo_do_algpseudocode() {
+        let l = ler_na_pasta("\\documentclass{article}\\usepackage{algorithm,algpseudocode}\\begin{document}\\begin{algorithm}[h]\\begin{algorithmic}[1]\n\\Function{F}{x}\n\\If{$x>0$}\n\\State \\Return{} 1\n\\Else\n\\State \\Call{G}{x}\n\\EndIf\n\\EndFunction\n\\end{algorithmic}\\end{algorithm}\\end{document}", None);
+        let linhas: Vec<(String, u8, &str)> = l.documento.blocos.iter().map(|b| match &b.conteudo {
+            Conteudo::Item { nivel, texto, .. } => (texto_puro(texto), *nivel, b.latex.as_str()),
+            _ => (String::new(), 9, ""),
+        }).collect();
+        let esperado = [("function F(x)", 0), ("if x>0 then", 1), ("return 1", 2), ("else", 1), ("G(x)", 2), ("end if", 1), ("end function", 0)];
+        assert_eq!(linhas.iter().map(|(t, n, _)| (t.as_str(), *n)).collect::<Vec<_>>(), esperado);
+        assert!(linhas.iter().all(|(_, _, m)| *m == "d|"), "sem marcador: {linhas:?}");
+        assert!(!l.avisos.iter().any(|a| a.tipo != TipoDeAviso::Pacote), "{:?}", l.avisos);
     }
 
     #[test]
@@ -6293,6 +6362,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 

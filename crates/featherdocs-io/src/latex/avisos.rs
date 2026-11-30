@@ -206,7 +206,7 @@ pub(super) fn pacote_conhecido(nome: &str) -> bool {
         "minted", "verbatim", "fancyvrb", "ulem", "soul", "siunitx", "footmisc", "endnotes", "makeidx", "imakeidx",
         // Matemática (montada por outro motor) e referências.
         "amsmath", "amssymb", "amsfonts", "amsthm", "mathtools", "bm", "natbib", "biblatex", "cite", "cleveref", "varioref", "filecontents",
-        "abntex2cite", "tcolorbox", "tikz",
+        "abntex2cite", "tcolorbox", "tikz", "algorithm", "algpseudocode", "algorithmic", "algorithmicx",
         // Só valem pelos comandos e ambientes deles, que entram no aviso um a um quando o leitor não os faz.
         "iftex", "ifxetex", "ifluatex", "unicode-math", "newunicodechar", "pgf", "pdflscape", "lscape", "breakcites", "xargs", "xifthen",
         "supertabular", "fontawesome6", "ccicons", "pifont", "mdframed", "censor",
