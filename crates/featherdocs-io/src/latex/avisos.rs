@@ -216,7 +216,7 @@ pub(super) fn pacote_conhecido(nome: &str) -> bool {
 
 /// Classes que o leitor sabe ler (as outras saem como `article`, com aviso).
 pub(super) fn classe_conhecida(nome: &str) -> bool {
-    matches!(nome, "article" | "report" | "book" | "letter" | "scrlttr2" | "scrartcl" | "scrreprt" | "scrbook" | "extarticle" | "extreport" | "memoir" | "moderncv" | "abntex2" | "minimal" | "exam")
+    matches!(nome, "article" | "report" | "book" | "letter" | "scrlttr2" | "scrartcl" | "scrreprt" | "scrbook" | "extarticle" | "extreport" | "memoir" | "moderncv" | "altacv" | "abntex2" | "minimal" | "exam")
 }
 
 /// Os pacotes de `\usepackage[…]{a,b}` e `\RequirePackage` do preâmbulo.

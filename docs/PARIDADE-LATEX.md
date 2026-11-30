@@ -58,7 +58,7 @@
 - [~] `extarticle` `extreport` (corpo 8–20 pt, pacote `extsizes`)
 - [x] `abntex2` (classe ABNT)
 - [~] `standalone` (recorte de um trecho)
-- [ ] `moderncv` / `altacv` / `awesome-cv` (currículo)
+- [~] `moderncv` / `altacv` feitos (linha por linha, numa coluna só); falta `awesome-cv`
 
 ### Opções de classe
 - [x] `10pt` `11pt` `12pt` (corpo base)
@@ -1274,7 +1274,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 ### moderncv, altacv, awesome-cv, res
 - [~] `moderncv`: `\moderncvstyle{classic|casual|banking|oldstyle|fancy}` · `\moderncvcolor{blue|orange|green|red|purple|grey|black}` · `\name{}{}` · `\title{}` · `\address{}{}{}` · `\phone[mobile]{}` · `\email{}` · `\homepage{}` · `\social[linkedin]{}` · `\photo[64pt][0.4pt]{}` · `\extrainfo{}` · `\quote{}`
 - [~] `moderncv` (feitos: `\makecvtitle` com `\name` `\title` `\address` `\phone` `\email` `\homepage` `\born`; `\cventry` `\cvitem` `\cvitemwithcomment` `\cvdoubleitem` `\cvtripleitem` `\cvlistitem` `\cvlistdoubleitem` `cvcolumns`; a carta com `\recipient` `\makelettertitle` `\makeletterclosing` `\enclosure` `\postscript`; falta a matriz `\cvskill*` e a foto): `\section{}` · `\cventry{anos}{cargo}{empresa}{cidade}{nota}{descrição}` · `\cvitem{rótulo}{texto}` · `\cvdoubleitem{}{}{}{}` · `\cvlistitem{}` · `\cvlistdoubleitem{}{}` · `\cvitemwithcomment{}{}{}` · `\cvcolumn` · `\makecvtitle` · `\makeletterhead` · `\recipient{}{}` · `\opening{}` · `\closing{}` · `\enclosure[]{}`
-- [ ] `altacv`: `\cvsection{}` · `\cvevent{cargo}{empresa}{datas}{local}` · `\cvtag{}` · `\cvskill{nome}{nível}` · `\cvachievement{}{}{}` · `\cvref{}{}{}` · `\divider` · `\begin{paracol}{2}` · `\name{}` · `\tagline{}` · `\photoR{}{}` · `\personalinfo{\email{}\phone{}\mailaddress{}\location{}\homepage{}\linkedin{}\github{}}` · `\makecvheader` · `\columnratio{}`
+- [~] `altacv` (tudo menos a foto, o `\wheelchart` e as duas colunas do `paracol`, que viram uma): `\cvsection{}` · `\cvevent{cargo}{empresa}{datas}{local}` · `\cvtag{}` · `\cvskill{nome}{nível}` · `\cvachievement{}{}{}` · `\cvref{}{}{}` · `\divider` · `\begin{paracol}{2}` · `\name{}` · `\tagline{}` · `\photoR{}{}` · `\personalinfo{\email{}\phone{}\mailaddress{}\location{}\homepage{}\linkedin{}\github{}}` · `\makecvheader` · `\columnratio{}`
 - [~] `awesome-cv`/`res`/`europecv`/`friggeri-cv`/`deedy-resume`/`twentysecondcv` (currículos) · `\cvsection` · `\cvskills` · `\cventries` · `\cvhonors`
 
 ### standalone, import, subfiles

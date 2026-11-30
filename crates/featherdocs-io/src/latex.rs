@@ -1478,6 +1478,42 @@ fn ambiente_novo(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -
 /// A capa, a folha de rosto e as listas de siglas e de símbolos do `abntex2`, como o `abntex2.cls` as
 /// monta: `\titulo{…}` e os outros guardam o valor que o `\imprimirtitulo` escreve.
 /// shortcut: o coorientador e a ficha catalográfica não saem na folha de rosto.
+/// O que a classe `altacv` define: o cabeçalho, as seções com ícone, os eventos, as etiquetas e as referências.
+fn altacv(macros: &mut HashMap<String, MacroDef>) {
+    let m = |args: usize, corpo: &str| MacroDef { args, corpo: corpo.into(), ..MacroDef::default() };
+    for campo in ["cvnome", "cvtagline", "cvcontato"] {
+        macros.entry(format!("feather{campo}")).or_default();
+    }
+    for nome in ["email", "phone", "mailaddress", "location", "homepage", "xtwitter", "twitter", "linkedin", "github", "orcid", "gitlab", "cvtag"] {
+        macros.entry(nome.into()).or_insert_with(|| m(1, "#1\\quad "));
+    }
+    for (nome, def) in [
+        ("name", m(1, "\\def\\feathercvnome{#1}")),
+        ("tagline", m(1, "\\def\\feathercvtagline{#1}")),
+        ("personalinfo", m(1, "\\def\\feathercvcontato{#1}")),
+        // O `[prefixo do link]` que vem depois do último argumento some.
+        ("featherignorar", MacroDef { args: 1, corpo: String::new(), padroes: vec![Some(String::new())], fim: None }),
+        ("printinfo", m(2, "#2\\quad\\featherignorar")),
+        ("mastodon", m(2, "#1\\quad ")),
+        // shortcut: a foto do cabeçalho e o gráfico de pizza (`\wheelchart`) não saem.
+        ("photoR", m(2, "")),
+        ("photoL", m(2, "")),
+        ("NewInfoField", m(2, "\\featherignorar")),
+        ("columnratio", m(1, "")),
+        ("switchcolumn", m(0, "")),
+        ("makecvheader", m(0, "\\begin{center}{\\Huge\\textbf{\\feathercvnome}}\\par{\\large\\feathercvtagline}\\par \\feathercvcontato\\end{center}")),
+        ("cvsection", MacroDef { args: 2, corpo: "\\section*{#2}".into(), padroes: vec![Some(String::new())], fim: None }),
+        ("cvevent", m(4, "\\par\\textbf{#1}\\par\\textbf{#2}\\quad #3\\quad #4\\par ")),
+        ("divider", m(0, "\\par ")),
+        ("cvachievement", m(3, "\\par\\textbf{#2}\\par #3\\par ")),
+        ("cvskill", m(2, "\\par #1: #2/5\\par ")),
+        ("cvref", m(4, "\\par\\textbf{#1}\\par #2\\par #3\\par #4\\par ")),
+    ] {
+        macros.entry(nome.into()).or_insert(def);
+    }
+    macros.entry(chave_de_ambiente("paracol")).or_insert_with(|| MacroDef { args: 1, fim: Some(String::new()), ..MacroDef::default() });
+}
+
 /// O que a classe `moderncv` define: o cabeçalho com nome e contatos, as linhas do currículo e a carta.
 fn moderncv(macros: &mut HashMap<String, MacroDef>) {
     let m = |args: usize, corpo: &str, opcional: bool| MacroDef { args, corpo: corpo.into(), padroes: if opcional { vec![Some(String::new())] } else { Vec::new() }, fim: None };
@@ -1582,6 +1618,9 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry("raisebox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), ..MacroDef::default() });
     if texto.contains("{moderncv}") {
         moderncv(&mut macros);
+    }
+    if texto.contains("{altacv}") {
+        altacv(&mut macros);
     }
     // A carta (`letter`, `scrlttr2`): destinatário em cima, a data à direita, o assunto, e a assinatura no fim.
     macros.entry("feathersignature".into()).or_default();
@@ -5294,6 +5333,15 @@ mod testes {
     }
 
     #[test]
+    fn curriculo_do_altacv() {
+        let l = ler_na_pasta("\\documentclass{altacv}\\name{Ana}\\tagline{Dev}\\personalinfo{\\email{a@b.c}\\NewInfoField{gitlab}{G}[https://gitlab.com/]\\gitlab{ana}}\\begin{document}\\makecvheader\n\\cvsection{Experiência}\n\\cvevent{Cargo}{Empresa}{2020}{Cidade}\n\\divider\n\\cvtag{Rust}\\cvtag{C}\n\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let textos: Vec<String> = l.documento.blocos.iter().map(|b| texto_puro(b.conteudo.textos()[0]).trim().to_string()).collect();
+        assert_eq!(textos, ["Ana", "Dev", "a@b.c ana", "Experiência", "Cargo", "Empresa 2020 Cidade", "Rust C"]);
+        assert_eq!(tipos(&l.documento)[3], "titulo1");
+    }
+
+    #[test]
     fn carta_da_classe_letter() {
         let l = ler_na_pasta("\\documentclass{scrlttr2}\\usepackage{isodate}\\signature{Ana}\\begin{document}\\begin{letter}{Banco\\\\Rua 1}\\subject{Aviso}\\opening{Prezados,}\nTexto.\n\\closing{Atenciosamente,}\\end{letter}\\end{document}", None);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
@@ -6184,6 +6232,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 
