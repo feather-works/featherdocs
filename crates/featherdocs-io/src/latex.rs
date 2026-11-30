@@ -1478,6 +1478,47 @@ fn ambiente_novo(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -
 /// A capa, a folha de rosto e as listas de siglas e de símbolos do `abntex2`, como o `abntex2.cls` as
 /// monta: `\titulo{…}` e os outros guardam o valor que o `\imprimirtitulo` escreve.
 /// shortcut: o coorientador e a ficha catalográfica não saem na folha de rosto.
+/// O que a classe `moderncv` define: o cabeçalho com nome e contatos, as linhas do currículo e a carta.
+fn moderncv(macros: &mut HashMap<String, MacroDef>) {
+    let m = |args: usize, corpo: &str, opcional: bool| MacroDef { args, corpo: corpo.into(), padroes: if opcional { vec![Some(String::new())] } else { Vec::new() }, fim: None };
+    for campo in ["cvnome", "cvendereco", "cvfone", "cvemail", "cvsite", "cvnasc", "cvdest", "cvassunto", "cvabertura", "cvfecho", "cvps", "cvanexo"] {
+        macros.entry(format!("feather{campo}")).or_default();
+    }
+    macros.entry("Arrobatitle".into()).or_default();
+    for (nome, def) in [
+        ("name", m(2, "\\def\\feathercvnome{#1 #2}", false)),
+        ("address", m(3, "\\def\\feathercvendereco{#1 \\quad #2 \\quad #3}", false)),
+        ("phone", m(2, "\\def\\feathercvfone{#2}", true)),
+        ("email", m(1, "\\def\\feathercvemail{#1}", false)),
+        ("homepage", m(1, "\\def\\feathercvsite{#1}", false)),
+        ("born", m(1, "\\def\\feathercvnasc{#1}", false)),
+        ("makecvtitle", m(0, "\\begin{center}{\\Huge\\textbf{\\feathercvnome}}\\par{\\large\\Arrobatitle}\\par \\feathercvendereco\\par \\feathercvfone\\quad\\feathercvemail\\quad\\feathercvsite\\quad\\feathercvnasc\\end{center}", false)),
+        // `\cventry[espaço]{anos}{cargo}{empresa}{cidade}{nota}{descrição}`.
+        ("cventry", m(7, "\\par\\textbf{#2}\\quad\\textbf{#3}\\quad\\textit{#4}\\quad #5\\quad #6\\par #7\\par ", true)),
+        ("cvitem", m(3, "\\par\\textbf{#2}\\quad #3\\par ", true)),
+        ("cvitemwithcomment", m(4, "\\par\\textbf{#2}\\quad #3\\quad\\textit{#4}\\par ", true)),
+        ("cvdoubleitem", m(5, "\\par\\textbf{#2}\\quad #3\\par\\textbf{#4}\\quad #5\\par ", true)),
+        ("cvtripleitem", m(7, "\\par\\textbf{#2}\\quad #3\\par\\textbf{#4}\\quad #5\\par\\textbf{#6}\\quad #7\\par ", true)),
+        ("cvlistitem", m(2, "\\begin{itemize}\\item #2\\end{itemize}", true)),
+        ("cvlistdoubleitem", m(3, "\\begin{itemize}\\item #2\\item #3\\end{itemize}", true)),
+        ("cvcolumn", m(3, "\\par\\textbf{#2}\\par #3\\par ", true)),
+        // A carta: os campos são guardados e saem no `\makelettertitle` e no `\makeletterclosing`.
+        ("recipient", m(2, "\\def\\feathercvdest{\\textbf{#1}\\\\#2}", false)),
+        ("subject", m(1, "\\def\\feathercvassunto{#1}", false)),
+        ("opening", m(1, "\\def\\feathercvabertura{#1}", false)),
+        ("closing", m(1, "\\def\\feathercvfecho{#1}", false)),
+        ("postscript", m(1, "\\def\\feathercvps{#1}", false)),
+        ("enclosure", MacroDef { args: 2, corpo: "\\def\\feathercvanexo{#1: #2}".into(), padroes: vec![Some("Enclosure".into())], fim: None }),
+        // shortcut: a assinatura em imagem (`\signature{escala}{arquivo}`) não sai; o nome assina.
+        ("signature", m(2, "", false)),
+        ("makelettertitle", m(0, "\\begin{flushleft}\\feathercvdest\\end{flushleft}\\begin{flushright}\\Arrobadate\\end{flushright}\\par\\textbf{\\feathercvassunto}\\par \\feathercvabertura\\par ", false)),
+        ("makeletterclosing", m(0, "\\par \\feathercvfecho\\par\\bigskip \\feathercvnome\\par \\feathercvanexo\\par \\feathercvps\\par ", false)),
+    ] {
+        macros.entry(nome.into()).or_insert(def);
+    }
+    macros.entry(chave_de_ambiente("cvcolumns")).or_insert_with(|| MacroDef { fim: Some(String::new()), ..MacroDef::default() });
+}
+
 fn abntex2_capa_e_listas(macros: &mut HashMap<String, MacroDef>) {
     let curta = |corpo: &str| MacroDef { corpo: corpo.into(), ..MacroDef::default() };
     for campo in ["titulo", "autor", "local", "data", "orientador", "coorientador", "instituicao", "tipotrabalho", "preambulo"] {
@@ -1537,6 +1578,9 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\textsc{#1}".into(), ..MacroDef::default() });
     }
     macros.entry("ABNTEXchapterfont".into()).or_default();
+    if texto.contains("{moderncv}") {
+        moderncv(&mut macros);
+    }
     // A carta (`letter`, `scrlttr2`): destinatário em cima, a data à direita, o assunto, e a assinatura no fim.
     macros.entry("feathersignature".into()).or_default();
     for (nome, corpo) in [("signature", "\\def\\feathersignature{#1}"), ("opening", "\\begin{flushright}\\Arrobadate\\end{flushright}\\par #1\\par "), ("closing", "\\par #1\\par\\bigskip\\feathersignature\\par "), ("subject", "\\par\\textbf{#1}\\par ")] {
@@ -2627,6 +2671,17 @@ impl Inline<'_> {
             "copyright" => "©",
             "textbackslash" => "\\",
             "textbullet" => "•",
+            "ae" => "æ",
+            "AE" => "Æ",
+            "oe" => "œ",
+            "OE" => "Œ",
+            "ss" => "ß",
+            "o" => "ø",
+            "O" => "Ø",
+            "aa" => "å",
+            "AA" => "Å",
+            "l" => "ł",
+            "L" => "Ł",
             "textbar" => "|",
             "textendash" => "–",
             "textemdash" => "—",
@@ -5206,6 +5261,19 @@ mod testes {
     }
 
     #[test]
+    fn curriculo_e_carta_do_moderncv() {
+        let l = ler_na_pasta("\\documentclass{moderncv}\\name{Ana}{Lima}\\title{Currículo}\\email{a@b.c}\\begin{document}\\makecvtitle\n\\section{Formação}\n\\cventry{2020}{Curso}{Escola}{Cidade}{}{Texto}\n\\cvitem{Idioma}{Inglês}\n\\cvlistitem{Um}\n\\clearpage\\recipient{Empresa}{Rua 1}\\opening{Prezados,}\\closing{Abraço,}\\enclosure{curr\\'iculo vit\\ae{}}\\makelettertitle\nCorpo.\n\n\\makeletterclosing\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let textos: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().first().map_or(String::new(), |t| texto_puro(t)).trim().to_string()).collect();
+        assert_eq!(&textos[..4], ["Ana Lima", "Currículo", "a@b.c", "Formação"]);
+        assert!(textos.iter().any(|t| t == "2020 Curso Escola Cidade") && textos.iter().any(|t| t == "Idioma Inglês"), "{textos:?}");
+        // A carta: o fechamento depois do corpo, não onde o \closing aparece.
+        let pos = |t: &str| textos.iter().position(|x| x == t).unwrap();
+        assert!(pos("Prezados,") < pos("Corpo.") && pos("Corpo.") < pos("Abraço,"));
+        assert!(textos.contains(&"Enclosure: currículo vitæ".to_string()), "{textos:?}");
+    }
+
+    #[test]
     fn carta_da_classe_letter() {
         let l = ler_na_pasta("\\documentclass{scrlttr2}\\usepackage{isodate}\\signature{Ana}\\begin{document}\\begin{letter}{Banco\\\\Rua 1}\\subject{Aviso}\\opening{Prezados,}\nTexto.\n\\closing{Atenciosamente,}\\end{letter}\\end{document}", None);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
@@ -6096,6 +6164,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 
