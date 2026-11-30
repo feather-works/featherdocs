@@ -227,6 +227,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
+    let corpo_expandido = bibliografia_manual(&corpo_expandido, preambulo);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
     ler_fontes(&mut doc, &limpo, preambulo);
     if let Some(a) = arquivos {
@@ -418,6 +419,57 @@ fn chaves_no_codigo(corpo: &str) -> std::collections::HashSet<String> {
 
 /// As fontes do `filecontents` (o `.bib` dentro do próprio `.tex`) e o estilo do `biblatex` ou do
 /// `\bibliographystyle`. Um `.bib` de fora não dá para ler daqui (o leitor só recebe o texto).
+/// A bibliografia escrita à mão (`\\begin{thebibliography}{9}` com `\\bibitem{chave}`): o título e a lista
+/// numerada [1], [2]…, como o LaTeX compõe; o `\\cite{chave}` dessas chaves vira o número entre colchetes.
+/// shortcut: o texto de cada item fica como o autor escreveu (não vira fonte da bibliografia do documento).
+fn bibliografia_manual(corpo: &str, preambulo: &str) -> String {
+    let Some(ini) = corpo.find("\\begin{thebibliography}") else { return corpo.to_string() };
+    let Some(fim) = corpo[ini..].find("\\end{thebibliography}").map(|f| ini + f) else { return corpo.to_string() };
+    let dentro = &corpo[ini + "\\begin{thebibliography}".len()..fim];
+    let dentro = grupo(dentro).map_or(dentro, |(_, k)| &dentro[k..]);
+    // Os itens na ordem: o número (ou o rótulo do `\\bibitem[rótulo]{chave}`) de cada chave.
+    let mut rotulos: HashMap<String, String> = HashMap::new();
+    let mut itens = String::new();
+    let mut resto = dentro;
+    while let Some(p) = resto.find("\\bibitem") {
+        itens.push_str(&resto[..p]);
+        let depois = &resto[p + 8..];
+        let (rotulo, o) = opcional(depois).map_or((None, 0), |(r, k)| (Some(r.trim().to_string()), k));
+        let Some((chave, g)) = grupo(&depois[o..]) else {
+            itens.push_str("\\item ");
+            resto = depois;
+            continue;
+        };
+        let n = rotulos.len() + 1;
+        itens.push_str(&rotulo.as_ref().map_or_else(|| "\\item ".to_string(), |r| format!("\\item[[{r}]] ")));
+        rotulos.insert(chave.trim().to_string(), rotulo.unwrap_or_else(|| n.to_string()));
+        resto = &depois[o + g..];
+    }
+    itens.push_str(resto);
+    let p = preambulo.to_lowercase();
+    let titulo = if ["brazil", "portug"].iter().any(|l| p.contains(l)) { "Referências" } else if p.contains("{book}") || p.contains("{report}") { "Bibliography" } else { "References" };
+    let lista = format!("\\section*{{{titulo}}}\\begin{{enumerate}}[label={{[\\arabic*]}}]{}\\end{{enumerate}}", itens.replace("\\newblock", " "));
+    let mut saida = format!("{}{lista}{}", &corpo[..ini], &corpo[fim + "\\end{thebibliography}".len()..]);
+    // `\\cite{a,b}` com todas as chaves na lista: [1, 2].
+    for cmd in ["\\cite{", "\\citep{"] {
+        let mut feito = String::with_capacity(saida.len());
+        let mut r = saida.as_str();
+        while let Some(i) = r.find(cmd) {
+            let Some((chaves, g)) = grupo(&r[i + cmd.len() - 1..]) else { break };
+            let nums: Option<Vec<&str>> = chaves.split(',').map(|c| rotulos.get(c.trim()).map(String::as_str)).collect();
+            feito.push_str(&r[..i]);
+            match nums {
+                Some(n) => feito.push_str(&format!("[{}]", n.join(", "))),
+                None => feito.push_str(&r[i..i + cmd.len() - 1 + g]),
+            }
+            r = &r[i + cmd.len() - 1 + g..];
+        }
+        feito.push_str(r);
+        saida = feito;
+    }
+    saida
+}
+
 fn ler_fontes(doc: &mut Documento, fonte: &str, preambulo: &str) {
     for abre in ["\\begin{filecontents*}", "\\begin{filecontents}"] {
         if let Some(i) = fonte.find(abre) {
@@ -5500,6 +5552,16 @@ mod testes {
     }
 
     #[test]
+    fn bibliografia_escrita_a_mao() {
+        let l = ler_na_pasta("\\documentclass{article}\\usepackage[brazilian]{babel}\\begin{document}Ver \\cite{b,a}.\n\\begin{thebibliography}{9}\n\\bibitem{a} A. Autor, \\emph{Livro}.\n\\newblock Editora, 1999.\n\\bibitem[Kn84]{b} D. Knuth.\n\\end{thebibliography}\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let d = &l.documento;
+        let textos: Vec<String> = d.blocos.iter().map(|b| texto_puro(b.conteudo.textos()[0])).collect();
+        assert_eq!(textos, ["Ver [Kn84, 1].", "Referências", "A. Autor, Livro. Editora, 1999.", "D. Knuth."]);
+        assert_eq!((d.blocos[2].latex.as_str(), d.blocos[3].latex.as_str()), ("d|[#1]", "d|[Kn84]"));
+    }
+
+    #[test]
     fn carta_da_classe_letter() {
         let l = ler_na_pasta("\\documentclass{scrlttr2}\\usepackage{isodate}\\signature{Ana}\\begin{document}\\begin{letter}{Banco\\\\Rua 1}\\subject{Aviso}\\opening{Prezados,}\nTexto.\n\\closing{Atenciosamente,}\\end{letter}\\end{document}", None);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
@@ -6391,6 +6453,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 
