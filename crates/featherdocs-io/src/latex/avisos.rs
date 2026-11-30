@@ -199,7 +199,7 @@ pub(super) fn pacote_conhecido(nome: &str) -> bool {
         "inputenc", "fontenc", "babel", "polyglossia", "lmodern", "times", "mathptmx", "helvet", "palatino", "mathpazo", "charter", "courier",
         "newtxtext", "newtxmath", "fontspec", "textcomp", "microtype", "lipsum", "blindtext", "csquotes", "ragged2e", "setspace", "indentfirst",
         "parskip", "xspace", "etoolbox", "ifthen", "calc", "xparse", "url", "cmap", "fix-cm", "fixltx2e", "latexsym", "upquote", "tgheros", "tgtermes",
-        "sourcesanspro", "roboto", "fontawesome", "fontawesome5", "marvosym", "ae", "aecompl", "eurosym", "lastpage", "placeins", "afterpage",
+        "sourcesanspro", "roboto", "fontawesome", "fontawesome5", "marvosym", "ae", "aecompl", "eurosym", "lastpage", "isodate", "placeins", "afterpage",
         // Página, cores, links, figuras e tabelas.
         "geometry", "xcolor", "color", "hyperref", "bookmark", "graphicx", "graphics", "float", "caption", "subcaption", "subfig", "wrapfig",
         "tabularx", "booktabs", "multirow", "longtable", "colortbl", "array", "multicol", "fancyhdr", "titlesec", "enumitem", "enumerate", "listings",
@@ -216,7 +216,7 @@ pub(super) fn pacote_conhecido(nome: &str) -> bool {
 
 /// Classes que o leitor sabe ler (as outras saem como `article`, com aviso).
 pub(super) fn classe_conhecida(nome: &str) -> bool {
-    matches!(nome, "article" | "report" | "book" | "letter" | "scrartcl" | "scrreprt" | "scrbook" | "extarticle" | "extreport" | "memoir" | "abntex2" | "minimal" | "exam")
+    matches!(nome, "article" | "report" | "book" | "letter" | "scrlttr2" | "scrartcl" | "scrreprt" | "scrbook" | "extarticle" | "extreport" | "memoir" | "abntex2" | "minimal" | "exam")
 }
 
 /// Os pacotes de `\usepackage[…]{a,b}` e `\RequirePackage` do preâmbulo.

@@ -49,7 +49,7 @@
 - [x] `book` — `\mainmatter` (reinicia em arábico)
 - [~] `book` — `\backmatter`
 - [~] `letter` — `\begin{letter}{destinatário}`
-- [~] `letter` — `\opening` `\closing` `\signature` `\address` `\ps` `\cc` `\encl` `\name`
+- [~] `letter` — `\begin{letter}{destinatário}` `\opening` (com a data à direita) `\closing` `\signature` `\subject` feitos; falta `\address` `\ps` `\cc` `\encl` `\name`
 - [ ] `slides` (classe de slides do LaTeX2e)
 - [ ] `beamer` — `\begin{frame}` → slide (rota para FeatherSlide)
 - [~] `proc`, `IEEEtran`, `revtex`, `llncs`, `svjour`, `elsarticle`, `acmart` (classes de periódico)

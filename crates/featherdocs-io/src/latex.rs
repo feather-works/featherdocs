@@ -1537,6 +1537,12 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\textsc{#1}".into(), ..MacroDef::default() });
     }
     macros.entry("ABNTEXchapterfont".into()).or_default();
+    // A carta (`letter`, `scrlttr2`): destinatário em cima, a data à direita, o assunto, e a assinatura no fim.
+    macros.entry("feathersignature".into()).or_default();
+    for (nome, corpo) in [("signature", "\\def\\feathersignature{#1}"), ("opening", "\\begin{flushright}\\Arrobadate\\end{flushright}\\par #1\\par "), ("closing", "\\par #1\\par\\bigskip\\feathersignature\\par "), ("subject", "\\par\\textbf{#1}\\par ")] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: corpo.into(), ..MacroDef::default() });
+    }
+    macros.entry(chave_de_ambiente("letter")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{flushleft}#1\\end{flushleft}".into(), padroes: Vec::new(), fim: Some(String::new()) });
     // `\IBGEtab{legenda}{tabela}{fonte}`: tudo no meio, um embaixo do outro.
     // shortcut: a tabela fica na letra do texto (no PDF ela sai reduzida); sem o grupo, o `tabular` é bloco.
     for nome in ["IBGEtab", "ibgetab"] {
@@ -5200,6 +5206,16 @@ mod testes {
     }
 
     #[test]
+    fn carta_da_classe_letter() {
+        let l = ler_na_pasta("\\documentclass{scrlttr2}\\usepackage{isodate}\\signature{Ana}\\begin{document}\\begin{letter}{Banco\\\\Rua 1}\\subject{Aviso}\\opening{Prezados,}\nTexto.\n\\closing{Atenciosamente,}\\end{letter}\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let d = &l.documento;
+        let textos: Vec<String> = d.blocos.iter().map(|b| texto_puro(b.conteudo.textos()[0])).collect();
+        assert_eq!(textos, ["Banco\u{2028}Rua 1", "Aviso", "", "Prezados,", "Texto.", "Atenciosamente,", "Ana"]);
+        assert_eq!(d.blocos[2].atrib.alinhamento, Alinhamento::Direita, "a data à direita");
+    }
+
+    #[test]
     fn rotulo_curto_do_pacote_enumerate() {
         let lista = |o: &str| {
             let l = ler_na_pasta(&format!("\\documentclass{{article}}\\usepackage{{enumerate}}\\begin{{document}}\\begin{{enumerate}}{o}\n\\item x\n\\end{{enumerate}}\\end{{document}}"), None);
@@ -6080,5 +6096,6 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
