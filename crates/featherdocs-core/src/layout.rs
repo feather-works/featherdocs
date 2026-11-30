@@ -1279,11 +1279,13 @@ struct GradeDaTabela<'a> {
     props: &'a PropsTabela,
     estica: f32,
     linhas: usize,
+    /// O tamanho e os bits da letra das células (a do Normal do documento, ou 10 pt).
+    letra: (f32, u8),
 }
 
 fn celulas_da_linha(linha: &[Vec<Trecho>], g: &GradeDaTabela, cabecalho: bool, indice_linha: usize, fundo: u32) -> Linha {
-    let tam = 10.0;
-    let extra = if cabecalho { NEGRITO } else { 0 };
+    let (tam, bits) = g.letra;
+    let extra = bits | if cabecalho { NEGRITO } else { 0 };
     let colunas = g.xs.len() - 1;
     let pagina = g.xs[colunas] - g.xs[0];
     let props = g.props;
@@ -1383,7 +1385,7 @@ fn celulas_da_linha(linha: &[Vec<Trecho>], g: &GradeDaTabela, cabecalho: bool, i
 /// larguras do Word (`props.colunas`, encolhidas se não cabem) ou são iguais na largura útil.
 /// A entrelinha do bloco estica as linhas (o `\arraystretch` do LaTeX). O fundo pinta uma linha sim,
 /// outra não, da segunda em diante (o `\rowcolors`): as ímpares, ou as pares se `marcado`.
-fn tabela(cabecalho: bool, linhas: &[Vec<Celula>], limite: f32, mesclagens: &[MesclagemTabela], props: &PropsTabela, a: &Atrib) -> LayoutBloco {
+fn tabela(cabecalho: bool, linhas: &[Vec<Celula>], limite: f32, mesclagens: &[MesclagemTabela], props: &PropsTabela, a: &Atrib, estilo: Option<&Estilo>) -> LayoutBloco {
     let estica = fator_entrelinha(a);
     let colunas = linhas.iter().map(Vec::len).max().unwrap_or(1).max(1);
     let soma: f32 = props.colunas.iter().sum();
@@ -1405,7 +1407,8 @@ fn tabela(cabecalho: bool, linhas: &[Vec<Celula>], limite: f32, mesclagens: &[Me
     for w in &larguras {
         xs.push(xs[xs.len() - 1] + w);
     }
-    let g = GradeDaTabela { xs, cabecalho, mesclagens, props, estica, linhas: linhas.len() };
+    let letra = estilo.map_or((10.0, 0), |e| (if e.tamanho > 0.0 { e.tamanho } else { 10.0 }, e.bits));
+    let g = GradeDaTabela { xs, cabecalho, mesclagens, props, estica, linhas: linhas.len(), letra };
     let fundo = |i: usize| if i >= 1 && ((i + 1) % 2 == 0) == a.marcado { a.fundo } else { 0 };
     let compostas: Vec<Linha> = linhas.iter().enumerate().map(|(i, l)| celulas_da_linha(l, &g, g.cabecalho && i == 0, i, fundo(i))).collect();
     com_moldura(LayoutBloco { linhas: compostas, antes: 4.0, depois: 10.0, minimo_antes: 1, minimo_depois: 1, ..LayoutBloco::default() }, limite, a)
@@ -2005,7 +2008,7 @@ fn compor_bloco(c: &Conteudo, a: &Atrib, limite: f32, en: &Entorno, mesclagens: 
         Conteudo::Item { nivel, texto, .. } => item(*nivel, texto, limite, a, en),
         Conteudo::Citacao { texto } => citacao(texto, limite, a),
         Conteudo::Codigo { codigo: fonte, .. } => codigo(fonte, limite),
-        Conteudo::Tabela { cabecalho, linhas } => tabela(*cabecalho, linhas, limite, mesclagens, props, a),
+        Conteudo::Tabela { cabecalho, linhas } => tabela(*cabecalho, linhas, limite, mesclagens, props, a, en.estilo),
         Conteudo::Imagem { origem, legenda, largura, altura } => imagem(origem, legenda, *largura, *altura, limite, en.numero),
         Conteudo::Equacao { latex } => equacao(latex, limite, en.numero),
         Conteudo::Regua => regua(limite, a),
