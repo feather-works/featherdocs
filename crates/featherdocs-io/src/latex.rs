@@ -212,8 +212,11 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let (cores, macros) = extrair_definicoes(&limpo);
     let mut doc = Documento::vazio();
     doc.extras.composicao_tex = true;
-    doc.meta.titulo = argumento_de(preambulo, "\\title", &cores).unwrap_or_default();
-    doc.meta.autor = argumento_de(preambulo, "\\author", &cores).unwrap_or_default();
+    // O `\titulo`/`\autor` do `abntex2` também são o título e o autor do documento.
+    // A quebra de linha do `\\` (no título da capa) é um espaço nas propriedades.
+    let numa_linha = |t: String| t.replace(featherdocs_core::modelo::QUEBRA_DE_LINHA, " ");
+    doc.meta.titulo = argumento_de(preambulo, "\\title", &cores).or_else(|| argumento_de(preambulo, "\\titulo", &cores)).map(numa_linha).unwrap_or_default();
+    doc.meta.autor = argumento_de(preambulo, "\\author", &cores).or_else(|| argumento_de(preambulo, "\\autor", &cores)).map(numa_linha).unwrap_or_default();
     // O preâmbulo passa pela expansão antes do corpo, na ordem: o que ele faz (`\participante{…}` enchendo
     // uma lista) vale no texto. Só o corpo fica.
     const INICIO_DO_CORPO: &str = "\u{E000}corpo\u{E000}";
@@ -1439,6 +1442,31 @@ fn ambiente_novo(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -
     Some((substituir_argumentos(&m.corpo, &args), g + k))
 }
 
+/// A capa, a folha de rosto e as listas de siglas e de símbolos do `abntex2`, como o `abntex2.cls` as
+/// monta: `\titulo{…}` e os outros guardam o valor que o `\imprimirtitulo` escreve.
+/// shortcut: o coorientador e a ficha catalográfica não saem na folha de rosto.
+fn abntex2_capa_e_listas(macros: &mut HashMap<String, MacroDef>) {
+    let curta = |corpo: &str| MacroDef { corpo: corpo.into(), ..MacroDef::default() };
+    for campo in ["titulo", "autor", "local", "data", "orientador", "coorientador", "instituicao", "tipotrabalho", "preambulo"] {
+        macros.entry(format!("imprimir{campo}")).or_default();
+        macros.entry(campo.into()).or_insert_with(|| MacroDef { args: 1, corpo: format!("\\def\\imprimir{campo}{{#1}}"), ..MacroDef::default() });
+    }
+    for (nome, corpo) in [
+        ("imprimircapa", "\\begin{center}{\\large\\textbf{\\imprimirautor}}\\par\\vfill{\\LARGE\\textbf{\\imprimirtitulo}}\\par\\vfill{\\large\\imprimirlocal}\\par{\\large\\imprimirdata}\\end{center}\\clearpage "),
+        ("imprimirfolhaderosto", "\\begin{center}{\\large\\textbf{\\imprimirautor}}\\par\\vfill{\\Large\\textbf{\\imprimirtitulo}}\\par\\vfill\\end{center}\\begin{flushright}\\begin{minipage}{0.5\\textwidth}\\imprimirpreambulo\\end{minipage}\\end{flushright}\\vfill\\begin{center}\\imprimirinstituicao\\par\\vfill{\\large Orientador: \\imprimirorientador}\\par\\vfill{\\large\\imprimirlocal}\\par{\\large\\imprimirdata}\\end{center}\\clearpage "),
+        ("contentsname", "Sumário"),
+        ("listfigurename", "Lista de figuras"),
+        ("listtablename", "Lista de tabelas"),
+        ("ABNTEXfontereduzida", "\\footnotesize "),
+    ] {
+        macros.entry(nome.into()).or_insert_with(|| curta(corpo));
+    }
+    macros.entry("chapterprecis".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par\\textit{#1}\\par ".into(), ..MacroDef::default() });
+    for (amb, titulo) in [("siglas", "Lista de abreviaturas e siglas"), ("simbolos", "Lista de símbolos")] {
+        macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { corpo: format!("\\chapter*{{{titulo}}}\\begin{{description}}"), fim: Some("\\end{description}\\clearpage ".into()), ..MacroDef::default() });
+    }
+}
+
 /// As macros do preâmbulo mais as do LaTeX que a expansão precisa, e as listas do `etoolbox`.
 fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<String, MacroDef>, std::collections::HashSet<String>) {
     // As definições feitas no texto (`\def` de um "setter" como o `\disposicao{…}`) valem dali em diante.
@@ -1456,6 +1484,7 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\par{\\footnotesize #1: #2}\\par ".into(), padroes: vec![Some(rotulo.into())], fim: None });
     }
     macros.entry("legend".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par #1\\par ".into(), ..MacroDef::default() });
+    abntex2_capa_e_listas(&mut macros);
     // `\IBGEtab{legenda}{tabela}{fonte}`: tudo no meio, um embaixo do outro.
     // shortcut: a tabela fica na letra do texto (no PDF ela sai reduzida); sem o grupo, o `tabular` é bloco.
     for nome in ["IBGEtab", "ibgetab"] {
@@ -3581,6 +3610,8 @@ const IGNORADOS: &[(&str, usize)] = &[
     ("selectfont", 0),
     // `\fontfamily{ppl}\selectfont`: a família pelo código do NFSS (a fonte do documento fica).
     ("fontfamily", 1),
+    // O marcador do PDF (`\pdfbookmark[0]{Sumário}{toc}`) não aparece na página.
+    ("pdfbookmark", 2),
     ("fontseries", 1),
     ("fontshape", 1),
     // No corpo, `\renewcommand{\arraystretch}{1.5}` só muda a arrumação (as macros já foram lidas antes).
@@ -5098,6 +5129,26 @@ mod testes {
         assert!(t.iter().filter_map(|x| x.link.as_deref()).all(|l| l == format!("#ref:{id}:pagina")));
         let s = featherdocs_core::sessao::Sessao::com_documento(d);
         assert_eq!(texto_puro(s.documento().blocos[1].conteudo.textos()[0]), "Ver página 1 e 1.");
+    }
+
+    #[test]
+    fn capa_folha_de_rosto_e_siglas_do_abntex2() {
+        let l = ler_na_pasta("\\documentclass{abntex2}\n\\titulo{Modelo de\\\\ Trabalho}\n\\autor{Ana Lima}\n\\local{Brasil}\n\\data{2024}\n\\orientador{Prof. Beto}\n\\instituicao{Univ X}\n\\preambulo{Trabalho apresentado.}\n\\begin{document}\n\\imprimircapa\n\\imprimirfolhaderosto*\n\\begin{siglas}\n\\item[ABNT] Associação Brasileira\n\\end{siglas}\n\\pdfbookmark[0]{\\contentsname}{toc}\n\\tableofcontents*\n\\chapter{Intro}\n\\chapterprecis{Sinopse.}\nTexto.\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let d = &l.documento;
+        assert_eq!((d.meta.titulo.as_str(), d.meta.autor.as_str()), ("Modelo de Trabalho", "Ana Lima"));
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().first().map_or(String::new(), |t| texto_puro(t))).collect();
+        // A capa: autor, título, local e data, numa página só.
+        assert_eq!(&textos[..5], ["Ana Lima", "Modelo de\u{2028}Trabalho", "Brasil", "2024", ""]);
+        assert!(matches!(d.blocos[4].conteudo, Conteudo::QuebraDePagina));
+        assert!(textos.contains(&"Orientador: Prof. Beto".to_string()));
+        let preambulo = d.blocos.iter().find(|b| b.conteudo.textos().first().is_some_and(|t| texto_puro(t) == "Trabalho apresentado.")).unwrap();
+        assert!(preambulo.atrib.recuo_esq > 200.0, "o preâmbulo fica na metade da direita");
+        let i = textos.iter().position(|t| t == "Lista de abreviaturas e siglas").unwrap();
+        assert!(matches!(d.blocos[i].conteudo, Conteudo::Titulo { .. }) && d.blocos[i].atrib.sem_numero);
+        assert_eq!(textos[i + 1], "ABNT Associação Brasileira", "a sigla não se perde");
+        assert!(!textos.contains(&"toc".to_string()), "o marcador do PDF não vira texto");
+        assert!(textos.contains(&"Sinopse.".to_string()));
     }
 
     #[test]
