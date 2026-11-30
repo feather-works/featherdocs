@@ -1370,8 +1370,18 @@ fn extrair_definicoes(src: &str) -> (HashMap<String, u32>, HashMap<String, Macro
     let mut cores = HashMap::new();
     let mut macros = HashMap::new();
     let mut i = 0;
+    // A redefinição feita no corpo vale dali em diante: a expansão a registra quando chega nela.
+    let corpo = src.find("\\begin{document}").unwrap_or(src.len());
     while i < src.len() {
         let r = &src[i..];
+        if let Some(k) = literal_inteiro(r) {
+            i += k;
+            continue;
+        }
+        if i > corpo && r.starts_with("\\renewcommand") {
+            i += "\\renewcommand".len();
+            continue;
+        }
         if r.starts_with("\\definecolor") {
             let mut p = 12;
             if let Some((nome, k1)) = grupo(&r[p..]) {
@@ -1720,6 +1730,11 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\textsc{#1}".into(), ..MacroDef::default() });
     }
     macros.entry("ABNTEXchapterfont".into()).or_default();
+    for (amb, abre, fecha) in [("fichacatalografica", "\\begin{featherbloco}", "\\end{featherbloco}\\clearpage "), ("verse", "\\begin{quote}", "\\end{quote}")] {
+        macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { corpo: abre.into(), fim: Some(fecha.into()), ..MacroDef::default() });
+    }
+    macros.entry("resumoname".into()).or_insert_with(|| MacroDef { corpo: "Resumo".into(), ..MacroDef::default() });
+    macros.entry(chave_de_ambiente("resumoumacoluna")).or_insert_with(|| MacroDef { corpo: "\\begin{center}\\textbf{\\resumoname}\\end{center}\\begin{featherbloco}".into(), fim: Some("\\end{featherbloco}".into()), ..MacroDef::default() });
     // O `framed` por dentro (`\MakeFramed{…}` … `\endMakeFramed`, de um ambiente novo): a moldura, com o
     // título que o ambiente guardou no `\FrameCommand`.
     // shortcut: só o título do padrão mais copiado (`\def\Frame@Lab{…}`, do MathOverflow); outro `\FrameCommand` não sai.
@@ -1762,6 +1777,13 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
 const RELEITURAS: usize = 10_000;
 const COM_CONTADOR: [&str; 7] = ["stepcounter", "\\arabic{", "\\roman{", "\\Roman{", "\\alph{", "\\Alph{", "\\the"];
 
+/// O tamanho de um `\\begin{verbatim}…\\end{verbatim}` (e `Verbatim`, `lstlisting`, `minted`) no começo de `s`.
+fn literal_inteiro(s: &str) -> Option<usize> {
+    let nome = ["verbatim", "Verbatim", "lstlisting", "minted"].into_iter().find(|n| s.strip_prefix("\\begin{").is_some_and(|r| r.starts_with(n) && r[n.len()..].starts_with('}')))?;
+    let fim = format!("\\end{{{nome}}}");
+    s.find(&fim).map(|f| f + fim.len())
+}
+
 fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> String {
     let (mut macros, variaveis) = macros_iniciais(macros, &texto);
     let mut contadores: HashMap<String, u32> = HashMap::new();
@@ -1787,17 +1809,20 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
             }
             let resto = &texto[i..];
             if resto.starts_with('\\') {
-                if let Some((nome, args, corpo, k)) = definicao_tex(resto) {
-                    macros.insert(nome.to_string(), MacroDef { args, corpo: corpo.to_string(), ..MacroDef::default() });
-                    i += k;
-                    continue;
-                }
-                if let Some((chave, def, k)) = definicao_latex(resto) {
+                let definicao = definicao_tex(resto).map(|(nome, args, corpo, k)| (nome.to_string(), MacroDef { args, corpo: corpo.to_string(), ..MacroDef::default() }, k));
+                if let Some((chave, def, k)) = definicao.or_else(|| definicao_latex(resto)) {
                     macros.insert(chave, def);
                     i += k;
                     continue;
                 }
                 let (nome, n) = comando(resto);
+                // O código de `verbatim`/`lstlisting` passa como está (o `\renewcommand` de um exemplo não vale), e
+                // as listas do `etoolbox` só são abertas na passada que decide.
+                if let Some(k) = literal_inteiro(resto).or_else(|| (variaveis.contains(nome) && !decidir).then_some(n)) {
+                    saida.push_str(&resto[..k]);
+                    i += k;
+                    continue;
+                }
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
@@ -1815,11 +1840,6 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                     mudou = true;
                     continue;
                 }
-                if variaveis.contains(nome) && !decidir {
-                    saida.push_str(&texto[i..i + n]);
-                    i += n;
-                    continue;
-                }
                 if nome == "ifx" {
                     if let Some((ramo, k)) = decidir.then(|| decidir_ifx(&texto[i + n..], &macros)).flatten() {
                         saida.push_str(&ramo);
@@ -1832,14 +1852,16 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                     i = k;
                     continue;
                 }
-                let aberto = ambiente_novo(nome, &texto[i + n..], &macros).map(|(t, k)| (t, k, nome == "end")).or_else(|| {
+                let aberto = ambiente_novo(nome, &texto[i + n..], &macros).map(|(t, k)| (t, k, nome == "end", nome == "begin")).or_else(|| {
                     let m = macros.get(nome).filter(|m| m.fim.is_none())?;
-                    argumentos_do_uso(m, &texto[i + n..]).map(|(args, k)| (substituir_argumentos(&m.corpo, &args), k, false))
+                    argumentos_do_uso(m, &texto[i + n..]).map(|(args, k)| (substituir_argumentos(&m.corpo, &args), k, false, false))
                 });
-                if let Some((novo, k, fim)) = aberto {
+                if let Some((novo, k, fim, comeco)) = aberto {
                     mudou = true;
-                    // Com contador dentro, o valor tem de sair agora, antes do próximo `\refstepcounter` (o TeX lê na ordem).
-                    if !fim && relidos < RELEITURAS && COM_CONTADOR.iter().any(|c| novo.contains(c)) {
+                    // Lido já nesta passada, na ordem (como o TeX): o começo de um ambiente (o `\resumoname` dele é
+                    // o daquele ponto), a macro que define outra e a que mexe num contador.
+                    let agora = comeco || novo.contains("\\def") || COM_CONTADOR.iter().any(|c| novo.contains(c));
+                    if !fim && relidos < RELEITURAS && agora {
                         relidos += 1;
                         texto = format!("{}{novo}{}", &texto[..i], &texto[i + n + k..]);
                         continue;
@@ -3266,6 +3288,9 @@ struct Ctx {
     em_figura: bool,
     subfigura: Option<char>,
     proxima_subfigura: std::rc::Rc<std::cell::Cell<u8>>,
+    /// Dentro do `quadro` do `abntex2`: a legenda sai "Quadro N – …", com a contagem dos quadros.
+    em_quadro: bool,
+    quadros: std::rc::Rc<std::cell::Cell<u32>>,
     /// `\newtheorem` e `\newtcolorbox` do preâmbulo, e os números dos teoremas na ordem do texto.
     teoremas: std::rc::Rc<HashMap<String, pacotes::Teorema>>,
     numeros_teoremas: std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<String>>>,
@@ -3669,7 +3694,7 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
     let mut saida = HashMap::new();
     let mut fila = std::collections::VecDeque::new();
     let (mut secoes, mut figuras, mut tabelas, mut equacoes, mut listagens, mut sub) = ([0u32; 4], 0u32, 0u32, 0u32, 0u32, 0u8);
-    let mut apendice = false;
+    let (mut apendice, mut quadros) = (false, 0u32);
     // Contador de teorema → (seção em que contou por último, número).
     let mut contadores: HashMap<String, (u32, u32)> = HashMap::new();
     let mut atual = (String::new(), String::new());
@@ -3705,6 +3730,10 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
                 Some("table" | "table*" | "longtable") => {
                     tabelas += 1;
                     atual = (tabelas.to_string(), "tabela".into());
+                }
+                Some("quadro") => {
+                    quadros += 1;
+                    atual = (quadros.to_string(), "quadro".into());
                 }
                 Some("equation" | "align" | "gather" | "multline") => {
                     equacoes += 1;
@@ -4532,6 +4561,17 @@ impl<'a> Analisador<'a> {
         if self.ctx.legenda_negrito {
             texto.iter_mut().for_each(|t| t.estilo |= NEGRITO);
         }
+        // O quadro não é tabela para o FeatherDocs: o número vai escrito, e a legenda é um parágrafo no meio.
+        if self.ctx.em_quadro {
+            let n = self.ctx.quadros.get() + 1;
+            self.ctx.quadros.set(n);
+            texto.insert(0, Trecho { texto: format!("Quadro {n} – "), estilo: texto.first().map_or(0, |t| t.estilo), ..Trecho::default() });
+            self.push_bloco(Conteudo::Paragrafo { texto });
+            if let Some(b) = self.saida.last_mut() {
+                b.atrib.alinhamento = Alinhamento::Centro;
+            }
+            return true;
+        }
         self.push_legenda(texto, tipo);
         true
     }
@@ -4804,6 +4844,12 @@ impl Analisador<'_> {
             // A tabela flutuante com imagem dentro é uma figura; com `tabular`, os blocos de dentro.
             "table" if corpo.contains("\\includegraphics") && !corpo.contains("\\begin{tabular") => self.figura(corpo),
             "table" => self.ambiente_simples(corpo),
+            "quadro" => {
+                let mut ctx = self.ctx.clone();
+                ctx.em_quadro = true;
+                let corpo = opcional(corpo).filter(|_| corpo.trim_start().starts_with('[')).map_or(corpo, |(_, k)| &corpo[k..]);
+                self.saida.extend(Analisador::novo(corpo, ctx).executar());
+            }
             "center" | "flushleft" | "flushright" | "raggedright" | "justify" => {
                 let mut ctx = self.ctx.clone();
                 ctx.alinhamento = match base {
@@ -5559,6 +5605,20 @@ mod testes {
         let textos: Vec<String> = d.blocos.iter().map(|b| texto_puro(b.conteudo.textos()[0])).collect();
         assert_eq!(textos, ["Ver [Kn84, 1].", "Referências", "A. Autor, Livro. Editora, 1999.", "D. Knuth."]);
         assert_eq!((d.blocos[2].latex.as_str(), d.blocos[3].latex.as_str()), ("d|[#1]", "d|[Kn84]"));
+    }
+
+    #[test]
+    fn quadro_resumo_de_uma_coluna_e_verbatim_do_abntex2() {
+        let f = "\\documentclass[article]{abntex2}\\begin{document}Ver o Quadro~\\ref{q}.\n\\begin{quadro}[htb]\n\\caption{\\label{q}Exemplo}\n\\begin{tabular}{|c|c|}\\hline a & b \\\\ \\hline\\end{tabular}\n\\end{quadro}\n\\begin{resumoumacoluna}Texto.\\end{resumoumacoluna}\n\\begin{verbatim}\n\\renewcommand{\\resumoname}{Exemplo}\n\\end{verbatim}\n\\renewcommand{\\resumoname}{Abstract}\n\\begin{resumoumacoluna}Text.\\end{resumoumacoluna}\\end{document}";
+        let l = ler_na_pasta(f, None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let textos: Vec<String> = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos().into_iter().map(|t| texto_puro(t))).collect();
+        let pos = |t: &str| textos.iter().position(|x| x == t).unwrap_or_else(|| panic!("{t}: {textos:?}"));
+        assert_eq!(textos[0], "Ver o Quadro\u{a0}1.");
+        assert!(pos("Quadro 1 – Exemplo") < pos("a"));
+        // Cada resumo com o nome daquele ponto; o \renewcommand do exemplo em verbatim não vale e continua no código.
+        assert!(pos("Resumo") < pos("Texto.") && pos("Abstract") < pos("Text."));
+        assert!(l.documento.blocos.iter().any(|b| matches!(&b.conteudo, Conteudo::Codigo { codigo, .. } if codigo.contains("\\renewcommand{\\resumoname}{Exemplo}"))));
     }
 
     #[test]
@@ -6453,6 +6513,8 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
+
 
 
 
