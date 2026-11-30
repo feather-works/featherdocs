@@ -503,6 +503,21 @@ impl Conteudo {
             _ => Vec::new(),
         }
     }
+
+    /// Cada trecho do bloco, também os de dentro das notas (o `\\pageref` numa nota de rodapé).
+    pub fn cada_trecho_mut(&mut self, f: &mut dyn FnMut(&mut Trecho)) {
+        fn visitar(v: &mut [Trecho], f: &mut dyn FnMut(&mut Trecho)) {
+            for t in v {
+                f(t);
+                if let Some(Marca::Nota { texto, .. }) = t.marca.as_deref_mut() {
+                    visitar(texto, f);
+                }
+            }
+        }
+        for v in self.textos_mut() {
+            visitar(v, f);
+        }
+    }
 }
 
 /// Onde começa a seção depois de uma quebra de seção.

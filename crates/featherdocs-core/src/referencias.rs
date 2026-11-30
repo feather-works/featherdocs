@@ -125,18 +125,23 @@ impl Sessao {
     /// é o que o documento mostra ao abrir (o `\pageref` do LaTeX chega com "?"). `true` se mudou algum texto.
     pub(crate) fn paginas_das_referencias(&mut self) -> bool {
         let tem = |t: &crate::modelo::Trecho| t.link.as_deref().and_then(ler_ref).is_some_and(|(_, m)| m == "pagina");
-        let ids: Vec<u64> = self.doc.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().filter(|t| tem(t)).filter_map(|t| ler_ref(t.link.as_deref()?).map(|r| r.0)).collect();
+        let mut ids: Vec<u64> = Vec::new();
+        for b in &mut self.doc.blocos {
+            b.conteudo.cada_trecho_mut(&mut |t| ids.extend(Some(t).filter(|t| tem(t)).and_then(|t| ler_ref(t.link.as_deref()?)).map(|r| r.0)));
+        }
         if ids.is_empty() {
             return false;
         }
         let paginas: std::collections::HashMap<u64, String> = ids.into_iter().filter_map(|id| Some((id, self.texto_da_referencia(id, "pagina")?))).collect();
         let mut mudou = false;
-        for t in self.doc.blocos.iter_mut().flat_map(|b| b.conteudo.textos_mut()).flatten() {
-            let Some(novo) = t.link.as_deref().and_then(ler_ref).filter(|(_, m)| *m == "pagina").and_then(|(id, _)| paginas.get(&id)) else { continue };
-            if t.texto != *novo {
-                t.texto.clone_from(novo);
-                mudou = true;
-            }
+        for b in &mut self.doc.blocos {
+            b.conteudo.cada_trecho_mut(&mut |t| {
+                let Some(novo) = t.link.as_deref().and_then(ler_ref).filter(|(_, m)| *m == "pagina").and_then(|(id, _)| paginas.get(&id)) else { return };
+                if t.texto != *novo {
+                    t.texto.clone_from(novo);
+                    mudou = true;
+                }
+            });
         }
         mudou
     }

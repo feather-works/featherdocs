@@ -365,12 +365,14 @@ fn ligar_rotulos(doc: &mut Documento, blocos: Vec<Bloco>, coletor: &avisos::Cole
         doc.proximo_id += 1;
         doc.blocos.push(b);
     }
-    for t in doc.blocos.iter_mut().flat_map(|b| b.conteudo.textos_mut()).flatten() {
-        if let Some(nome) = t.link.as_deref().and_then(|l| l.strip_prefix("#rotulo:")) {
-            t.link = destinos.get(nome).map(|id| format!("#bloco:{id}"));
-        } else if let Some(nome) = t.link.as_deref().and_then(|l| l.strip_prefix("#rotulopagina:")) {
-            t.link = destinos.get(nome).map(|id| format!("#ref:{id}:pagina"));
-        }
+    for b in &mut doc.blocos {
+        b.conteudo.cada_trecho_mut(&mut |t| {
+            if let Some(nome) = t.link.as_deref().and_then(|l| l.strip_prefix("#rotulo:")) {
+                t.link = destinos.get(nome).map(|id| format!("#bloco:{id}"));
+            } else if let Some(nome) = t.link.as_deref().and_then(|l| l.strip_prefix("#rotulopagina:")) {
+                t.link = destinos.get(nome).map(|id| format!("#ref:{id}:pagina"));
+            }
+        });
     }
 }
 
@@ -5608,6 +5610,14 @@ mod testes {
         assert!(t.iter().filter_map(|x| x.link.as_deref()).all(|l| l == format!("#ref:{id}:pagina")));
         let s = featherdocs_core::sessao::Sessao::com_documento(d);
         assert_eq!(texto_puro(s.documento().blocos[1].conteudo.textos()[0]), "Ver página 1 e 1.");
+        // Dentro da nota de rodapé também.
+        let d = ler("\\documentclass{article}\\begin{document}\\section{Cap}\\label{c}\nTexto\\footnote{Ver \\pageref{c}.}\\end{document}");
+        let s = featherdocs_core::sessao::Sessao::com_documento(d);
+        let nota = s.documento().blocos[1].conteudo.textos()[0].iter().find_map(|t| match t.marca.as_deref() {
+            Some(featherdocs_core::modelo::Marca::Nota { texto, .. }) => Some(texto_puro(texto)),
+            _ => None,
+        });
+        assert_eq!(nota.as_deref(), Some("Ver 1."));
     }
 
     #[test]
