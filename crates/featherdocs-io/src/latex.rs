@@ -1495,6 +1495,17 @@ fn abntex2_capa_e_listas(macros: &mut HashMap<String, MacroDef>) {
         macros.entry(nome.into()).or_insert_with(|| curta(corpo));
     }
     macros.entry("chapterprecis".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par\\textit{#1}\\par ".into(), ..MacroDef::default() });
+    // Os elementos pré-textuais: cada um na sua página; os com título levam um capítulo sem número no meio.
+    // shortcut: o título opcional da dedicatória e da epígrafe (`[Dedicatória]`) não sai.
+    let centrado = |t: &str| format!("\\begin{{center}}\\chapter*{{{t}}}\\end{{center}}");
+    for (amb, padrao) in [("agradecimentos", Some("Agradecimentos")), ("resumo", Some("Resumo")), ("errata", Some("Errata")), ("dedicatoria", None), ("epigrafe", None), ("folhadeaprovacao", None)] {
+        let (args, titulo, padroes) = padrao.map_or((0, String::new(), Vec::new()), |p| (1, centrado("#1"), vec![Some(p.to_string())]));
+        // O `featherbloco` é um grupo: o `\centering` de dentro não passa para o resto do documento.
+        let corpo = format!("{titulo}\\begin{{featherbloco}}");
+        macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { args, corpo, padroes, fim: Some("\\end{featherbloco}\\clearpage ".into()) });
+    }
+    // `\assinatura{Nome}`: a linha para assinar e o nome embaixo, no meio.
+    macros.entry("assinatura".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{center}\\rule{0.6\\textwidth}{0.4pt}\\par #1\\end{center}".into(), ..MacroDef::default() });
     for (amb, titulo) in [("siglas", "Lista de abreviaturas e siglas"), ("simbolos", "Lista de símbolos")] {
         macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { corpo: format!("\\chapter*{{{titulo}}}\\begin{{description}}"), fim: Some("\\end{description}\\clearpage ".into()), ..MacroDef::default() });
     }
@@ -4571,7 +4582,7 @@ impl Analisador<'_> {
             // `\begin{otherlanguage}{english}` (`babel`): o `{english}` não é texto.
             "otherlanguage" => self.outro_idioma(corpo),
             // Os capítulos de dentro ganham o "APÊNDICE A –" depois (`apendices_do_abntex2`).
-            "apendicesenv" | "anexosenv" => self.ambiente_simples(corpo),
+            "apendicesenv" | "anexosenv" | "featherbloco" => self.ambiente_simples(corpo),
             _ => self.ambiente_extra(base, corpo),
         }
     }
@@ -5175,6 +5186,18 @@ mod testes {
         assert_eq!(lista("[i.]").0, "RomanaMinuscula");
         assert_eq!(lista("[{Passo} 1:]"), ("Numerica".to_string(), "d|Passo #1:".to_string()));
         assert_eq!(lista("[noitemsep]"), ("Padrao".to_string(), String::new()), "opção do enumitem não é rótulo");
+    }
+
+    #[test]
+    fn elementos_pre_textuais_do_abntex2() {
+        let l = ler_na_pasta("\\documentclass{abntex2}\\begin{document}\\begin{dedicatoria}\n\\centering\n\\textit{Para meus pais.}\n\\end{dedicatoria}\n\\begin{agradecimentos}\nObrigado.\n\\end{agradecimentos}\n\\begin{resumo}[Abstract]\nText.\n\\end{resumo}\n\\begin{folhadeaprovacao}\n\\assinatura{Prof. A}\n\\end{folhadeaprovacao}\n\\chapter{Intro}\nTexto.\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let d = &l.documento;
+        let titulos: Vec<String> = d.blocos.iter().filter(|b| b.atrib.sem_numero).map(|b| texto_puro(b.conteudo.textos()[0])).collect();
+        assert_eq!(titulos, ["Agradecimentos", "Abstract"], "o [Abstract] é o título, não texto");
+        assert_eq!(d.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::QuebraDePagina)).count(), 4, "cada elemento na sua página");
+        assert_eq!(d.blocos.last().unwrap().atrib.alinhamento, Alinhamento::Justificado, "o \\centering da dedicatória não vaza");
+        assert!(d.blocos.iter().any(|b| texto_puro(b.conteudo.textos().first().map_or(&[][..], |t| t)) == "Prof. A" && b.atrib.alinhamento == Alinhamento::Centro));
     }
 
     #[test]
