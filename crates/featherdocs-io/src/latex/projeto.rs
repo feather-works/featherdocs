@@ -129,6 +129,12 @@ pub(super) fn incluir(fonte: &str, arquivos: Arquivos, coletor: &Coletor, nivel:
     let mut saida = String::with_capacity(fonte.len());
     let mut resto = fonte;
     while let Some((i, n)) = ["\\input", "\\include", "\\lstinputlisting"].iter().filter_map(|c| resto.find(c).map(|i| (i, c.len()))).min() {
+        // O `\\include` de um exemplo em `verbatim` ou numa linha comentada (`% \\input{x}`) fica como está.
+        if let Some(k) = trecho_literal_antes(resto, i) {
+            saida.push_str(&resto[..k]);
+            resto = &resto[k..];
+            continue;
+        }
         saida.push_str(&resto[..i]);
         let depois = &resto[i + n..];
         // `\lstinputlisting[opções]{arquivo}`: o código do arquivo num `lstlisting` com as mesmas opções.
@@ -159,6 +165,29 @@ pub(super) fn incluir(fonte: &str, arquivos: Arquivos, coletor: &Coletor, nivel:
     }
     saida.push_str(resto);
     saida
+}
+
+/// Se o comando em `i` está num bloco literal (`verbatim`, `lstlisting`, `minted`, `comment`) ou depois
+/// de um `%` na linha dele: até onde copiar sem abrir nada (o fim do bloco ou da linha).
+fn trecho_literal_antes(s: &str, i: usize) -> Option<usize> {
+    let linha = s[..i].rfind('\n').map_or(0, |p| p + 1);
+    let mut anterior = ' ';
+    for (j, c) in s[linha..i].char_indices() {
+        if c == '%' && anterior != '\\' {
+            return Some(s[linha + j..].find('\n').map_or(s.len(), |f| linha + j + f));
+        }
+        anterior = c;
+    }
+    for nome in ["verbatim", "Verbatim", "lstlisting", "minted", "comment"] {
+        let abre = format!("\\begin{{{nome}}}");
+        if let Some(a) = s[..i].rfind(&abre) {
+            let fecha = format!("\\end{{{nome}}}");
+            if !s[a..i].contains(&fecha) {
+                return Some(s[a..].find(&fecha).map_or(s.len(), |f| a + f + fecha.len()));
+            }
+        }
+    }
+    None
 }
 
 /// Troca a classe e os pacotes que vêm no projeto (`minhaclasse.cls`, `utils.sty`) pelo que eles

@@ -3723,7 +3723,7 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
     let mut saida = HashMap::new();
     let mut fila = std::collections::VecDeque::new();
     let (mut secoes, mut figuras, mut tabelas, mut equacoes, mut listagens, mut sub) = ([0u32; 4], 0u32, 0u32, 0u32, 0u32, 0u8);
-    let (mut apendice, mut quadros, mut flutuante) = (false, 0u32, "");
+    let (mut apendice, mut quadros, mut flutuante, mut legendas, mut em_sub) = (false, 0u32, "", 0u32, false);
     // Contador de teorema → (seção em que contou por último, número).
     let mut contadores: HashMap<String, (u32, u32)> = HashMap::new();
     let mut atual = (String::new(), String::new());
@@ -3751,12 +3751,14 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
             match ambiente {
                 Some("figure" | "figure*") => {
                     figuras += 1;
-                    sub = 0;
+                    (sub, legendas) = (0, 0);
+                    flutuante = "figura";
                     atual = (figuras.to_string(), "figura".into());
                 }
                 Some("subfigure") => {
                     atual = (format!("{figuras}{}", char::from(b'a' + sub)), "figura".into());
                     sub += 1;
+                    em_sub = true;
                 }
                 // A tabela e o quadro ganham número no `\\caption` (a tabela sem legenda não conta), como no LaTeX.
                 Some(t @ ("table" | "table*" | "longtable" | "quadro")) => flutuante = if t == "quadro" { "quadro" } else { "tabela" },
@@ -3764,38 +3766,34 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
                     equacoes += 1;
                     atual = (equacoes.to_string(), "equação".into());
                 }
-                // O `label=` da listagem vem nas opções.
-                Some("lstlisting") => {
-                    let opcoes = opcional(&depois[grupo(depois).map_or(0, |g| g.1)..]).map_or("", |o| o.0);
-                    if opcoes.contains("caption") {
-                        listagens += 1;
-                        if let Some((_, r)) = opcoes_chave_valor(opcoes).into_iter().find(|(k, _)| k == "label") {
-                            saida.entry(r.trim_matches(['{', '}']).trim().to_string()).or_insert((listagens.to_string(), "listagem".to_string()));
-                        }
-                    }
-                }
-                Some(t) if teoremas.contains_key(t) => {
+                Some("lstlisting") => rotulo_da_listagem(depois, &mut listagens, &mut saida),
+                Some(t) if teoremas.get(t).is_some_and(|t| t.numerado) => {
                     let t = &teoremas[t];
-                    if t.numerado {
-                        let c = contadores.entry(t.contador.clone()).or_insert((secoes[0], 0));
-                        if t.por_secao && c.0 != secoes[0] {
-                            *c = (secoes[0], 0);
-                        }
-                        c.1 += 1;
-                        let numero = if t.por_secao { format!("{}.{}", secoes[0], c.1) } else { c.1.to_string() };
-                        fila.push_back(numero.clone());
-                        atual = (numero, t.nome.to_lowercase());
-                    }
+                    let numero = numero_do_teorema(t, secoes[0], &mut contadores);
+                    fila.push_back(numero.clone());
+                    atual = (numero, t.nome.to_lowercase());
                 }
                 _ => {}
+            }
+        } else if nome == "caption" && flutuante == "figura" {
+            // A segunda legenda da mesma figura (uma em cada `minipage`) é outra figura, como no LaTeX.
+            if !em_sub {
+                legendas += 1;
+                figuras += u32::from(legendas > 1);
+                atual = (figuras.to_string(), "figura".into());
             }
         } else if nome == "caption" && !flutuante.is_empty() {
             let c = if flutuante == "quadro" { &mut quadros } else { &mut tabelas };
             *c += 1;
             atual = (c.to_string(), flutuante.into());
+        } else if nome == "end" && matches!(ambiente, Some("figure" | "figure*")) {
+            // A figura sem legenda nem subfigura não leva número.
+            figuras -= u32::from(legendas == 0 && sub == 0);
+            flutuante = "";
         } else if nome == "end" && matches!(ambiente, Some("table" | "table*" | "longtable" | "quadro")) {
             flutuante = "";
         } else if nome == "end" && ambiente == Some("subfigure") {
+            em_sub = false;
             atual = (figuras.to_string(), "figura".into());
         } else if nome == "label" {
             if let Some((g, _)) = grupo(depois) {
@@ -3805,6 +3803,27 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
         i += n.max(1);
     }
     (saida, fila)
+}
+
+/// A listagem com `caption=` conta; o `label=` dela vem nas opções.
+fn rotulo_da_listagem(depois: &str, listagens: &mut u32, saida: &mut HashMap<String, (String, String)>) {
+    let opcoes = opcional(&depois[grupo(depois).map_or(0, |g| g.1)..]).map_or("", |o| o.0);
+    if opcoes.contains("caption") {
+        *listagens += 1;
+        if let Some((_, r)) = opcoes_chave_valor(opcoes).into_iter().find(|(k, _)| k == "label") {
+            saida.entry(r.trim_matches(['{', '}']).trim().to_string()).or_insert((listagens.to_string(), "listagem".to_string()));
+        }
+    }
+}
+
+/// O número do teorema numerado: o contador dele (zerado a cada seção, se for por seção).
+fn numero_do_teorema(t: &pacotes::Teorema, secao: u32, contadores: &mut HashMap<String, (u32, u32)>) -> String {
+    let c = contadores.entry(t.contador.clone()).or_insert((secao, 0));
+    if t.por_secao && c.0 != secao {
+        *c = (secao, 0);
+    }
+    c.1 += 1;
+    if t.por_secao { format!("{}.{}", secao, c.1) } else { c.1.to_string() }
 }
 
 /// O título que cada `\label` nomeia (o `\nameref`): o da última divisão ou legenda antes dele.
@@ -5085,7 +5104,11 @@ impl Analisador<'_> {
         }
         let filhos = Analisador::novo(corpo, ctx_mini).executar();
         // Colada na de antes (nada entre elas além de `\hfill`, espaço ou `%`): mesma linha.
-        if let Some(mut m) = self.minipages.take().filter(|m| !self.vertical && m.fim == self.saida.len()) {
+        // shortcut: com legenda as caixas ficam uma embaixo da outra (o número da legenda só sai fora de
+        // tabela: dentro da célula ela perderia o "Figura N –" e a lista de figuras); lado a lado pede o
+        // motor numerar legendas dentro de células.
+        let legenda = |c: &[Bloco]| c.iter().any(|b| b.atrib.legenda != 0);
+        if let Some(mut m) = self.minipages.take().filter(|m| !self.vertical && m.fim == self.saida.len() && !legenda(&filhos) && !m.caixas.iter().any(|c| legenda(c))) {
             self.saida.truncate(m.inicio);
             m.larguras.push(largura);
             m.caixas.push(filhos);
@@ -5681,11 +5704,27 @@ mod testes {
         let d = ler("\\documentclass{report}\\begin{document}\\chapter*{Resumo}\\chapter{A}\\section{S}\\label{s}\n\\begin{table}\\begin{tabular}{l}x\\\\\\end{tabular}\\end{table}\n\\begin{table}\\caption{T}\\label{t}\\begin{tabular}{l}y\\\\\\end{tabular}\\end{table}\n\nVer \\ref{s} e \\ref{t}.\\end{document}");
         let ultimo = d.blocos.iter().rev().find_map(|b| b.conteudo.textos().first().map(|t| texto_puro(t))).unwrap();
         assert_eq!(ultimo, "Ver 1.1 e 1.");
+        // Duas legendas na mesma figura (uma em cada `minipage`) são duas figuras, empilhadas com o número;
+        // a figura sem legenda não conta.
+        let d = ler("\\documentclass{article}\\begin{document}\\begin{figure}\\includegraphics{z.png}\\end{figure}\n\\begin{figure}\n\\begin{minipage}{0.4\\textwidth}\n\\caption{Um}\\label{a}\n\\end{minipage}\n\\hfill\n\\begin{minipage}{0.4\\textwidth}\n\\caption{Dois}\\label{b}\n\\end{minipage}\n\\end{figure}\n\nVer \\ref{a} e \\ref{b}.\\end{document}");
+        assert_eq!(d.blocos.iter().filter(|b| b.atrib.legenda == 1).count(), 2, "{:?}", tipos(&d));
+        let ultimo = d.blocos.iter().rev().find_map(|b| b.conteudo.textos().first().map(|t| texto_puro(t))).unwrap();
+        assert_eq!(ultimo, "Ver 1 e 2.");
         // O `\\textual` do abntex2 fecha a seção pré-textual, sem rodapé (as páginas contam, sem número).
         let d = ler("\\documentclass{abntex2}\\begin{document}\\pretextual Capa.\\cleardoublepage\\textual\\chapter{A}Texto.\\end{document}");
         let q = d.blocos.iter().find(|b| matches!(b.conteudo, Conteudo::QuebraDeSecao { .. })).expect("quebra de seção");
         assert!(q.secao.as_ref().is_some_and(|s| s.rodape.vazia() && s.pagina == d.pagina));
         assert!(!d.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::QuebraDePagina)), "{:?}", tipos(&d));
+    }
+
+    #[test]
+    fn include_de_exemplo_em_verbatim_ou_comentado_fica_como_esta() {
+        let arquivos = |n: &str| (n == "cap.tex").then(|| b"\\section{Cap}".to_vec());
+        let l = ler_projeto("\\documentclass{article}\\begin{document}\n% \\include{velho}\n\\begin{verbatim}\n\\include{cap}\n\\end{verbatim}\n\\include{cap}\n\\end{document}", &arquivos);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let d = &l.documento;
+        assert!(matches!(&d.blocos[0].conteudo, Conteudo::Codigo { codigo, .. } if codigo.contains("\\include{cap}")), "{:?}", tipos(d));
+        assert_eq!(tipos(d)[1], "titulo1");
     }
 
     #[test]
@@ -6580,6 +6619,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 
