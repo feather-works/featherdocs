@@ -1578,6 +1578,8 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\textsc{#1}".into(), ..MacroDef::default() });
     }
     macros.entry("ABNTEXchapterfont".into()).or_default();
+    // `\raisebox{altura}{texto}`: só o texto (o deslocamento é de poucos pontos).
+    macros.entry("raisebox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), ..MacroDef::default() });
     if texto.contains("{moderncv}") {
         moderncv(&mut macros);
     }
@@ -3723,6 +3725,7 @@ const IGNORADOS: &[(&str, usize)] = &[
     ("selectfont", 0),
     // `\fontfamily{ppl}\selectfont`: a família pelo código do NFSS (a fonte do documento fica).
     ("fontfamily", 1),
+    ("fontspec", 1),
     // O marcador do PDF (`\pdfbookmark[0]{Sumário}{toc}`) não aparece na página.
     ("pdfbookmark", 2),
     ("fontseries", 1),
@@ -3901,6 +3904,14 @@ impl<'a> Analisador<'a> {
         }
         if !r.starts_with('\\') {
             return false;
+        }
+        // `\textcolor{cor}{\begin{tabular}…}`: a cor vale para os blocos de dentro.
+        if let Some((g, k)) = r.strip_prefix("\\textcolor").and_then(|d| grupos(d, 2)).filter(|(g, _)| tem_bloco(g[1])) {
+            let dentro = format!("\\color{{{}}}{}", g[0], g[1]);
+            let filhos = Analisador::novo(&dentro, self.ctx.clone()).executar();
+            self.saida.extend(filhos);
+            self.i += "\\textcolor".len() + k;
+            return true;
         }
         // `\fbox{\begin{minipage}…}`: a moldura preta em volta de blocos (em linha, só o texto sai).
         if r.starts_with("\\fbox") && grupo(&r[5..]).is_some_and(|(g, _)| g.contains("\\begin{minipage}") || g.contains("\\par")) {
@@ -5274,6 +5285,15 @@ mod testes {
     }
 
     #[test]
+    fn tabela_dentro_de_textcolor_e_raisebox() {
+        let l = ler_na_pasta("\\documentclass{article}\\begin{document}\\colorbox{yellow}{\\textcolor{red}{\n\\begin{tabular}{c|l}\n\\raisebox{-4pt}{A} & Rua 1 \\\\\n\\end{tabular}}}\n\n\\fontspec{Zapfino}Fim.\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        assert_eq!(tipos(&l.documento).last().map(String::as_str), Some("paragrafo"));
+        assert!(tipos(&l.documento).iter().any(|t| t == "tabela"), "{:?}", tipos(&l.documento));
+        assert_eq!(texto_puro(l.documento.blocos.last().unwrap().conteudo.textos()[0]), "Fim.");
+    }
+
+    #[test]
     fn carta_da_classe_letter() {
         let l = ler_na_pasta("\\documentclass{scrlttr2}\\usepackage{isodate}\\signature{Ana}\\begin{document}\\begin{letter}{Banco\\\\Rua 1}\\subject{Aviso}\\opening{Prezados,}\nTexto.\n\\closing{Atenciosamente,}\\end{letter}\\end{document}", None);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
@@ -6164,6 +6184,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 
