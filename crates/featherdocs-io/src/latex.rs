@@ -209,7 +209,7 @@ pub fn ler_com_fontes(fonte: &str, fontes: &[featherdocs_core::modelo::Fonte]) -
 }
 
 fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::Arquivos>, reserva: &[featherdocs_core::modelo::Fonte]) -> Documento {
-    let limpo = sem_comentarios(fonte);
+    let limpo = projeto::arroba_entre_makeat(&sem_comentarios(fonte));
     let (preambulo, corpo) = separar(&limpo);
     pacotes::avisar_preambulo(preambulo, coletor);
     let (legenda_negrito, separador_legenda) = legenda_do_preambulo(preambulo, coletor);
@@ -1668,6 +1668,12 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\textsc{#1}".into(), ..MacroDef::default() });
     }
     macros.entry("ABNTEXchapterfont".into()).or_default();
+    // O `framed` por dentro (`\MakeFramed{…}` … `\endMakeFramed`, de um ambiente novo): a moldura, com o
+    // título que o ambiente guardou no `\FrameCommand`.
+    // shortcut: só o título do padrão mais copiado (`\def\Frame@Lab{…}`, do MathOverflow); outro `\FrameCommand` não sai.
+    macros.entry("FrameArrobaLab".into()).or_default();
+    macros.entry("endMakeFramed".into()).or_insert_with(|| MacroDef { corpo: "\\end{framed}".into(), ..MacroDef::default() });
+    macros.entry("FrameRestore".into()).or_default();
     // `\raisebox{altura}{texto}`: só o texto (o deslocamento é de poucos pontos).
     macros.entry("raisebox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), ..MacroDef::default() });
     if texto.contains("{moderncv}") {
@@ -1699,6 +1705,11 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     (macros, variaveis)
 }
 
+/// O que, no texto de uma macro ou do começo de um ambiente, lê ou anda um contador.
+/// Quantas vezes o texto é relido na mesma passada: a macro que chama a si mesma não trava a leitura.
+const RELEITURAS: usize = 10_000;
+const COM_CONTADOR: [&str; 7] = ["stepcounter", "\\arabic{", "\\roman{", "\\Roman{", "\\alph{", "\\Alph{", "\\the"];
+
 fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> String {
     let (mut macros, variaveis) = macros_iniciais(macros, &texto);
     let mut contadores: HashMap<String, u32> = HashMap::new();
@@ -1707,6 +1718,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
     // A macro que chama a si mesma várias vezes cresce sem fim: passado o teto, o resto fica sem expandir.
     let teto = (texto.len() * 16).clamp(256 << 10, 8 << 20);
     let mut estourou = false;
+    let mut relidos = 0;
     for _ in 0..20 {
         let mut mudou = false;
         let mut saida = String::with_capacity(texto.len());
@@ -1768,24 +1780,23 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                     i = k;
                     continue;
                 }
-                if let Some((novo, k)) = ambiente_novo(nome, &texto[i + n..], &macros) {
-                    if nome == "end" {
+                let aberto = ambiente_novo(nome, &texto[i + n..], &macros).map(|(t, k)| (t, k, nome == "end")).or_else(|| {
+                    let m = macros.get(nome).filter(|m| m.fim.is_none())?;
+                    argumentos_do_uso(m, &texto[i + n..]).map(|(args, k)| (substituir_argumentos(&m.corpo, &args), k, false))
+                });
+                if let Some((novo, k, fim)) = aberto {
+                    mudou = true;
+                    // Com contador dentro, o valor tem de sair agora, antes do próximo `\refstepcounter` (o TeX lê na ordem).
+                    if !fim && relidos < RELEITURAS && COM_CONTADOR.iter().any(|c| novo.contains(c)) {
+                        relidos += 1;
+                        texto = format!("{}{novo}{}", &texto[..i], &texto[i + n + k..]);
+                        continue;
+                    }
+                    if fim {
                         saida.push_str(&novo);
                     } else {
                         colar(&mut saida, &novo);
                     }
-                    i += n + k;
-                    mudou = true;
-                    continue;
-                }
-                if let Some((args, k)) = macros.get(nome).filter(|m| m.fim.is_none()).and_then(|m| argumentos_do_uso(m, &texto[i + n..]).map(|a| (m, a))).map(|(m, (args, k))| (substituir_argumentos(&m.corpo, &args), k)) {
-                    mudou = true;
-                    // Com contador dentro, o valor tem de sair agora, antes do próximo `\refstepcounter`.
-                    if ["stepcounter", "\\arabic{", "\\roman{", "\\Roman{", "\\alph{", "\\Alph{", "\\the"].iter().any(|c| args.contains(c)) {
-                        texto = format!("{}{args}{}", &texto[..i], &texto[i + n + k..]);
-                        continue;
-                    }
-                    colar(&mut saida, &args);
                     i += n + k;
                     continue;
                 }
@@ -1898,6 +1909,9 @@ fn passar_contador(contadores: &mut HashMap<String, u32>, macros: &HashMap<Strin
 fn contador(nome: &str, depois: &str, contadores: &mut HashMap<String, u32>, macros: &HashMap<String, MacroDef>) -> Option<Passo> {
     let existe = |c: &str| contadores.contains_key(c) || macros.contains_key(&format!("@contador:{c}"));
     match nome {
+        // A moldura do `framed` por dentro, lida já nesta passada: o título é o do `\def` logo antes dela,
+        // não o do último ambiente do texto.
+        "MakeFramed" => grupo(depois).map(|(_, k)| Passo::Trocar("\\begin{framed}\\textbf{\\FrameArrobaLab}\\par ".into(), k)),
         // O ramo escolhido é lido já nesta passada: o `\setcounter` dele vem antes do `\arabic` seguinte.
         "ifnum" => decidir_ifnum(depois).map(|(ramo, k)| Passo::Trocar(ramo, k)),
         // O valor escrito (`\setcounter{c}{1}`); outro (`\value{x}`) só some.
@@ -4773,7 +4787,7 @@ impl Analisador<'_> {
             "tikzpicture" => self.tikz(corpo),
             "proof" => self.prova(corpo),
             "tcolorbox" => self.tcolorbox(None, corpo),
-            "mdframed" => self.tcolorbox(Some(&pacotes::Caixa { args: 0, padrao: String::new(), opcoes: pacotes::MDFRAMED.to_string() }), corpo),
+            "mdframed" | "framed" => self.tcolorbox(Some(&pacotes::Caixa { args: 0, padrao: String::new(), opcoes: pacotes::MDFRAMED.to_string() }), corpo),
             t if self.ctx.teoremas.contains_key(t) => {
                 let t = self.ctx.teoremas[t].clone();
                 self.teorema(&t, corpo);
@@ -5468,6 +5482,21 @@ mod testes {
         assert_eq!(linhas.iter().map(|(t, n, _)| (t.as_str(), *n)).collect::<Vec<_>>(), esperado);
         assert!(linhas.iter().all(|(_, _, m)| *m == "d|"), "sem marcador: {linhas:?}");
         assert!(!l.avisos.iter().any(|a| a.tipo != TipoDeAviso::Pacote), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn macro_e_ambiente_que_chamam_a_si_mesmos_com_contador_nao_travam() {
+        let _ = ler("\\newcounter{x}\\newenvironment{a}{\\stepcounter{x}\\begin{a}}{}\\begin{document}\\begin{a}oi\\end{a}\\end{document}");
+        let _ = ler("\\newcounter{x}\\newcommand{\\b}{\\stepcounter{x}\\b}\\begin{document}\\b\\end{document}");
+    }
+
+    #[test]
+    fn moldura_do_framed_com_titulo_e_numero() {
+        let f = "\\documentclass{article}\\usepackage{framed}\\makeatletter\\newenvironment{caixa}[1]{\\def\\Frame@Lab{#1}\\MakeFramed{\\FrameRestore}}{\\endMakeFramed}\\makeatother\\newcounter{def}\\newenvironment{definicao}[1]{\\refstepcounter{def}\\begin{caixa}{Definição \\thedef: #1}}{\\end{caixa}}\\begin{document}\\begin{definicao}{A}x\\end{definicao}\\begin{definicao}{B}y\\end{definicao}\\end{document}";
+        let l = ler_na_pasta(f, None);
+        assert!(!l.avisos.iter().any(|a| a.tipo == TipoDeAviso::Comando), "{:?}", l.avisos);
+        let textos: Vec<String> = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos().into_iter().map(|t| texto_puro(t))).collect();
+        assert!(textos.contains(&"Definição 1: A".to_string()) && textos.contains(&"Definição 2: B".to_string()), "{textos:?}");
     }
 
     #[test]
@@ -6362,6 +6391,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 

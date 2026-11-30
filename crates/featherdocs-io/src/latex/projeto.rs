@@ -328,6 +328,21 @@ fn arroba_como_letra(s: &str) -> String {
     saida
 }
 
+/// No documento, o `@` é letra entre `\makeatletter` e `\makeatother` (ou até o fim, sem o segundo).
+pub(super) fn arroba_entre_makeat(s: &str) -> String {
+    let mut saida = String::with_capacity(s.len());
+    let mut resto = s;
+    while let Some(i) = resto.find("\\makeatletter") {
+        saida.push_str(&resto[..i]);
+        let trecho = &resto[i..];
+        let fim = trecho.find("\\makeatother").unwrap_or(trecho.len());
+        saida.push_str(&arroba_como_letra(&trecho[..fim]));
+        resto = &trecho[fim..];
+    }
+    saida.push_str(resto);
+    saida
+}
+
 /// Resolve `\ifPDFTeX`, `\ifXeTeX`, `\ifLuaTeX` e `\if@twoside` (e os `\if…` dentro deles): fica o
 /// ramo do pdfLaTeX (o motor padrão, o que os modelos usam no PDF que trazem), em página de um lado só. Os outros `\if…` ficam como estão.
 fn condicionais(s: &str) -> String {
