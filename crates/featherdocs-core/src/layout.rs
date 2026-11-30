@@ -1039,10 +1039,12 @@ fn paragrafo(texto: &[Trecho], limite: f32, a: &Atrib, en: &Entorno) -> LayoutBl
     LayoutBloco { numero, manter_com_proximo: a.legenda == 2, ..bloco_de_texto(linhas, 0.0, 6.0) }
 }
 
-fn item(nivel: u8, texto: &[Trecho], limite: f32, a: &Atrib) -> LayoutBloco {
+fn item(nivel: u8, texto: &[Trecho], limite: f32, a: &Atrib, en: &Entorno) -> LayoutBloco {
     let recuo = 18.0 + 18.0 * f32::from(nivel);
-    let extra = if a.lista == Lista::Tarefa && a.marcado { COR_CINZA } else { COR_TEXTO };
-    let mut linhas = texto_formatado(texto, &Base { pagina: limite, ..Base::novo(CORPO, 0, extra, recuo, limite - recuo) }, a);
+    // A letra do estilo do item (o Normal do documento, sem estilo próprio), como no parágrafo.
+    let base = base_do_estilo(CORPO, 0, limite - recuo, en.estilo);
+    let cor = if a.lista == Lista::Tarefa && a.marcado { COR_CINZA } else { base.cor };
+    let mut linhas = texto_formatado(texto, &Base { pagina: limite, x0: recuo, cor, ..base }, a);
     let x = recuo + a.recuo_esq.max(0.0) - 14.0;
     if a.lista == Lista::Tarefa {
         if let Some(l) = linhas.first_mut() {
@@ -1996,7 +1998,7 @@ fn compor_bloco(c: &Conteudo, a: &Atrib, limite: f32, en: &Entorno, mesclagens: 
     match c {
         Conteudo::Titulo { nivel, texto } => titulo(*nivel, texto, limite, a, en),
         Conteudo::Paragrafo { texto } => paragrafo(texto, limite, a, en),
-        Conteudo::Item { nivel, texto, .. } => item(*nivel, texto, limite, a),
+        Conteudo::Item { nivel, texto, .. } => item(*nivel, texto, limite, a, en),
         Conteudo::Citacao { texto } => citacao(texto, limite, a),
         Conteudo::Codigo { codigo: fonte, .. } => codigo(fonte, limite),
         Conteudo::Tabela { cabecalho, linhas } => tabela(*cabecalho, linhas, limite, mesclagens, props, a),

@@ -235,6 +235,7 @@ mod testes {
         let mut d = Documento::vazio();
         d.acrescentar(Conteudo::Paragrafo { texto: analisar("sem estilo") });
         d.acrescentar(Conteudo::Paragrafo { texto: analisar("filho") });
+        d.acrescentar(Conteudo::Item { ordenado: false, nivel: 0, texto: analisar("item") });
         d.estilos.padrao = Estilo { familia: Familia::de("Georgia"), bits: SERIFA, tamanho: 12.0, ..Estilo::default() };
         let pai = Estilo { id: 1, nome: "Pai".into(), codigo: "Pai".into(), bits: NEGRITO, familia: Familia::de("Calibri"), ..Estilo::default() };
         let filho = Estilo { id: 2, nome: "Filho".into(), codigo: "Filho".into(), herda: 1, bits: ITALICO, cor: 0x00b0_50ff, ..Estilo::default() };
@@ -246,6 +247,7 @@ mod testes {
         let s = Sessao::com_documento(d);
         let (sem, com) = (&s.layouts[0].linhas[0].pedacos[0], &s.layouts[1].linhas[0].pedacos[0]);
         assert_eq!((sem.tamanho, sem.estilo & SERIFA), (12.0, SERIFA));
+        assert_eq!(s.layouts[2].linhas[0].pedacos[0].estilo & SERIFA, SERIFA, "o item sem estilo também usa a letra do documento");
         assert_eq!((com.estilo & (NEGRITO | ITALICO | SERIFA), com.cor), (NEGRITO | ITALICO, 0x00b0_50ff));
     }
 

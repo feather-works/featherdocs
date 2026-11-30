@@ -1797,7 +1797,9 @@ impl Estilos {
         if let Some(e) = self.do_bloco(b) {
             return self.resolvido(e.id);
         }
-        if !matches!(b.conteudo, Conteudo::Paragrafo { .. }) {
+        // O item de lista sem estilo próprio também é um parágrafo Normal (como no Word): a letra do
+        // documento vale para ele, não a do aplicativo.
+        if !matches!(b.conteudo, Conteudo::Paragrafo { .. } | Conteudo::Item { .. }) {
             return None;
         }
         match self.lista.iter().find(|e| e.codigo == "Normal" && !e.caractere) {
