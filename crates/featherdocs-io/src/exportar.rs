@@ -817,34 +817,10 @@ fn geometria(p: &featherdocs_core::modelo::ConfigPagina) -> String {
     format!("\\usepackage[{papel}{deitado}, top={}, bottom={}, left={}, right={}]{{geometry}}\n", cm(p.margem_sup), cm(p.margem_inf), cm(p.margem_esq), cm(p.margem_dir))
 }
 
-/// Como `latex`, com as linhas de cada bloco.
-pub fn latex_com_mapa(doc: &Documento) -> Mapa {
-    let doc = &*sem_sugestoes(doc);
-    let classe = if doc.estilos.numeracao == Numeracao::Capitulo { "report" } else { "article" };
-    let usa = objetos_usados(doc);
-    // As fontes vão dentro do próprio .tex (o `filecontents` grava o .bib ao compilar).
-    let mut s = if usa.citacoes { format!("\\begin{{filecontents*}}[overwrite]{{\\jobname.bib}}\n{}\\end{{filecontents*}}\n", crate::bib::gravar(&doc.bibliografia.fontes)) } else { String::new() };
-    s.push_str(&format!("\\documentclass[11pt]{{{classe}}}\n"));
-    s.push_str("\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n\\usepackage[brazilian]{babel}\n\\usepackage{amsmath}\n\\usepackage{amssymb}\n\\usepackage{graphicx}\n\\usepackage[hypcap=false]{caption}\n\\usepackage{hyperref}\n\\hypersetup{pdfborder={0 0 0}}\n\\usepackage[normalem]{ulem}\n\\usepackage[dvipsnames, table]{xcolor}\n");
-    s.push_str(&geometria(&doc.pagina));
-    let padrao = alinhamento_padrao(doc);
-    s.push_str(&preambulo_da_pagina(doc, padrao));
-    if usa.citacoes {
-        // O biblatex com babel pede o csquotes.
-        s.push_str("\\usepackage{csquotes}\n");
-        s.push_str(pacote_de_citacao(doc.bibliografia.estilo));
-        s.push_str("\\addbibresource{\\jobname.bib}\n");
-    }
-    if usa.notas_de_fim {
-        s.push_str("\\usepackage{endnotes}\n");
-    }
-    if usa.indice {
-        s.push_str("\\usepackage{makeidx}\n\\makeindex\n");
-    }
-    let tem_total = |f: &featherdocs_core::modelo::Faixas| [&f.esquerda, &f.centro, &f.direita].iter().any(|t| t.contains("{total}"));
-    if usa.paginas || tem_total(&doc.extras.cabecalho) || tem_total(&doc.extras.rodape) {
-        s.push_str("\\usepackage{lastpage}\n");
-    }
+/// Os pacotes que os blocos pedem: desenhos (`tikz`, `svg`), tabelas (`booktabs`), listas
+/// (`enumitem`) e código (`listings`).
+fn pacotes_dos_blocos(doc: &Documento) -> String {
+    let mut s = String::new();
     let svgs: Vec<&str> = doc.blocos.iter().filter_map(|b| match &b.conteudo {
         Conteudo::Imagem { origem, .. } if origem.starts_with("data:image/svg") => Some(origem.as_str()),
         _ => None,
@@ -873,6 +849,38 @@ pub fn latex_com_mapa(doc: &Documento) -> Mapa {
         }
         s.push_str("}\n");
     }
+    s
+}
+
+/// Como `latex`, com as linhas de cada bloco.
+pub fn latex_com_mapa(doc: &Documento) -> Mapa {
+    let doc = &*sem_sugestoes(doc);
+    let classe = if doc.estilos.numeracao == Numeracao::Capitulo { "report" } else { "article" };
+    let usa = objetos_usados(doc);
+    // As fontes vão dentro do próprio .tex (o `filecontents` grava o .bib ao compilar).
+    let mut s = if usa.citacoes { format!("\\begin{{filecontents*}}[overwrite]{{\\jobname.bib}}\n{}\\end{{filecontents*}}\n", crate::bib::gravar(&doc.bibliografia.fontes)) } else { String::new() };
+    s.push_str(&format!("\\documentclass[11pt]{{{classe}}}\n"));
+    s.push_str("\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n\\usepackage[brazilian]{babel}\n\\usepackage{amsmath}\n\\usepackage{amssymb}\n\\usepackage{graphicx}\n\\usepackage[hypcap=false]{caption}\n\\usepackage{hyperref}\n\\hypersetup{pdfborder={0 0 0}}\n\\usepackage[normalem]{ulem}\n\\usepackage[dvipsnames, table]{xcolor}\n");
+    s.push_str(&geometria(&doc.pagina));
+    let padrao = alinhamento_padrao(doc);
+    s.push_str(&preambulo_da_pagina(doc, padrao));
+    if usa.citacoes {
+        // O biblatex com babel pede o csquotes.
+        s.push_str("\\usepackage{csquotes}\n");
+        s.push_str(pacote_de_citacao(doc.bibliografia.estilo));
+        s.push_str("\\addbibresource{\\jobname.bib}\n");
+    }
+    if usa.notas_de_fim {
+        s.push_str("\\usepackage{endnotes}\n");
+    }
+    if usa.indice {
+        s.push_str("\\usepackage{makeidx}\n\\makeindex\n");
+    }
+    let tem_total = |f: &featherdocs_core::modelo::Faixas| [&f.esquerda, &f.centro, &f.direita].iter().any(|t| t.contains("{total}"));
+    if usa.paginas || tem_total(&doc.extras.cabecalho) || tem_total(&doc.extras.rodape) {
+        s.push_str("\\usepackage{lastpage}\n");
+    }
+    s.push_str(&pacotes_dos_blocos(doc));
     if !doc.meta.titulo.is_empty() {
         s.push_str(&format!("\\title{{{}}}\n", escapar_tex(&doc.meta.titulo)));
     }

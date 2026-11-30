@@ -102,30 +102,7 @@ pub fn ler(bytes: &[u8]) -> Result<Documento, String> {
     }
     ligar_notas(&mut l.doc, &notas);
     l.doc.comentarios = comentarios;
-    if let Some(x) = parte(&mut zip, "word/settings.xml") {
-        let s = String::from_utf8_lossy(&x);
-        l.doc.extras.controlar_alteracoes = s.find("<w:trackRevisions").is_some_and(|i| {
-            let tag = s[i..].split('>').next().unwrap_or("");
-            !tag.contains("w:val=\"0\"") && !tag.contains("w:val=\"false\"")
-        });
-        l.doc.extras.documento.hifenizar = s.find("<w:autoHyphenation").is_some_and(|i| {
-            let tag = s[i..].split('>').next().unwrap_or("");
-            !tag.contains("w:val=\"0\"") && !tag.contains("w:val=\"false\"")
-        });
-        // 708 (1,25 cm) é o de sempre do Word e o que o FeatherDocs grava.
-        l.doc.extras.documento.tabulacao = s.find("<w:defaultTabStop").and_then(|i| s[i..].split("w:val=\"").nth(1)).and_then(|v| v.split('"').next()).and_then(|v| v.parse::<f32>().ok()).filter(|v| *v != 708.0).map_or(0.0, |v| v / 20.0);
-        if s.find("<w:embedTrueTypeFonts").is_some_and(|i| !s[i..].split('>').next().unwrap_or("").contains("w:val=\"0\"")) {
-            l.doc.extras.documento.fontes_embutidas = fontes_embutidas(&mut zip);
-        }
-        l.doc.extras.protegido = s.find("<w:documentProtection").is_some_and(|i| {
-            let tag = s[i..].split('>').next().unwrap_or("");
-            tag.contains("readOnly") && (tag.contains("w:enforcement=\"1\"") || tag.contains("w:enforcement=\"true\"") || tag.contains("w:enforcement=\"on\""))
-        });
-    }
-    let pares = parte(&mut zip, "word/settings.xml").is_some_and(|x| String::from_utf8_lossy(&x).find("<w:evenAndOddHeaders").is_some_and(|i| {
-        let tag = String::from_utf8_lossy(&x)[i..].split('>').next().unwrap_or("").to_string();
-        !tag.contains("w:val=\"0\"") && !tag.contains("w:val=\"false\"")
-    }));
+    let pares = configuracoes(&mut zip, &mut l.doc);
     let mut timbre = Vec::new();
     let mut faixa = |rel: &Option<String>, guardar_timbre: bool| {
         let (f, t) = rel.as_ref().and_then(|id| l.relacoes.get(id).cloned()).and_then(|alvo| faixa_do_pacote(&mut zip, &caminho_em_word(&alvo), &l.estilos)).unwrap_or_default();
@@ -157,18 +134,7 @@ pub fn ler(bytes: &[u8]) -> Result<Documento, String> {
     let marca = l.cabecalhos[0].as_ref().and_then(|id| l.relacoes.get(id)).and_then(|alvo| parte(&mut zip, &caminho_em_word(alvo))).and_then(|x| marca_dagua(&String::from_utf8_lossy(&x)));
     let (inicios, inicio_do_corpo) = (std::mem::take(&mut l.inicios_das_secoes), l.inicio_do_corpo);
     let mut doc = l.doc;
-    // O número inicial é de cada seção no Word; aqui a primeira vai no documento e as outras na quebra
-    // de antes delas (`Secao::numero_da_seguinte`).
-    if !inicios.is_empty() {
-        let ultimo = if inicio_do_corpo { doc.extras.pagina_inicial } else { 0 };
-        doc.extras.pagina_inicial = inicios[0].max(1);
-        let seguintes: Vec<u32> = inicios[1..].iter().copied().chain([ultimo]).collect();
-        let (pagina, cabecalho, rodape) = (doc.pagina, doc.extras.cabecalho.clone(), doc.extras.rodape.clone());
-        let quebras = doc.blocos.iter_mut().filter(|b| matches!(b.conteudo, Conteudo::QuebraDeSecao { .. }));
-        for (b, n) in quebras.zip(seguintes).filter(|(_, n)| *n > 0) {
-            b.secao.get_or_insert_with(|| Box::new(Secao { pagina, cabecalho: cabecalho.clone(), rodape: rodape.clone(), ..Secao::default() })).numero_da_seguinte = n;
-        }
-    }
+    numeros_das_secoes(&mut doc, &inicios, inicio_do_corpo);
     // O parágrafo vazio que o Word exige depois da tabela no fim do corpo: o gravador o põe de volta.
     if let [.., a, b] = doc.blocos.as_slice() {
         if matches!(a.conteudo, Conteudo::Tabela { .. }) && matches!(&b.conteudo, Conteudo::Paragrafo { texto } if texto.is_empty()) && b.revisao.is_none() && !doc.marcadores.iter().any(|m| m.bloco == b.id) {
@@ -192,7 +158,60 @@ pub fn ler(bytes: &[u8]) -> Result<Documento, String> {
         (x.documento.cabecalho_par, x.documento.rodape_par) = (cab2, rod2);
     }
     x.decoracoes.splice(0..0, timbre);
-    // A distância igual à automática (a que o FeatherDocs grava) volta a ser automática.
+    secoes_iguais_ao_documento(&mut doc, pares);
+    partes_finais(&mut doc, &mut zip);
+    doc.acertar_ids();
+    Ok(doc)
+}
+
+/// O `settings.xml`: alterações controladas, hifenização, tabulação, fontes embutidas, proteção. `true`
+/// se o cabeçalho e o rodapé das páginas pares são outros.
+fn configuracoes(zip: &mut Zip, doc: &mut Documento) -> bool {
+    if let Some(x) = parte(zip, "word/settings.xml") {
+        let s = String::from_utf8_lossy(&x);
+        doc.extras.controlar_alteracoes = s.find("<w:trackRevisions").is_some_and(|i| {
+            let tag = s[i..].split('>').next().unwrap_or("");
+            !tag.contains("w:val=\"0\"") && !tag.contains("w:val=\"false\"")
+        });
+        doc.extras.documento.hifenizar = s.find("<w:autoHyphenation").is_some_and(|i| {
+            let tag = s[i..].split('>').next().unwrap_or("");
+            !tag.contains("w:val=\"0\"") && !tag.contains("w:val=\"false\"")
+        });
+        // 708 (1,25 cm) é o de sempre do Word e o que o FeatherDocs grava.
+        doc.extras.documento.tabulacao = s.find("<w:defaultTabStop").and_then(|i| s[i..].split("w:val=\"").nth(1)).and_then(|v| v.split('"').next()).and_then(|v| v.parse::<f32>().ok()).filter(|v| *v != 708.0).map_or(0.0, |v| v / 20.0);
+        if s.find("<w:embedTrueTypeFonts").is_some_and(|i| !s[i..].split('>').next().unwrap_or("").contains("w:val=\"0\"")) {
+            doc.extras.documento.fontes_embutidas = fontes_embutidas(zip);
+        }
+        doc.extras.protegido = s.find("<w:documentProtection").is_some_and(|i| {
+            let tag = s[i..].split('>').next().unwrap_or("");
+            tag.contains("readOnly") && (tag.contains("w:enforcement=\"1\"") || tag.contains("w:enforcement=\"true\"") || tag.contains("w:enforcement=\"on\""))
+        });
+    }
+    parte(zip, "word/settings.xml").is_some_and(|x| String::from_utf8_lossy(&x).find("<w:evenAndOddHeaders").is_some_and(|i| {
+        let tag = String::from_utf8_lossy(&x)[i..].split('>').next().unwrap_or("").to_string();
+        !tag.contains("w:val=\"0\"") && !tag.contains("w:val=\"false\"")
+    }))
+}
+
+/// O número inicial é de cada seção no Word; aqui a primeira vai no documento e as outras na quebra
+/// de antes delas (`Secao::numero_da_seguinte`).
+fn numeros_das_secoes(doc: &mut Documento, inicios: &[u32], inicio_do_corpo: bool) {
+    if !inicios.is_empty() {
+        let ultimo = if inicio_do_corpo { doc.extras.pagina_inicial } else { 0 };
+        doc.extras.pagina_inicial = inicios[0].max(1);
+        let seguintes: Vec<u32> = inicios[1..].iter().copied().chain([ultimo]).collect();
+        let (pagina, cabecalho, rodape) = (doc.pagina, doc.extras.cabecalho.clone(), doc.extras.rodape.clone());
+        let quebras = doc.blocos.iter_mut().filter(|b| matches!(b.conteudo, Conteudo::QuebraDeSecao { .. }));
+        for (b, n) in quebras.zip(seguintes).filter(|(_, n)| *n > 0) {
+            b.secao.get_or_insert_with(|| Box::new(Secao { pagina, cabecalho: cabecalho.clone(), rodape: rodape.clone(), ..Secao::default() })).numero_da_seguinte = n;
+        }
+    }
+}
+
+/// A distância do cabeçalho igual à automática volta a ser automática, e a seção igual à do documento
+/// (o FeatherDocs grava todas iguais) não guarda nada próprio.
+fn secoes_iguais_ao_documento(doc: &mut Documento, pares: bool) {
+    let x = &mut doc.extras;
     let auto = featherdocs_core::modelo::distancia_automatica;
     if (x.documento.distancia_cabecalho - auto(&doc.pagina, &x.cabecalho, true)).abs() < 0.5 {
         x.documento.distancia_cabecalho = 0.0;
@@ -227,27 +246,29 @@ pub fn ler(bytes: &[u8]) -> Result<Documento, String> {
             }
         }
     }
-    unir_codigo(&mut doc);
+}
+
+/// O código junto, o idioma do documento, as imagens, as propriedades e a bibliografia.
+fn partes_finais(doc: &mut Documento, zip: &mut Zip) {
+    unir_codigo(doc);
     // O idioma padrão (o `w:lang` do `w:docDefaults`) é o do documento; o pt-BR de sempre já ficou vazio.
     let idioma = std::mem::take(&mut doc.estilos.padrao.mais_letra.idioma);
     if !idioma.vazia() {
         doc.extras.documento.idioma = idioma.nome().to_string();
     }
-    embutir_imagens(&mut doc, &mut zip);
-    sacola::embutir(&mut doc, &mut zip);
+    embutir_imagens(doc, zip);
+    sacola::embutir(doc, zip);
     for nome in ["docProps/core.xml", "docProps/app.xml", "docProps/custom.xml"] {
-        if let Some(x) = parte(&mut zip, nome) {
-            propriedades(&x, &mut doc);
+        if let Some(x) = parte(zip, nome) {
+            propriedades(&x, doc);
         }
     }
     let itens: Vec<String> = zip.file_names().filter(|n| n.starts_with("customXml/item") && !n.contains("Props") && n.ends_with(".xml")).map(str::to_string).collect();
     for nome in itens {
-        if let Some(b) = parte(&mut zip, &nome).and_then(|x| crate::docx_fontes::ler(&x)) {
+        if let Some(b) = parte(zip, &nome).and_then(|x| crate::docx_fontes::ler(&x)) {
             doc.bibliografia = b;
         }
     }
-    doc.acertar_ids();
-    Ok(doc)
 }
 
 /// O texto de cada nota de `footnotes.xml` ou `endnotes.xml`, pela chave `(fim, w:id)`.
@@ -1183,6 +1204,29 @@ fn faixa_do_pacote(zip: &mut Zip, caminho: &str, estilos: &EstilosDocx) -> Optio
 /// Uma figura `wp:anchor` presa à página lida numa faixa, à espera do arquivo: `r:embed`, x, y, largura, altura e atrás.
 type AncoraDaFaixa = (String, [f32; 4], bool);
 
+/// O cabeçalho ou rodapé de que o `w:headerReference`/`w:footerReference` fala: 0 o de sempre, 1 o da
+/// primeira página, 2 o das pares.
+fn tipo_da_faixa(e: &BytesStart) -> usize {
+    match atributo(e, "w:type").as_deref() {
+        Some("first") => 1,
+        Some("even") => 2,
+        _ => 0,
+    }
+}
+
+/// A letra de uma corrida da faixa: bits (serifa, negrito, itálico, sublinhado), tamanho e cor.
+fn letra_da_corrida(nome: &str, e: &BytesStart, corrida: &mut (u8, f32, u32)) {
+    match nome {
+        "w:rFonts" if atributo(e, "w:ascii").is_some_and(|f| ["Times", "Serif", "Georgia", "Garamond"].iter().any(|s| f.contains(s))) => corrida.0 |= SERIFA,
+        "w:b" if ligado(e) => corrida.0 |= NEGRITO,
+        "w:i" if ligado(e) => corrida.0 |= ITALICO,
+        "w:u" if atributo(e, "w:val").is_some_and(|v| v != "none") => corrida.0 |= SUBLINHADO,
+        "w:sz" => corrida.1 = numero(e, "w:val").unwrap_or(0.0) / 2.0,
+        "w:color" => corrida.2 = atributo(e, "w:color").or_else(|| atributo(e, "w:val")).filter(|c| c != "auto").map_or(0, |c| cor(&c)),
+        _ => {}
+    }
+}
+
 /// O texto da faixa nas três posições, a letra do primeiro texto, o fio, a primeira imagem em linha
 /// (`imagem` = o `r:embed` dela) e as figuras presas à página.
 fn ler_faixa(xml: &[u8]) -> (Faixas, Vec<AncoraDaFaixa>) {
@@ -1208,7 +1252,6 @@ fn ler_faixa(xml: &[u8]) -> (Faixas, Vec<AncoraDaFaixa>) {
                 match nome.as_str() {
                     "w:r" => corrida = (0, 0.0, 0),
                     "w:pBdr" => em_pbdr = !vazio,
-                    "w:rFonts" if atributo(e, "w:ascii").is_some_and(|f| ["Times", "Serif", "Georgia", "Garamond"].iter().any(|s| f.contains(s))) => corrida.0 |= SERIFA,
                     "wp:anchor" => ancora = Some((ligado_attr(e, "behindDoc"), [0.0; 2], None)),
                     "wp:positionH" | "wp:positionV" if !vazio => {
                         if let Some(a) = ancora.as_mut() {
@@ -1220,11 +1263,7 @@ fn ler_faixa(xml: &[u8]) -> (Faixas, Vec<AncoraDaFaixa>) {
                             ancoras.push((id, [x, y, extensao.0, extensao.1], atras));
                         }
                     }
-                    "w:b" if ligado(e) => corrida.0 |= NEGRITO,
-                    "w:i" if ligado(e) => corrida.0 |= ITALICO,
-                    "w:u" if atributo(e, "w:val").is_some_and(|v| v != "none") => corrida.0 |= SUBLINHADO,
-                    "w:sz" => corrida.1 = numero(e, "w:val").unwrap_or(0.0) / 2.0,
-                    "w:color" => corrida.2 = atributo(e, "w:color").or_else(|| atributo(e, "w:val")).filter(|c| c != "auto").map_or(0, |c| cor(&c)),
+                    "w:rFonts" | "w:b" | "w:i" | "w:u" | "w:sz" | "w:color" => letra_da_corrida(&nome, e, &mut corrida),
                     "wp:extent" if imagem.is_empty() || ancora.is_some() => extensao = (numero(e, "cx").unwrap_or(0.0) / 12700.0, numero(e, "cy").unwrap_or(0.0) / 12700.0),
                     "a:blip" if imagem.is_empty() => imagem = atributo(e, "r:embed").unwrap_or_default(),
                     "w:t" => em_t = !vazio,
@@ -2359,6 +2398,40 @@ impl Leitor {
         }
     }
 
+    /// A seção do meio do documento: o papel e as faixas ficam com ela; o resto vale para o documento.
+    /// `true` se o elemento era dela.
+    fn secao_do_meio(&mut self, nome: &str, e: &BytesStart, pai: &str) -> bool {
+        if self.dentro("w:pPr") {
+            if let Some(par) = &mut self.par {
+                match (pai, nome) {
+                    ("w:sectPr", "w:pgSz" | "w:pgMar") => {
+                        if let Some(p) = &mut par.papel_da_secao {
+                            papel_do_sectpr(p, nome, e);
+                        }
+                        if nome == "w:pgMar" {
+                            distancias_das_faixas(&mut self.doc.extras.documento, e);
+                        }
+                        return true;
+                    }
+                    ("w:sectPr", "w:pgNumType") => {
+                        par.inicio_da_secao = numero(e, "w:start").map_or(0, |n| n.max(0.0) as u32);
+                        return true;
+                    }
+                    ("w:sectPr", "w:headerReference" | "w:footerReference") => {
+                        par.faixas_da_secao[tipo_da_faixa(e) + 3 * usize::from(nome == "w:footerReference")] = atributo(e, "r:id");
+                        return true;
+                    }
+                    ("w:sectPr", "w:titlePg") => {
+                        par.primeira_da_secao = ligado(e);
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        false
+    }
+
     /// `w:sectPr`: papel, margens, borda, números de linha, alinhamento vertical, cabeçalho e rodapé.
     fn secao(&mut self, nome: &str, e: &BytesStart, pai: &str) {
         if (pai, nome) == ("w:sectPr", "w:type") && self.dentro("w:pPr") {
@@ -2371,40 +2444,8 @@ impl Leitor {
             self.com_par(|p| p.secao = Some(inicio));
             return;
         }
-        // A seção do meio do documento: o papel e as faixas ficam com ela; o resto vale para o documento.
-        if self.dentro("w:pPr") {
-            if let Some(par) = &mut self.par {
-                let tipo = atributo(e, "w:type");
-                match (pai, nome) {
-                    ("w:sectPr", "w:pgSz" | "w:pgMar") => {
-                        if let Some(p) = &mut par.papel_da_secao {
-                            papel_do_sectpr(p, nome, e);
-                        }
-                        if nome == "w:pgMar" {
-                            distancias_das_faixas(&mut self.doc.extras.documento, e);
-                        }
-                        return;
-                    }
-                    ("w:sectPr", "w:pgNumType") => {
-                        par.inicio_da_secao = numero(e, "w:start").map_or(0, |n| n.max(0.0) as u32);
-                        return;
-                    }
-                    ("w:sectPr", "w:headerReference" | "w:footerReference") => {
-                        let k = match tipo.as_deref() {
-                            Some("first") => 1,
-                            Some("even") => 2,
-                            _ => 0,
-                        };
-                        par.faixas_da_secao[k + 3 * usize::from(nome == "w:footerReference")] = atributo(e, "r:id");
-                        return;
-                    }
-                    ("w:sectPr", "w:titlePg") => {
-                        par.primeira_da_secao = ligado(e);
-                        return;
-                    }
-                    _ => {}
-                }
-            }
+        if self.secao_do_meio(nome, e, pai) {
+            return;
         }
         let x = &mut self.doc.extras;
         let p = &mut self.doc.pagina;
@@ -2432,13 +2473,8 @@ impl Leitor {
             }
             ("w:sectPr", "w:titlePg") => x.primeira_diferente = ligado(e),
             ("w:sectPr", "w:headerReference" | "w:footerReference") => {
-                let k = match atributo(e, "w:type").as_deref() {
-                    Some("first") => 1,
-                    Some("even") => 2,
-                    _ => 0,
-                };
                 let lista = if nome == "w:headerReference" { &mut self.cabecalhos } else { &mut self.rodapes };
-                lista[k] = atributo(e, "r:id");
+                lista[tipo_da_faixa(e)] = atributo(e, "r:id");
             }
             ("w:footnotePr" | "w:endnotePr", "w:numFmt") => {
                 let f = match atributo(e, "w:val").as_deref() {
@@ -2721,6 +2757,30 @@ impl Leitor {
         }
     }
 
+    /// O que vem depois do texto do parágrafo: as imagens sozinhas e as quebras de página, coluna e seção.
+    fn depois_do_paragrafo(&mut self, p: Par, imagens: Vec<ImagemLida>) {
+        for im in imagens {
+            self.doc.acrescentar(Conteudo::Imagem { origem: im.origem, legenda: Vec::new(), largura: im.largura, altura: im.altura });
+            if let Some(b) = self.doc.blocos.last_mut() {
+                b.imagem = im.props;
+            }
+        }
+        if p.quebra_depois {
+            self.doc.acrescentar(Conteudo::QuebraDePagina);
+        }
+        if p.coluna {
+            self.doc.acrescentar(Conteudo::QuebraDeColuna);
+        }
+        if let Some(inicio) = p.secao {
+            self.inicios_das_secoes.push(p.inicio_da_secao);
+            let id = self.doc.acrescentar(Conteudo::QuebraDeSecao { inicio });
+            if let (Some(pagina), Some(b)) = (p.papel_da_secao, self.doc.blocos.last_mut()) {
+                b.secao = Some(Box::new(Secao { pagina, ..Secao::default() }));
+                self.secoes.push((id, p.faixas_da_secao, p.primeira_da_secao));
+            }
+        }
+    }
+
     fn emitir_blocos(&mut self, mut p: Par) {
         let estilo = p.estilo.as_ref().and_then(|id| self.estilos.get(id)).cloned();
         let mut nome = estilo.as_ref().map_or("", |e| e.nome.as_str()).to_string();
@@ -2747,7 +2807,7 @@ impl Leitor {
             }
         }
         imagens.reverse();
-        if let Some(c) = p.gerado {
+        if let Some(c) = p.gerado.take() {
             self.doc.acrescentar(c);
         } else if p.engolido && p.trechos.iter().all(|t| t.texto.trim().is_empty()) || p.engolido && self.campo.engolir {
             // Um parágrafo do resultado da lista gerada.
@@ -2793,26 +2853,7 @@ impl Leitor {
             let (c, atrib) = self.bloco_de_texto(&p, estilo.as_ref());
             self.acrescentar(c, atrib);
         }
-        for im in imagens {
-            self.doc.acrescentar(Conteudo::Imagem { origem: im.origem, legenda: Vec::new(), largura: im.largura, altura: im.altura });
-            if let Some(b) = self.doc.blocos.last_mut() {
-                b.imagem = im.props;
-            }
-        }
-        if p.quebra_depois {
-            self.doc.acrescentar(Conteudo::QuebraDePagina);
-        }
-        if p.coluna {
-            self.doc.acrescentar(Conteudo::QuebraDeColuna);
-        }
-        if let Some(inicio) = p.secao {
-            self.inicios_das_secoes.push(p.inicio_da_secao);
-            let id = self.doc.acrescentar(Conteudo::QuebraDeSecao { inicio });
-            if let (Some(pagina), Some(b)) = (p.papel_da_secao, self.doc.blocos.last_mut()) {
-                b.secao = Some(Box::new(Secao { pagina, ..Secao::default() }));
-                self.secoes.push((id, p.faixas_da_secao, p.primeira_da_secao));
-            }
-        }
+        self.depois_do_paragrafo(p, imagens);
     }
 
     fn legenda_da_imagem(&mut self, texto: Vec<Trecho>) {
