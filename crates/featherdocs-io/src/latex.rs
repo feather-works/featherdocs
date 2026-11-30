@@ -4315,7 +4315,8 @@ impl<'a> Analisador<'a> {
                 continue;
             }
             match r.chars().next() {
-                Some('{') => prof += 1,
+                // A `{` que nunca fecha (`\par{\centering …` do autor) não prende o resto do documento.
+                Some('{') if prof > 0 || grupo(r).is_some() => prof += 1,
                 Some('}') => prof -= 1,
                 _ => {}
             }
@@ -5173,6 +5174,12 @@ mod testes {
         assert!(t.iter().filter_map(|x| x.link.as_deref()).all(|l| l == format!("#ref:{id}:pagina")));
         let s = featherdocs_core::sessao::Sessao::com_documento(d);
         assert_eq!(texto_puro(s.documento().blocos[1].conteudo.textos()[0]), "Ver página 1 e 1.");
+    }
+
+    #[test]
+    fn chave_que_nunca_fecha_nao_engole_o_documento() {
+        let d = ler("\\documentclass{article}\\begin{document}\n\\par{\\centering{\\Huge Nome}\\\\\n{\\Huge CV\\par}\n\n\\section{Trabalho}\nUm texto.\n\nOutro.\n\\end{document}");
+        assert_eq!(tipos(&d), ["paragrafo", "titulo1", "paragrafo", "paragrafo"]);
     }
 
     #[test]
@@ -6056,3 +6063,4 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
