@@ -318,7 +318,7 @@
 - [x] `\textbf` com acentos e `\'{}` dentro
 - [x] `\textit{\textbf{}}` aninhados
 - [~] `\texttt{}` com `\_` `\#` `\%` `\&` escapados
-- [~] `\verb|…|` e `\verb*|…|`
+- [x] `\verb|…|` e `\verb*|…|` (qualquer delimitador; o `%` de dentro é texto)
 - [ ] `\url{}` com `%` e `#` dentro
 
 ## 5. Símbolos de texto, acentos e caracteres (13 / 59)
@@ -553,7 +553,7 @@
 ### Código literal
 - [x] `verbatim`
 - [x] `verbatim*` (espaços visíveis)
-- [~] `\verb|texto|` e `\verb*`
+- [x] `\verb|texto|` e `\verb*`
 - [x] `\begin{Verbatim}` (`fancyvrb`) `[frame=single,numbers=left]`
 - [~] `\VerbatimInput{}` / `\fvset{}` / `\DefineVerbatimEnvironment`
 - [~] `\lstinline{}` / `\lstinline|…|`
@@ -1242,7 +1242,8 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `abntex2` — `\titulo{}` · `\autor{}` · `\data{}` · `\local{}` · `\instituicao{}` · `\orientador{}` · `\coorientador{}` · `\tipotrabalho{}` · `\preambulo{}`
 - [~] `abntex2` — `\begin{resumo}` · `\begin{resumo}[Abstract]` · `\begin{otherlanguage*}{english}` · `\palavraschave` · `\textbf{Palavras-chave}:`
 - [~] `abntex2` — `\frontmatter` · `\mainmatter` · `\backmatter` · `\textual` · `\pretextual` · `\postextual` · `\apendices` · `\anexos` · `\begin{apendicesenv}` · `\partanexos`
-- [~] `abntex2` — `\begin{citacao}` (citação longa com recuo de 4 cm) · `\begin{citacao}[docs]`
+- [x] `abntex2` — `\begin{citacao}` (citação longa com recuo de 4 cm, letra reduzida, entrelinha simples) · `\begin{citacao}[docs]`
+- [x] `abntex2` — `\begin{alineas}` (a), b)) · `\begin{subalineas}` · `\begin{incisos}` (–) · `\abnTeX`
 - [~] `abntex2` — `\chapter*{}` + `\pdfbookmark` · `\cleardoublepage` · `\phantompart` · `\tableofcontents*` · `\printindex` · `\printbibliography` · `\bibliography{}` + `\bibliographystyle{abntex2-alf}`
 - [~] `abntex2` — `\ABNTEXchapterfont` · `\ABNTEXsectionfont` · `\ABNTEXsubsectionfont` · `\ABNTEXsubsubsectionfont` · `\ABNTEXchapterfontsize` · `\setlrmarginsandblock{3cm}{2cm}{*}` · `\setulmarginsandblock{3cm}{2cm}{*}` · `\checkandfixthelayout`
 - [~] `abntex2` — `\SingleSpacing` · `\OnehalfSpacing` · `\DoubleSpacing` · `\setlength{\parindent}{1.3cm}` · `\setlength{\parskip}{0.2cm}` · `\setlength{\ABNTEXsignthickness}{0.4pt}`

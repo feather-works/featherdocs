@@ -877,9 +877,13 @@ fn letra_do_texto(f: &mut Faixas, classe: Classe) {
 
 /// O `\setlist[itemize]{…}` do `enumitem`: o espaço entre itens e a cor do marcador (`label=\textcolor{x}{…}`).
 /// `\newlist{nome}{enumerate}{n}` e os `\setlist[nome,k]{opções}` dele: numerada e as opções por nível.
+/// As listas que a classe `abntex2` define (`abntex2.cls`), antes das do preâmbulo, que podem trocá-las.
+const LISTAS_ABNTEX2: &str = "\\newlist{alineas}{enumerate}{2}\\setlist[alineas,1]{label={\\alph*)}}\\setlist[alineas,2]{label={--}}\\newlist{subalineas}{enumerate}{1}\\setlist[subalineas,1]{label={--}}\\newlist{incisos}{enumerate}{1}\\setlist[incisos,1]{label={--}}";
+
 fn listas_novas(preambulo: &str) -> HashMap<String, (bool, Vec<String>)> {
+    let preambulo = &format!("{LISTAS_ABNTEX2}{preambulo}");
     let mut listas: HashMap<String, (bool, Vec<String>)> = HashMap::new();
-    let mut resto = preambulo;
+    let mut resto = preambulo.as_str();
     while let Some(i) = resto.find("\\newlist") {
         resto = &resto[i + 8..];
         let Some((nome, k1)) = grupo(resto) else { continue };
@@ -887,7 +891,7 @@ fn listas_novas(preambulo: &str) -> HashMap<String, (bool, Vec<String>)> {
         let niveis = grupo(&resto[k1 + k2..]).and_then(|(n, _)| n.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 9);
         listas.insert(nome.trim().to_string(), (tipo.trim() == "enumerate", vec![String::new(); niveis]));
     }
-    let mut resto = preambulo;
+    let mut resto = preambulo.as_str();
     while let Some(i) = resto.find("\\setlist[") {
         resto = &resto[i + 8..];
         let Some((alvo, k)) = opcional(resto) else { continue };
@@ -1005,10 +1009,22 @@ fn sem_comentarios(fonte: &str) -> String {
         }
         let mut anterior = ' ';
         let mut fim = linha.len();
+        let mut pular = 0;
         for (i, c) in linha.char_indices() {
+            if i < pular {
+                continue;
+            }
             if c == '%' && anterior != '\\' {
                 fim = i;
                 break;
+            }
+            // O `%` dentro de `\verb|…|` é texto.
+            if c == '\\' && anterior != '\\' {
+                let resto = &linha[i + 1..];
+                let nome = resto.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("");
+                if let Some(k) = verbatim_na_linha(nome, &resto[nome.len()..]) {
+                    pular = i + 1 + nome.len() + k;
+                }
             }
             anterior = c;
         }
@@ -1016,6 +1032,19 @@ fn sem_comentarios(fonte: &str) -> String {
         saida.push('\n');
     }
     saida
+}
+
+/// O tamanho do `*|código|` depois de `\verb`/`\lstinline` (o delimitador é o primeiro caractere,
+/// que não pode ser `{` nem espaço; o `\lstinline{…}` é argumento comum).
+fn verbatim_na_linha(nome: &str, depois: &str) -> Option<usize> {
+    if !matches!(nome, "verb" | "lstinline") {
+        return None;
+    }
+    let d = if nome == "verb" { depois.strip_prefix('*').unwrap_or(depois) } else { depois };
+    let delim = d.chars().next().filter(|c| !matches!(c, '{' | '[') && !c.is_whitespace() && !c.is_ascii_alphabetic())?;
+    let a = delim.len_utf8();
+    let f = d[a..].find(delim).filter(|f| !d[a..a + f].contains('\n'))?;
+    Some(depois.len() - d.len() + a + f + a)
 }
 
 fn separar(src: &str) -> (&str, &str) {
@@ -2288,6 +2317,13 @@ impl Inline<'_> {
                 return n + g;
             }
         }
+        // `\verb|x|`, `\verb*+y+`, `\lstinline!z!`: o código vai até o mesmo delimitador, sem ler comandos.
+        if let Some(k) = verbatim_na_linha(nome, depois) {
+            let d = depois.strip_prefix('*').unwrap_or(depois);
+            let a = d.chars().next().map_or(0, char::len_utf8);
+            self.texto(&d[a..k - a - (depois.len() - d.len())], CODIGO);
+            return n + k;
+        }
         if nome == "textcolor" {
             if let Some(k) = self.textcolor(depois) {
                 return n + k;
@@ -2386,6 +2422,7 @@ impl Inline<'_> {
             "ldots" | "dots" | "textellipsis" => "…",
             "LaTeX" => "LaTeX",
             "TeX" => "TeX",
+            "abnTeX" => "abnTeX2",
             "S" => "§",
             "copyright" => "©",
             "textbackslash" => "\\",
@@ -4195,6 +4232,8 @@ impl Analisador<'_> {
                 self.citacao(corpo);
                 self.espaco_em_volta(de, self.topsep());
             }
+            // A citação longa do abnTeX2 (NBR 10520): 4 cm da margem, letra reduzida, entrelinha simples.
+            "citacao" => self.citacao_abnt(corpo),
             "tabular" | "tabularx" => self.tabular(corpo),
             // A `longtable` fica no meio da linha, a não ser que o `[l]`/`[r]` diga outra coisa.
             "longtable" => {
@@ -4277,8 +4316,32 @@ impl Analisador<'_> {
                 self.saida.extend(filhos);
             }
             "minipage" => self.minipage(largura, corpo),
+            // `\begin{otherlanguage}{english}` (`babel`): o `{english}` não é texto.
+            "otherlanguage" => self.ambiente_simples(grupo(corpo).map_or(corpo, |(_, k)| &corpo[k..])),
             _ => self.ambiente_extra(base, corpo),
         }
+    }
+
+    // Fora do `match` dos ambientes, como a `minipage`: o contexto copiado pesaria na pilha de cada nível.
+    #[inline(never)]
+    fn citacao_abnt(&mut self, corpo: &str) {
+        let corpo = opcional(corpo).filter(|_| corpo.trim_start().starts_with('[')).map_or(corpo, |(_, k)| &corpo[k..]);
+        let mut ctx = self.ctx.clone();
+        ctx.estado.tamanho = ctx.classe.tamanho_de("footnotesize").unwrap_or(0.0);
+        ctx.espaco = 1.0;
+        for mut c in Analisador::novo(corpo, ctx).executar() {
+            if let Conteudo::Paragrafo { texto } = c.conteudo {
+                c.conteudo = Conteudo::Citacao { texto };
+                c.latex = format!("{}", 4.0 * 72.0 / 2.54);
+            }
+            self.saida.push(c);
+        }
+    }
+
+    #[inline(never)]
+    fn ambiente_simples(&mut self, corpo: &str) {
+        let filhos = Analisador::novo(corpo, self.ctx.clone()).executar();
+        self.saida.extend(filhos);
     }
 
     /// `minipage`: a caixa sozinha fica na largura dela; colada na de antes, as duas vão lado a lado.
@@ -4746,6 +4809,20 @@ mod testes {
 
     fn tipos(d: &Documento) -> Vec<String> {
         d.blocos.iter().map(|b| nome_do_tipo(&b.conteudo)).collect()
+    }
+
+    #[test]
+    fn verb_abntex2_e_otherlanguage() {
+        let texto = |d: &Documento, i: usize| texto_puro(d.blocos[i].conteudo.textos()[0]);
+        let d = ler("Use \\verb|a{b}| e \\verb+x%y+ aqui.");
+        assert_eq!(texto(&d, 0), "Use a{b} e x%y aqui.", "o % do \\verb não corta a linha");
+        assert_eq!(texto(&ler("O \\abnTeX\\ é bom."), 0), "O abnTeX2 é bom.");
+        let d = ler("\\begin{citacao}\nLonga.\n\\end{citacao}");
+        assert!(matches!(d.blocos[0].conteudo, Conteudo::Citacao { .. }));
+        assert!((d.blocos[0].latex.parse::<f32>().unwrap() - 4.0 * 72.0 / 2.54).abs() < 0.01, "4 cm da NBR 10520");
+        let d = ler("\\begin{alineas}\n\\item um;\n\\item dois.\n\\end{alineas}");
+        assert_eq!(tipos(&d), ["item_ordenado", "item_ordenado"]);
+        assert_eq!(texto(&ler("\\begin{otherlanguage*}{english}\nHello.\n\\end{otherlanguage*}"), 0), "Hello.");
     }
 
     #[test]
@@ -5543,4 +5620,3 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
-
