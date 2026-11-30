@@ -30,6 +30,27 @@ fn latex_aleatorio_nao_quebra() {
     }
 }
 
+/// As macros, os contadores e os ambientes do usuário (expansão em várias passadas, releitura na mesma
+/// passada) e as listas do abnTeX2, misturados ao acaso: nem `panic` nem laço sem fim.
+const PEDACOS_MACROS: [&str; 40] = [
+    "\\newcommand{\\a}[1]{", "\\newcommand{\\b}{", "\\renewcommand{\\resumoname}{", "\\def\\c{", "\\def\\x@y{", "\\newenvironment{e}[1][-1]{", "}{", "}",
+    "{", "#1", "#2", "\\#", "\\a{", "\\b", "\\c", "\\begin{e}", "\\end{e}", "\\begin{e}[3]", "\\newcounter{n}", "\\setcounter{n}{",
+    "\\stepcounter{n}", "\\arabic{n}", "\\then", "\\ifnum", "1>0 ", "-1<2 ", "\\else", "\\fi", "\\makeatletter", "\\makeatother", "\\begin{verbatim}",
+    "\\end{verbatim}", "\\begin{thebibliography}{9}", "\\bibitem{k}", "\\bibitem[L]{", "\\end{thebibliography}", "\\cite{k}", "\\begin{quadro}\\caption{", "\\end{quadro}", "texto ",
+];
+
+#[test]
+fn latex_com_macros_aleatorias_nao_quebra() {
+    for semente in 0..200 {
+        let corpo = sorteado(&PEDACOS_MACROS, semente, 50);
+        for fonte in [format!("\\documentclass{{abntex2}}{corpo}\\begin{{document}}{corpo}\\end{{document}}"), corpo] {
+            com_pilha_pequena(move || {
+                let _ = abrir(Formato::Latex, fonte.as_bytes());
+            });
+        }
+    }
+}
+
 #[test]
 fn markdown_aleatorio_nao_quebra() {
     for semente in 0..300 {
@@ -107,3 +128,4 @@ fn docx_com_tabelas_fundas_e_lista_255_nao_quebra() {
         }
     });
 }
+

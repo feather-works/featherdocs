@@ -1772,9 +1772,10 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     (macros, variaveis)
 }
 
+/// Quantos bytes a releitura na mesma passada pode copiar ao todo: a macro que chama a si mesma (e
+/// cresce a cada volta) não trava a leitura; passado isso, o resto é aberto na passada seguinte.
+const RELEITURAS: usize = 256 << 20;
 /// O que, no texto de uma macro ou do começo de um ambiente, lê ou anda um contador.
-/// Quantas vezes o texto é relido na mesma passada: a macro que chama a si mesma não trava a leitura.
-const RELEITURAS: usize = 10_000;
 const COM_CONTADOR: [&str; 7] = ["stepcounter", "\\arabic{", "\\roman{", "\\Roman{", "\\alph{", "\\Alph{", "\\the"];
 
 /// O tamanho de um `\\begin{verbatim}…\\end{verbatim}` (e `Verbatim`, `lstlisting`, `minted`) no começo de `s`.
@@ -1792,7 +1793,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
     // A macro que chama a si mesma várias vezes cresce sem fim: passado o teto, o resto fica sem expandir.
     let teto = (texto.len() * 16).clamp(256 << 10, 8 << 20);
     let mut estourou = false;
-    let mut relidos = 0;
+    let mut relidos = 0usize;
     for _ in 0..20 {
         let mut mudou = false;
         let mut saida = String::with_capacity(texto.len());
@@ -1835,7 +1836,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                             continue;
                         }
                         // O que saiu é lido de novo já nesta passada, na ordem (o TeX também faz assim).
-                        Passo::Trocar(novo, k) => texto = format!("{}{novo}{}", &texto[..i], &texto[i + n + k..]),
+                        Passo::Trocar(novo, k) => texto.replace_range(i..i + n + k, &novo),
                     }
                     mudou = true;
                     continue;
@@ -1862,8 +1863,8 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                     // o daquele ponto), a macro que define outra e a que mexe num contador.
                     let agora = comeco || novo.contains("\\def") || COM_CONTADOR.iter().any(|c| novo.contains(c));
                     if !fim && relidos < RELEITURAS && agora {
-                        relidos += 1;
-                        texto = format!("{}{novo}{}", &texto[..i], &texto[i + n + k..]);
+                        relidos += texto.len();
+                        texto.replace_range(i..i + n + k, &novo);
                         continue;
                     }
                     if fim {
@@ -6513,6 +6514,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 
