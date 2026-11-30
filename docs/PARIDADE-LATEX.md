@@ -1244,6 +1244,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `abntex2` — `\frontmatter` · `\mainmatter` · `\backmatter` · `\textual` · `\pretextual` · `\postextual` · `\apendices` · `\anexos` · `\begin{apendicesenv}` · `\partanexos`
 - [x] `abntex2` — `\begin{citacao}` (citação longa com recuo de 4 cm, letra reduzida, entrelinha simples) · `\begin{citacao}[docs]`
 - [x] `abntex2` — `\begin{alineas}` (a), b)) · `\begin{subalineas}` · `\begin{incisos}` (–) · `\abnTeX`
+- [x] `abntex2` — `\begin{apendicesenv}`/`\begin{anexosenv}` e `\apendices`/`\anexos` ("APÊNDICE A – Título", "ANEXO A – …") · `\partapendices` · `\partanexos` · `\part` · `\cleardoublepage` · `\subsubsubsection` · `\fonte{}` · `\nota{}` · `\legend{}` · `\textual`/`\postextual`/`\phantompart` (sem efeito visível, como no PDF)
 - [~] `abntex2` — `\chapter*{}` + `\pdfbookmark` · `\cleardoublepage` · `\phantompart` · `\tableofcontents*` · `\printindex` · `\printbibliography` · `\bibliography{}` + `\bibliographystyle{abntex2-alf}`
 - [~] `abntex2` — `\ABNTEXchapterfont` · `\ABNTEXsectionfont` · `\ABNTEXsubsectionfont` · `\ABNTEXsubsubsectionfont` · `\ABNTEXchapterfontsize` · `\setlrmarginsandblock{3cm}{2cm}{*}` · `\setulmarginsandblock{3cm}{2cm}{*}` · `\checkandfixthelayout`
 - [~] `abntex2` — `\SingleSpacing` · `\OnehalfSpacing` · `\DoubleSpacing` · `\setlength{\parindent}{1.3cm}` · `\setlength{\parskip}{0.2cm}` · `\setlength{\ABNTEXsignthickness}{0.4pt}`

@@ -299,6 +299,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     ligar_rotulos(&mut doc, blocos, coletor);
     cores_dos_links(&mut doc, preambulo, &cores_do_documento);
     numerar_como_o_fonte(&mut doc, &corpo_expandido, capitulo);
+    apendices_do_abntex2(&mut doc, &corpo_expandido, capitulo);
     titulos_em_maiusculas(&mut doc, preambulo, capitulo);
     for b in &mut doc.blocos {
         if let Conteudo::Titulo { nivel, .. } = b.conteudo {
@@ -437,6 +438,45 @@ fn ler_fontes(doc: &mut Documento, fonte: &str, preambulo: &str) {
 /// `\section{…}` numera e `\section*{…}` não: com alguma divisão sem estrela, a numeração dos títulos
 /// liga (de capítulos, se há `\chapter`) e os títulos com estrela ficam fora dela. As divisões do fonte
 /// e os títulos do documento saem na mesma ordem.
+/// Os comandos que viram um título: as divisões e o `\part`.
+fn e_titulo_do_fonte(nome: &str) -> bool {
+    nome == "part" || DIVISOES.iter().any(|d| d.0 == nome)
+}
+
+/// Os apêndices e anexos do `abntex2` (`apendicesenv`, `anexosenv`, `\apendices`, `\anexos`): cada capítulo
+/// sai como no PDF, "APÊNDICE A – Título", no meio da linha e sem o número do motor.
+/// shortcut: o rótulo fica escrito no título; um apêndice novo inserido depois não renumera os outros.
+fn apendices_do_abntex2(doc: &mut Documento, corpo: &str, capitulo: bool) {
+    let topo = if capitulo { "chapter" } else { "section" };
+    let (mut modo, mut conta, mut k) = (None, 0, 0);
+    let mut rotulos: HashMap<usize, String> = HashMap::new();
+    for (i, _) in corpo.match_indices('\\') {
+        let (nome, n) = comando(&corpo[i..]);
+        let ambiente = grupo(&corpo[i + n..]).map(|(g, _)| g.trim());
+        match (nome, ambiente) {
+            ("begin", Some("apendicesenv")) | ("apendices", _) => (modo, conta) = (Some("APÊNDICE"), 0),
+            ("begin", Some("anexosenv")) | ("anexos", _) => (modo, conta) = (Some("ANEXO"), 0),
+            ("end", Some("apendicesenv" | "anexosenv")) => modo = None,
+            _ if e_titulo_do_fonte(nome) => {
+                if let Some(m) = modo.filter(|_| nome == topo && !corpo[i..i + n].ends_with('*')) {
+                    conta += 1;
+                    rotulos.insert(k, format!("{m} {} – ", featherdocs_core::paginacao::letra(conta)));
+                }
+                k += 1;
+            }
+            _ => {}
+        }
+    }
+    let titulos = doc.blocos.iter_mut().filter(|b| matches!(b.conteudo, Conteudo::Titulo { .. }));
+    for (k, b) in titulos.enumerate() {
+        let (Some(rotulo), Conteudo::Titulo { texto, .. }) = (rotulos.get(&k), &mut b.conteudo) else { continue };
+        let primeiro = texto.first().cloned().unwrap_or_default();
+        texto.insert(0, Trecho { texto: rotulo.clone(), link: None, marca: None, ..primeiro });
+        b.atrib.sem_numero = true;
+        b.atrib.alinhamento = Alinhamento::Centro;
+    }
+}
+
 fn numerar_como_o_fonte(doc: &mut Documento, corpo: &str, capitulo: bool) {
     let estrelas: Vec<bool> = corpo
         .match_indices('\\')
@@ -446,6 +486,9 @@ fn numerar_como_o_fonte(doc: &mut Documento, corpo: &str, capitulo: bool) {
             if nome == "printbibliography" {
                 return opcional(&corpo[i + n..]).and_then(|(o, _)| titulo_da_bibliografia(o)).map(|_| true);
             }
+            if nome == "part" {
+                return Some(true);
+            }
             DIVISOES.iter().any(|d| d.0 == nome).then(|| corpo[i..i + n].ends_with('*'))
         })
         .collect();
@@ -454,7 +497,7 @@ fn numerar_como_o_fonte(doc: &mut Documento, corpo: &str, capitulo: bool) {
     }
     doc.estilos.numeracao = if capitulo { Numeracao::Capitulo } else { Numeracao::Decimal };
     // O `\appendix`: o primeiro título depois dele marca onde as letras começam.
-    let e_divisao = |i: usize| DIVISOES.iter().any(|d| d.0 == comando(&corpo[i..]).0);
+    let e_divisao = |i: usize| e_titulo_do_fonte(comando(&corpo[i..]).0);
     let apendice = corpo.match_indices('\\').find(|(i, _)| comando(&corpo[*i..]).0 == "appendix").map(|(p, _)| corpo[..p].match_indices('\\').filter(|(i, _)| e_divisao(*i)).count());
     let titulos = doc.blocos.iter_mut().filter(|b| matches!(b.conteudo, Conteudo::Titulo { .. }));
     for (k, (b, estrela)) in titulos.zip(estrelas).enumerate() {
@@ -1400,6 +1443,16 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry("Arrobaempty".into()).or_default();
     macros.entry("Arrobadate".into()).or_insert_with(|| MacroDef { corpo: "\\today".into(), ..MacroDef::default() });
     macros.entry("mdfsubtitle".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par\\textbf{#1}\\par ".into(), ..MacroDef::default() });
+    // O que a classe `abntex2` define (`abntex2.cls`), se o documento não definiu outra coisa.
+    let curta = |corpo: &str| MacroDef { corpo: corpo.into(), ..MacroDef::default() };
+    for (nome, corpo) in [("subsubsubsection", "\\paragraph"), ("cleardoublepage", "\\clearpage"), ("clearemptydoublepage", "\\clearpage"), ("partapendices", "\\part*{Apêndices}"), ("partanexos", "\\part*{Anexos}"), ("phantompart", ""), ("textual", ""), ("pretextual", ""), ("postextual", "")] {
+        macros.entry(nome.into()).or_insert_with(|| curta(corpo));
+    }
+    // `\fonte[Fonte]{texto}` e `\nota[Nota]{texto}`: a linha embaixo da figura ou da tabela, em letra reduzida.
+    for (nome, rotulo) in [("fonte", "Fonte"), ("nota", "Nota")] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\par{\\footnotesize #1: #2}\\par ".into(), padroes: vec![Some(rotulo.into())], fim: None });
+    }
+    macros.entry("legend".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par #1\\par ".into(), ..MacroDef::default() });
     // As listas do `etoolbox` (`\eappto\lista{…}`) mudam ao longo do texto: só são abertas na
     // passada que decide, na ordem em que aparecem.
     let mut variaveis: std::collections::HashSet<String> = alvos_de_appto(texto);
@@ -3667,6 +3720,9 @@ impl<'a> Analisador<'a> {
         if let Some((_, a, b)) = DIVISOES.iter().find(|d| d.0 == nome) {
             return self.divisao(n, if self.ctx.capitulo { *b } else { *a });
         }
+        if nome == "part" || nome == "part*" {
+            return self.parte(n);
+        }
         match nome {
             "begin" => self.ambiente(n),
             "maketitle" => {
@@ -3965,6 +4021,23 @@ impl<'a> Analisador<'a> {
             }
         }
         self.ctx.vspace += 1.5 * em;
+    }
+
+    /// `\part{…}`: um título do primeiro nível, no meio da linha e sem número; nos documentos com
+    /// capítulos, numa página nova.
+    fn parte(&mut self, n: usize) -> bool {
+        let de = self.saida.len();
+        if self.ctx.capitulo && self.saida.last().is_some_and(|b| !matches!(b.conteudo, Conteudo::QuebraDePagina)) {
+            self.push_bloco(Conteudo::QuebraDePagina);
+        }
+        if !self.divisao(n, 1) {
+            self.saida.truncate(de);
+            return false;
+        }
+        if let Some(b) = self.saida.last_mut() {
+            b.atrib.alinhamento = Alinhamento::Centro;
+        }
+        true
     }
 
     fn divisao(&mut self, n: usize, nivel: u8) -> bool {
@@ -4366,6 +4439,8 @@ impl Analisador<'_> {
             "minipage" => self.minipage(largura, corpo),
             // `\begin{otherlanguage}{english}` (`babel`): o `{english}` não é texto.
             "otherlanguage" => self.outro_idioma(corpo),
+            // Os capítulos de dentro ganham o "APÊNDICE A –" depois (`apendices_do_abntex2`).
+            "apendicesenv" | "anexosenv" => self.ambiente_simples(corpo),
             _ => self.ambiente_extra(base, corpo),
         }
     }
@@ -4935,6 +5010,24 @@ mod testes {
 
     fn tipos(d: &Documento) -> Vec<String> {
         d.blocos.iter().map(|b| nome_do_tipo(&b.conteudo)).collect()
+    }
+
+    #[test]
+    fn apendices_fonte_e_parte_do_abntex2() {
+        let l = ler_na_pasta("\\documentclass{abntex2}\\begin{document}\\textual\n\\chapter{Intro}\nTexto.\n\\postextual\n\\begin{apendicesenv}\n\\partapendices\n\\chapter{Questionário}\nA.\n\\chapter{Roteiro}\n\\end{apendicesenv}\n\\begin{anexosenv}\n\\partanexos\n\\chapter{Lei}\nB.\n\\end{anexosenv}\n\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let titulos: Vec<(String, bool)> = l.documento.blocos.iter().filter_map(|b| match &b.conteudo {
+            Conteudo::Titulo { texto, .. } => Some((texto_puro(texto), b.atrib.sem_numero)),
+            _ => None,
+        }).collect();
+        let esperado = [("Intro", false), ("Apêndices", true), ("APÊNDICE A – Questionário", true), ("APÊNDICE B – Roteiro", true), ("Anexos", true), ("ANEXO A – Lei", true)];
+        assert_eq!(titulos, esperado.map(|(t, s)| (t.to_string(), s)));
+        let d = ler("\\begin{table}\\caption{T}\\begin{tabular}{l}a\\\\\\end{tabular}\\fonte{Autor}\\nota[Obs.]{Dados}\\end{table}");
+        let textos: Vec<String> = d.blocos.iter().skip(2).map(|b| texto_puro(b.conteudo.textos()[0])).collect();
+        assert_eq!(textos, ["Fonte: Autor", "Obs.: Dados"], "uma linha cada, não grudadas");
+        let d = ler("\\documentclass{abntex2}\\begin{document}\\chapter{A}\\subsubsubsection{E}\nUm.\\cleardoublepage\\part{Parte}\nDois.\\end{document}");
+        assert_eq!(tipos(&d), ["titulo1", "titulo5", "paragrafo", "quebra_de_pagina", "titulo1", "paragrafo"]);
+        assert_eq!(d.blocos[4].atrib.alinhamento, Alinhamento::Centro);
     }
 
     #[test]
