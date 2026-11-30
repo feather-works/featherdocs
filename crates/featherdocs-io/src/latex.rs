@@ -976,6 +976,39 @@ fn listas_novas(preambulo: &str) -> HashMap<String, (bool, Vec<String>)> {
     listas
 }
 
+/// O rótulo curto do pacote `enumerate` (`[(a)]`, `[i.]`, `[{Passo} 1:]`) no formato do `enumitem`: a primeira
+/// das letras `1 a A i I` fora de chaves é o contador; o resto (e o que está entre chaves) é texto.
+fn rotulo_do_pacote_enumerate(opcao: &str, ordenado: bool) -> String {
+    // `[noitemsep]`, `[resume]`, `[nosep,…]` são opções do `enumitem`: o rótulo tem no máximo uma letra fora de chaves.
+    let mut fora = 0;
+    let letras = opcao.chars().filter(|c| {
+        fora += i32::from(*c == '{') - i32::from(*c == '}');
+        fora == 0 && c.is_ascii_alphabetic()
+    });
+    if !ordenado || opcao.contains(['=', ',']) || letras.count() > 1 {
+        return String::new();
+    }
+    let (mut saida, mut prof, mut achou) = (String::new(), 0, false);
+    for c in opcao.trim().chars() {
+        match c {
+            '{' => prof += 1,
+            '}' => prof -= 1,
+            '1' | 'a' | 'A' | 'i' | 'I' if prof == 0 && !achou => {
+                achou = true;
+                saida.push_str(match c {
+                    '1' => "\\arabic*",
+                    'a' => "\\alph*",
+                    'A' => "\\Alph*",
+                    'i' => "\\roman*",
+                    _ => "\\Roman*",
+                });
+            }
+            _ => saida.push(c),
+        }
+    }
+    if achou { saida } else { String::new() }
+}
+
 /// O `label=` do `enumitem` como rótulo do FeatherDocs: o tipo de lista e, se não for um dos simples
 /// (1. a) I. i.), o modelo de texto para `Bloco::latex` (ver `paginacao::rotulo_do_modelo`). `resume`
 /// continua a contagem entre listas.
@@ -4954,7 +4987,7 @@ impl Analisador<'_> {
         if let Some((o, k)) = opcional(corpo) {
             let opcoes = opcoes_chave_valor(o);
             inicio = opcoes.iter().find(|(k, _)| k == "start").and_then(|(_, v)| v.trim().parse::<u32>().ok());
-            let rotulo = opcoes.iter().find(|(k, _)| k == "label").map_or(String::new(), |(_, v)| v.clone());
+            let rotulo = opcoes.iter().find(|(k, _)| k == "label").map_or_else(|| rotulo_do_pacote_enumerate(o, ordenado), |(_, v)| v.clone());
             let alinhado = opcoes.iter().any(|(k, v)| k == "align" && v.trim() == "left");
             (marcador, modelo) = modelo_de_rotulo(&rotulo, opcoes.iter().any(|(k, _)| k == "resume"), alinhado);
             corpo = &corpo[k..];
@@ -5129,6 +5162,19 @@ mod testes {
         assert!(t.iter().filter_map(|x| x.link.as_deref()).all(|l| l == format!("#ref:{id}:pagina")));
         let s = featherdocs_core::sessao::Sessao::com_documento(d);
         assert_eq!(texto_puro(s.documento().blocos[1].conteudo.textos()[0]), "Ver página 1 e 1.");
+    }
+
+    #[test]
+    fn rotulo_curto_do_pacote_enumerate() {
+        let lista = |o: &str| {
+            let l = ler_na_pasta(&format!("\\documentclass{{article}}\\usepackage{{enumerate}}\\begin{{document}}\\begin{{enumerate}}{o}\n\\item x\n\\end{{enumerate}}\\end{{document}}"), None);
+            assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+            (format!("{:?}", l.documento.blocos[0].atrib.lista), l.documento.blocos[0].latex.clone())
+        };
+        assert_eq!(lista("[(a)]"), ("Alfabetica".to_string(), "d|(#a)".to_string()));
+        assert_eq!(lista("[i.]").0, "RomanaMinuscula");
+        assert_eq!(lista("[{Passo} 1:]"), ("Numerica".to_string(), "d|Passo #1:".to_string()));
+        assert_eq!(lista("[noitemsep]"), ("Padrao".to_string(), String::new()), "opção do enumitem não é rótulo");
     }
 
     #[test]
