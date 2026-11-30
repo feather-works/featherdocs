@@ -1456,6 +1456,11 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\par{\\footnotesize #1: #2}\\par ".into(), padroes: vec![Some(rotulo.into())], fim: None });
     }
     macros.entry("legend".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par #1\\par ".into(), ..MacroDef::default() });
+    // `\IBGEtab{legenda}{tabela}{fonte}`: tudo no meio, um embaixo do outro.
+    // shortcut: a tabela fica na letra do texto (no PDF ela sai reduzida); sem o grupo, o `tabular` é bloco.
+    for nome in ["IBGEtab", "ibgetab"] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 3, corpo: "\\centering #1\\par #2\\par #3".into(), ..MacroDef::default() });
+    }
     // As listas do `etoolbox` (`\eappto\lista{…}`) mudam ao longo do texto: só são abertas na
     // passada que decide, na ordem em que aparecem.
     let mut variaveis: std::collections::HashSet<String> = alvos_de_appto(texto);
@@ -5108,6 +5113,11 @@ mod testes {
         let d = ler("\\begin{table}\\caption{T}\\begin{tabular}{l}a\\\\\\end{tabular}\\fonte{Autor}\\nota[Obs.]{Dados}\\end{table}");
         let textos: Vec<String> = d.blocos.iter().skip(2).map(|b| texto_puro(b.conteudo.textos()[0])).collect();
         assert_eq!(textos, ["Fonte: Autor", "Obs.: Dados"], "uma linha cada, não grudadas");
+        // A tabela no padrão do IBGE: legenda, tabela e fonte, cada uma no seu bloco.
+        let l = ler_na_pasta("\\documentclass{abntex2}\\begin{document}\\begin{table}\\IBGEtab{\\caption{Ex}}{\\begin{tabular}{cc}\\toprule A & B \\\\ \\midrule \\midrule 1 & 2 \\\\ \\bottomrule\\end{tabular}}{\\fonte{Autores.}}\\end{table}\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        assert_eq!(tipos(&l.documento), ["paragrafo", "tabela", "paragrafo"]);
+        assert_eq!(l.documento.blocos[0].atrib.legenda, 2);
         let d = ler("\\documentclass{abntex2}\\begin{document}\\chapter{A}\\subsubsubsection{E}\nUm.\\cleardoublepage\\part{Parte}\nDois.\\end{document}");
         assert_eq!(tipos(&d), ["titulo1", "titulo5", "paragrafo", "quebra_de_pagina", "titulo1", "paragrafo"]);
         assert_eq!(d.blocos[4].atrib.alinhamento, Alinhamento::Centro);
