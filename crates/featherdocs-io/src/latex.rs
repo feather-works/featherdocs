@@ -101,6 +101,10 @@ fn substituir_argumentos(corpo: &str, args: &[String]) -> String {
     while let Some(c) = cs.next() {
         if c != '#' {
             saida.push(c);
+            // `\#2` é o "#" escrito seguido de 2, não o argumento; o `\\#1` é quebra e argumento.
+            if c == '\\' && matches!(cs.peek(), Some('#' | '\\')) {
+                saida.extend(cs.next());
+            }
             continue;
         }
         match cs.peek().copied() {
@@ -280,9 +284,10 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         estilo_url: preambulo.rfind("\\urlstyle").and_then(|i| grupo(&preambulo[i + 9..])).map_or(String::new(), |(g, _)| g.trim().to_string()),
         listings_utf8: ["literate", "inputencoding", "listingsutf8", "fontspec"].iter().any(|c| preambulo.contains(c)),
         tabulacao: preambulo.find("tabsize=").and_then(|p| preambulo[p + 8..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).filter(|t| *t > 0).unwrap_or(8),
-        titulo_fonte: fonte_do_argumento(preambulo, "\\title").unwrap_or_default().to_string(),
-        autor_fonte: fonte_do_argumento(preambulo, "\\author").unwrap_or_default().to_string(),
-        data_fonte: fonte_do_argumento(preambulo, "\\date").map(str::to_string),
+        // As macros do texto (`\title{\hmwkClass}`) abertas: o `\maketitle` compõe depois da expansão do corpo.
+        titulo_fonte: fonte_do_argumento(preambulo, "\\title").map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
+        autor_fonte: fonte_do_argumento(preambulo, "\\author").map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
+        data_fonte: fonte_do_argumento(preambulo, "\\date").map(|t| expandir_macros(t.to_string(), &macros)),
         espaco: espaco_do(preambulo),
         largura_util: doc.pagina.largura_util(),
         legenda_negrito,
@@ -1841,6 +1846,19 @@ fn passar_contador(contadores: &mut HashMap<String, u32>, macros: &HashMap<Strin
 fn contador(nome: &str, depois: &str, contadores: &mut HashMap<String, u32>, macros: &HashMap<String, MacroDef>) -> Option<Passo> {
     let existe = |c: &str| contadores.contains_key(c) || macros.contains_key(&format!("@contador:{c}"));
     match nome {
+        // O ramo escolhido é lido já nesta passada: o `\setcounter` dele vem antes do `\arabic` seguinte.
+        "ifnum" => decidir_ifnum(depois).map(|(ramo, k)| Passo::Trocar(ramo, k)),
+        // O valor escrito (`\setcounter{c}{1}`); outro (`\value{x}`) só some.
+        "setcounter" | "addtocounter" => {
+            let (g, k) = grupos(depois, 2)?;
+            let c = g[0].trim();
+            existe(c).then_some(())?;
+            if let Ok(v) = g[1].trim().parse::<i64>() {
+                let atual = contadores.entry(c.to_string()).or_default();
+                *atual = u32::try_from(if nome == "setcounter" { v } else { i64::from(*atual) + v }).unwrap_or(0);
+            }
+            Some(Passo::Pular(k))
+        }
         "refstepcounter" | "stepcounter" => {
             let (c, k) = grupo(depois)?;
             existe(c.trim()).then_some(())?;
@@ -2121,8 +2139,32 @@ fn decidir_ifx(texto: &str, macros: &HashMap<String, MacroDef>) -> Option<(Strin
     };
     let (a, ka) = token(texto)?;
     let (b, kb) = token(&texto[ka..])?;
-    let inicio = ka + kb;
-    // O `\else` e o `\fi` deste `\if`, pulando os de dentro.
+    ramo_do_if(texto, ka + kb, a == b)
+}
+
+/// `\ifnum3>0 sim\else não\fi` com os dois números já escritos (o `#1` aberto); `None` se um lado
+/// é registrador ou contador, que fica como está.
+fn decidir_ifnum(texto: &str) -> Option<(String, usize)> {
+    let numero = |t: &str| -> Option<(i64, usize)> {
+        let espacos = t.len() - t.trim_start().len();
+        let t = t.trim_start();
+        let n = t.char_indices().take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && c == '-')).count();
+        Some((t[..n].parse().ok()?, espacos + n))
+    };
+    let (a, ka) = numero(texto)?;
+    let espacos = texto[ka..].len() - texto[ka..].trim_start().len();
+    let op = texto[ka + espacos..].chars().next().filter(|c| matches!(c, '<' | '=' | '>'))?;
+    let (b, kb) = numero(&texto[ka + espacos + 1..])?;
+    let verdade = match op {
+        '<' => a < b,
+        '=' => a == b,
+        _ => a > b,
+    };
+    ramo_do_if(texto, ka + espacos + 1 + kb, verdade)
+}
+
+/// O ramo do `\if` cujo teste acabou em `inicio`: até o `\else` ou o `\fi` dele, pulando os de dentro.
+fn ramo_do_if(texto: &str, inicio: usize, verdade: bool) -> Option<(String, usize)> {
     let (mut prof, mut j, mut senao) = (0, inicio, None);
     while j < texto.len() {
         if texto[j..].starts_with('\\') {
@@ -2131,7 +2173,7 @@ fn decidir_ifx(texto: &str, macros: &HashMap<String, MacroDef>) -> Option<(Strin
                 prof += 1;
             } else if n == "fi" {
                 if prof == 0 {
-                    let ramo = if a == b { &texto[inicio..senao.unwrap_or(j)] } else { senao.map_or("", |e| &texto[e + 5..j]) };
+                    let ramo = if verdade { &texto[inicio..senao.unwrap_or(j)] } else { senao.map_or("", |e| &texto[e + 5..j]) };
                     return Some((ramo.to_string(), j + 3));
                 }
                 prof -= 1;
@@ -3765,6 +3807,13 @@ const IGNORADOS: &[(&str, usize)] = &[
     // `\fontfamily{ppl}\selectfont`: a família pelo código do NFSS (a fonte do documento fica).
     ("fontfamily", 1),
     ("fontspec", 1),
+    ("extramarks", 2),
+    // O contador que a expansão não conhece (`\setcounter{secnumdepth}{0}`) não vira texto.
+    ("setcounter", 2),
+    ("addtocounter", 2),
+    ("stepcounter", 1),
+    ("refstepcounter", 1),
+    ("newcounter", 1),
     // O marcador do PDF (`\pdfbookmark[0]{Sumário}{toc}`) não aparece na página.
     ("pdfbookmark", 2),
     ("fontseries", 1),
@@ -5342,6 +5391,17 @@ mod testes {
     }
 
     #[test]
+    fn contadores_ifnum_e_titulo_com_macros() {
+        let f = "\\documentclass{article}\\newcommand{\\hT}{Lista\\ \\#2}\\newcommand{\\duas}[1]{a\\\\#1}\\title{\\hT}\\newcounter{pc}\\setcounter{pc}{1}\\newenvironment{hp}[1][-1]{\\ifnum#1>0\\setcounter{pc}{#1}\\fi\\section{P \\arabic{pc}}\\setcounter{sub}{1}}{\\stepcounter{pc}}\\begin{document}\\maketitle\n\\begin{hp}x\\end{hp}\n\\begin{hp}[7]y\\end{hp}\n\\duas{b}\\end{document}";
+        let l = ler_na_pasta(f, None);
+        let textos: Vec<String> = l.documento.blocos.iter().map(|b| texto_puro(b.conteudo.textos()[0])).collect();
+        assert_eq!(textos[0], "Lista #2", "o \\# não é argumento");
+        assert!(textos.contains(&"P 1".to_string()) && textos.contains(&"P 7".to_string()), "{textos:?}");
+        assert!(textos.iter().any(|t| t.ends_with("a\u{2028}b")), "o \\\\#1 continua quebra e argumento: {textos:?}");
+        assert!(!textos.iter().any(|t| t.contains("pc") || t.contains("-1>0")), "{textos:?}");
+    }
+
+    #[test]
     fn carta_da_classe_letter() {
         let l = ler_na_pasta("\\documentclass{scrlttr2}\\usepackage{isodate}\\signature{Ana}\\begin{document}\\begin{letter}{Banco\\\\Rua 1}\\subject{Aviso}\\opening{Prezados,}\nTexto.\n\\closing{Atenciosamente,}\\end{letter}\\end{document}", None);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
@@ -5580,7 +5640,8 @@ mod testes {
 
     #[test]
     fn lixo_nao_trava() {
-        for f in ["\\begin{itemize}", "\\section{", "$$ sem fim", "\\href{a", "{{{", "\\", "%"] {
+        let hw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus_latex/homework-jdavis.tex")).unwrap();
+        for f in [hw.as_str(),"\\begin{itemize}", "\\section{", "$$ sem fim", "\\href{a", "{{{", "\\", "%"] {
             let _ = ler(f);
         }
     }
@@ -6232,6 +6293,7 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
 
 
 
