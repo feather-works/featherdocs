@@ -109,15 +109,26 @@ pub fn largura_do_caractere(c: char, estilo: u8) -> u16 {
     } else {
         &REGULAR
     };
+    // Fora do ASCII, as métricas de cada família (Helvetica e Times, das quais as Liberation são cópia
+    // métrica): a aspa curva da Times itálica é bem mais larga que a da Helvetica, e o texto depois dela
+    // saía encavalado no PDF.
+    let serifa = estilo & SERIFA != 0;
+    let (negrito, italico) = (estilo & NEGRITO != 0, estilo & ITALICO != 0);
     match c {
         ' '..='~' => tabela[c as usize - 32],
-        '\u{a0}' => 278,
+        '\u{a0}' => tabela[0],
+        '–' if serifa => 500,
         '–' => 556,
-        '—' => 1000,
+        '—' | '…' if serifa && italico && !negrito => 889,
+        '—' | '…' => 1000,
         '•' => 350,
+        '’' | '‘' if serifa => 333,
+        '’' | '‘' if negrito => 278,
         '’' | '‘' => 222,
+        '“' | '”' if serifa && italico && !negrito => 556,
+        '“' | '”' if serifa && !negrito => 444,
+        '“' | '”' if negrito => 500,
         '“' | '”' => 333,
-        '…' => 1000,
         _ => 556,
     }
 }
@@ -162,6 +173,13 @@ mod testes {
     use super::*;
 
     #[test]
+    fn aspas_curvas_tem_a_largura_de_cada_familia() {
+        // Times/Liberation Serif: “ 444, itálico 556; Helvetica/Liberation Sans: 333. O espaço inseparável é o da família.
+        assert_eq!((largura_do_caractere('“', SERIFA), largura_do_caractere('“', SERIFA | ITALICO), largura_do_caractere('“', 0)), (444, 556, 333));
+        assert_eq!(largura_do_caractere('\u{a0}', SERIFA), largura_do_caractere(' ', SERIFA));
+    }
+
+    #[test]
     fn kerning_aproxima_os_pares_e_o_avanco_soma_igual_a_largura() {
         assert!(largura("AV", 0, 10.0) < largura("A", 0, 10.0) + largura("V", 0, 10.0));
         assert!(kerning('T', 'á', SERIFA) < 0, "a letra acentuada usa o par da letra-base");
@@ -188,3 +206,5 @@ mod testes {
         assert!((largura("Hello", 0, 10.0) - 22.78).abs() < 0.01);
     }
 }
+
+
