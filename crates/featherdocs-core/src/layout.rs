@@ -1842,8 +1842,9 @@ fn sumario_latex(entradas: &[EntradaSumario], niveis: u8, numeros: bool, limite:
         let secao = e.nivel == 1;
         let estilo = SERIFA | if secao { NEGRITO } else { 0 };
         // "1.2  Título" (sumário) ou "Figura 1 – Título" (listas): o número e o título separados.
+        // Como no LaTeX, o sumário leva só o número do capítulo ("1 Introdução", não "Capítulo 1").
         let (numero, titulo) = match e.texto.split_once("  ") {
-            Some((n, t)) => (n.to_string(), t.to_string()),
+            Some((n, t)) => (n.rsplit(' ').next().unwrap_or(n).to_string(), t.to_string()),
             None => match e.texto.split_once(" – ") {
                 Some((n, t)) => (n.rsplit(' ').next().unwrap_or("").to_string(), t.to_string()),
                 None => (String::new(), e.texto.clone()),
@@ -1855,7 +1856,8 @@ fn sumario_latex(entradas: &[EntradaSumario], niveis: u8, numeros: bool, limite:
         if !numero.is_empty() {
             pedacos.push(Pedaco { x: recuo, y, texto: numero, estilo, tamanho: CORPO, cor: COR_TEXTO, ..Pedaco::default() });
         }
-        let x = recuo + if pedacos.is_empty() { 0.0 } else { coluna };
+        // O número largo demais para a coluna (o "A.10.12") empurra o título, não passa por cima dele.
+        let x = recuo + if pedacos.is_empty() { 0.0 } else { coluna.max(pedacos.iter().map(|p| largura(&p.texto, estilo, CORPO)).sum::<f32>() + 0.5 * em) };
         let texto = cortar(&titulo, estilo, CORPO, limite - x - if numeros { 3.0 * em } else { 0.0 });
         pedacos.push(Pedaco { x, y, texto, estilo, tamanho: CORPO, cor: COR_TEXTO, ..Pedaco::default() });
         // 4 = no jeito do LaTeX (o pontilhado na cor do texto, o número da página no estilo da linha).
@@ -2205,5 +2207,10 @@ mod testes {
         let l = sumario_latex(&[EntradaSumario { id: 1, nivel: 2, texto: "2.1  Irradiação".into() }], 3, true, 300.0, "Sumário", None).linhas;
         assert_eq!((l[1].pedacos[0].texto.as_str(), l[1].pedacos[1].x), ("2.1", 1.5 * CORPO + 2.3 * CORPO));
         assert_eq!(l[1].sumario, 1 | 2 | 4);
+        // O capítulo sai só com o número; o número largo empurra o título em vez de passar por cima.
+        let l = sumario_latex(&[EntradaSumario { id: 1, nivel: 1, texto: "Capítulo 1  Introdução".into() }, EntradaSumario { id: 2, nivel: 2, texto: "10.12  Longo".into() }], 3, true, 300.0, "Sumário", None).linhas;
+        assert_eq!(l[1].pedacos[0].texto, "1");
+        let (n, t) = (&l[2].pedacos[0], &l[2].pedacos[1]);
+        assert!(t.x >= n.x + largura(&n.texto, n.estilo, CORPO), "{} {}", n.x, t.x);
     }
 }

@@ -228,6 +228,8 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
     let corpo_expandido = bibliografia_manual(&corpo_expandido, preambulo);
+    // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
+    let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
     ler_fontes(&mut doc, &limpo, preambulo);
     if let Some(a) = arquivos {
@@ -252,11 +254,11 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     doc.extras.documento.colunas = colunas.0;
     let (itemsep, cor_marcador) = listas_do_preambulo(preambulo, &cores, classe);
     let teoremas = pacotes::teoremas_do_preambulo(preambulo);
-    let (rotulos, numeros_teoremas) = numeros_dos_rotulos(&corpo_expandido, &teoremas);
+    let (rotulos, numeros_teoremas) = numeros_dos_rotulos(&estrutura, &teoremas);
     let ctx = Ctx {
         separador_legenda,
         multicols_no_corpo: colunas.1,
-        capitulo: corpo_expandido.contains("\\chapter"),
+        capitulo: estrutura.contains("\\chapter"),
         titulo: doc.meta.titulo.clone(),
         autor: doc.meta.autor.clone(),
         classe,
@@ -268,7 +270,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         // O LaTeX justifica o texto por padrão; `\raggedright` no preâmbulo (ou `ragged2e`) tira.
         fontes: std::rc::Rc::new(fontes),
         rotulos: std::rc::Rc::new(rotulos),
-        nomes_rotulos: std::rc::Rc::new(nomes_dos_rotulos(&corpo_expandido)),
+        nomes_rotulos: std::rc::Rc::new(nomes_dos_rotulos(&estrutura)),
         teoremas: std::rc::Rc::new(teoremas),
         numeros_teoremas: std::rc::Rc::new(std::cell::RefCell::new(numeros_teoremas)),
         caixas: std::rc::Rc::new(pacotes::caixas_do_preambulo(preambulo)),
@@ -307,8 +309,8 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let blocos = topo.executar();
     ligar_rotulos(&mut doc, blocos, coletor);
     cores_dos_links(&mut doc, preambulo, &cores_do_documento);
-    numerar_como_o_fonte(&mut doc, &corpo_expandido, capitulo);
-    apendices_do_abntex2(&mut doc, &corpo_expandido, capitulo);
+    numerar_como_o_fonte(&mut doc, &estrutura, capitulo);
+    apendices_do_abntex2(&mut doc, &estrutura, capitulo);
     idioma_do_documento(&mut doc, preambulo);
     titulos_em_maiusculas(&mut doc, preambulo, capitulo);
     for b in &mut doc.blocos {
@@ -318,7 +320,16 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     }
     titulos_em_bloco(&mut doc, preambulo, capitulo);
     lista_de_referencias_inteira(&mut doc, &corpo_expandido);
+    secoes_sem_faixas(&mut doc);
     doc
+}
+
+/// A seção que a quebra do `\\textual` fecha (a pré-textual) tem o papel do documento e nem cabeçalho nem rodapé.
+fn secoes_sem_faixas(doc: &mut Documento) {
+    let pagina = doc.pagina;
+    for b in doc.blocos.iter_mut().filter(|b| matches!(b.conteudo, Conteudo::QuebraDeSecao { .. }) && b.secao.is_none()) {
+        b.secao = Some(Box::new(featherdocs_core::modelo::Secao { pagina, ..Default::default() }));
+    }
 }
 
 /// Os blocos entram no documento com o id de verdade. O bloco com `\label` chega com um id
@@ -1713,7 +1724,7 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry("mdfsubtitle".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par\\textbf{#1}\\par ".into(), ..MacroDef::default() });
     // O que a classe `abntex2` define (`abntex2.cls`), se o documento não definiu outra coisa.
     let curta = |corpo: &str| MacroDef { corpo: corpo.into(), ..MacroDef::default() };
-    for (nome, corpo) in [("subsubsubsection", "\\paragraph"), ("cleardoublepage", "\\clearpage"), ("clearemptydoublepage", "\\clearpage"), ("partapendices", "\\part*{Apêndices}"), ("partanexos", "\\part*{Anexos}"), ("phantompart", ""), ("textual", ""), ("pretextual", ""), ("postextual", "")] {
+    for (nome, corpo) in [("subsubsubsection", "\\paragraph"), ("cleardoublepage", "\\clearpage"), ("clearemptydoublepage", "\\clearpage"), ("partapendices", "\\part*{Apêndices}"), ("partanexos", "\\part*{Anexos}"), ("phantompart", ""), ("textual", "\\feathertextual "), ("pretextual", ""), ("postextual", "")] {
         macros.entry(nome.into()).or_insert_with(|| curta(corpo));
     }
     // `\fonte[Fonte]{texto}` e `\nota[Nota]{texto}`: a linha embaixo da figura ou da tabela, em letra reduzida.
@@ -1777,6 +1788,23 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
 const RELEITURAS: usize = 256 << 20;
 /// O que, no texto de uma macro ou do começo de um ambiente, lê ou anda um contador.
 const COM_CONTADOR: [&str; 7] = ["stepcounter", "\\arabic{", "\\roman{", "\\Roman{", "\\alph{", "\\Alph{", "\\the"];
+
+/// `s` sem os blocos de `verbatim`/`lstlisting`/`minted` (o código passa como está, não conta).
+fn sem_literais(s: &str) -> String {
+    let mut saida = String::with_capacity(s.len());
+    let mut i = 0;
+    while let Some(p) = s[i..].find("\\begin{") {
+        saida.push_str(&s[i..i + p]);
+        i += p;
+        let k = literal_inteiro(&s[i..]).unwrap_or(1);
+        if k == 1 {
+            saida.push('\\');
+        }
+        i += k;
+    }
+    saida.push_str(&s[i..]);
+    saida
+}
 
 /// O tamanho de um `\\begin{verbatim}…\\end{verbatim}` (e `Verbatim`, `lstlisting`, `minted`) no começo de `s`.
 fn literal_inteiro(s: &str) -> Option<usize> {
@@ -3695,28 +3723,30 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
     let mut saida = HashMap::new();
     let mut fila = std::collections::VecDeque::new();
     let (mut secoes, mut figuras, mut tabelas, mut equacoes, mut listagens, mut sub) = ([0u32; 4], 0u32, 0u32, 0u32, 0u32, 0u8);
-    let (mut apendice, mut quadros) = (false, 0u32);
+    let (mut apendice, mut quadros, mut flutuante) = (false, 0u32, "");
     // Contador de teorema → (seção em que contou por último, número).
     let mut contadores: HashMap<String, (u32, u32)> = HashMap::new();
     let mut atual = (String::new(), String::new());
+    // Com capítulos, a seção é "2.14" (o número do capítulo na frente), como o `\\ref` do LaTeX escreve.
+    let divisoes: &[&str] = if corpo.contains("\\chapter") { &["chapter", "section", "subsection", "subsubsection"] } else { &["section", "subsection", "subsubsection"] };
     let mut i = 0;
     while let Some(k) = corpo[i..].find('\\') {
         i += k;
         let (nome, n) = comando(&corpo[i..]);
         let depois = &corpo[i + n..];
-        let nivel = ["section", "subsection", "subsubsection"].iter().position(|d| *d == nome);
+        let nivel = divisoes.iter().position(|d| *d == nome);
         let ambiente = grupo(depois).map(|(g, _)| g.trim());
         if nome == "appendix" {
             apendice = true;
             secoes.fill(0);
-        } else if let Some(nv) = nivel.filter(|_| !depois.starts_with('*')) {
+        } else if let Some(nv) = nivel.filter(|_| !corpo[i..i + n].ends_with('*')) {
             secoes[nv] += 1;
             secoes[nv + 1..].fill(0);
             let mut partes: Vec<String> = secoes[..=nv].iter().map(u32::to_string).collect();
             if apendice {
                 partes[0] = featherdocs_core::paginacao::letra(secoes[0]);
             }
-            atual = (partes.join("."), "seção".into());
+            atual = (partes.join("."), if nome == "chapter" { "capítulo" } else { "seção" }.into());
         } else if nome == "begin" {
             match ambiente {
                 Some("figure" | "figure*") => {
@@ -3728,14 +3758,8 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
                     atual = (format!("{figuras}{}", char::from(b'a' + sub)), "figura".into());
                     sub += 1;
                 }
-                Some("table" | "table*" | "longtable") => {
-                    tabelas += 1;
-                    atual = (tabelas.to_string(), "tabela".into());
-                }
-                Some("quadro") => {
-                    quadros += 1;
-                    atual = (quadros.to_string(), "quadro".into());
-                }
+                // A tabela e o quadro ganham número no `\\caption` (a tabela sem legenda não conta), como no LaTeX.
+                Some(t @ ("table" | "table*" | "longtable" | "quadro")) => flutuante = if t == "quadro" { "quadro" } else { "tabela" },
                 Some("equation" | "align" | "gather" | "multline") => {
                     equacoes += 1;
                     atual = (equacoes.to_string(), "equação".into());
@@ -3765,6 +3789,12 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
                 }
                 _ => {}
             }
+        } else if nome == "caption" && !flutuante.is_empty() {
+            let c = if flutuante == "quadro" { &mut quadros } else { &mut tabelas };
+            *c += 1;
+            atual = (c.to_string(), flutuante.into());
+        } else if nome == "end" && matches!(ambiente, Some("table" | "table*" | "longtable" | "quadro")) {
+            flutuante = "";
         } else if nome == "end" && ambiente == Some("subfigure") {
             atual = (figuras.to_string(), "figura".into());
         } else if nome == "label" {
@@ -4186,6 +4216,16 @@ impl<'a> Analisador<'a> {
                 true
             }
             "newpage" | "clearpage" | "pagebreak" => self.simples(n, Conteudo::QuebraDePagina),
+            // O `\\textual` do `abntex2`: as páginas de antes (capa, resumo, sumário) contam, mas sem número.
+            "feathertextual" => {
+                self.i += n;
+                if let Some(b) = self.saida.last_mut().filter(|b| matches!(b.conteudo, Conteudo::QuebraDePagina)) {
+                    b.conteudo = Conteudo::QuebraDeSecao { inicio: featherdocs_core::modelo::InicioDeSecao::ProximaPagina };
+                } else if !self.saida.is_empty() {
+                    self.push_bloco(Conteudo::QuebraDeSecao { inicio: featherdocs_core::modelo::InicioDeSecao::ProximaPagina });
+                }
+                true
+            }
             "printbibliography" | "bibliography" | "printindex" | "nocite" => self.referencias(nome, n),
             "tableofcontents" => self.simples(n, Conteudo::Sumario { niveis: 3, sem_numeros: false, sem_pontilhado: false, lista: 0, latex: true }),
             "listoffigures" => self.simples(n, Conteudo::Sumario { niveis: 1, sem_numeros: false, sem_pontilhado: false, lista: 1, latex: true }),
@@ -4495,6 +4535,10 @@ impl<'a> Analisador<'a> {
         if let Some(b) = self.saida.last_mut() {
             b.atrib.alinhamento = Alinhamento::Centro;
         }
+        // Com capítulos (`book`, `report`, `abntex2`), a parte fica sozinha na página dela.
+        if self.ctx.capitulo {
+            self.push_bloco(Conteudo::QuebraDePagina);
+        }
         true
     }
 
@@ -4693,7 +4737,7 @@ impl ComecaBloco {
         DIVISOES.iter().any(|d| d.0 == nome)
             || matches!(
                 nome,
-                "begin" | "[" | "newpage" | "clearpage" | "pagebreak" | "bigskip" | "medskip" | "smallskip" | "maketitle" | "tableofcontents" | "listoffigures" | "listoftables" | "includegraphics" | "caption" | "hrule" | "end" | "colorbox" | "printbibliography" | "printindex" | "nocite"
+                "begin" | "[" | "part" | "newpage" | "clearpage" | "pagebreak" | "feathertextual" | "bigskip" | "medskip" | "smallskip" | "maketitle" | "tableofcontents" | "listoffigures" | "listoftables" | "includegraphics" | "caption" | "hrule" | "end" | "colorbox" | "printbibliography" | "printindex" | "nocite"
             )
     }
 }
@@ -5623,6 +5667,28 @@ mod testes {
     }
 
     #[test]
+    fn referencia_a_secao_leva_o_capitulo_e_a_parte_tem_pagina_propria() {
+        let d = ler("\\documentclass{report}\\begin{document}\\chapter{A}\\chapter{B}\\section{S}\\label{s}\n\nVer \\ref{s}.\n\\part{P}\\chapter{C}\\end{document}");
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().first().map_or(String::new(), |t| texto_puro(t))).collect();
+        assert!(textos.contains(&"Ver 2.1.".to_string()), "{textos:?}");
+        let p = textos.iter().position(|t| t == "P").unwrap();
+        assert!(matches!(d.blocos[p + 1].conteudo, Conteudo::QuebraDePagina), "{:?}", tipos(&d));
+        // O código de exemplo não conta: o `\\section` dentro de `verbatim` não desloca a numeração.
+        let d = ler("\\documentclass{article}\\begin{document}\\section{A}\n\\begin{verbatim}\n\\section{X}\n\\end{verbatim}\n\\section*{B}\\section{C}\\end{document}");
+        let sem_numero: Vec<bool> = d.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Titulo { .. })).map(|b| b.atrib.sem_numero).collect();
+        assert_eq!(sem_numero, [false, true, false]);
+        // O `\\chapter*` não conta; a tabela sem legenda também não (o número anda no `\\caption`).
+        let d = ler("\\documentclass{report}\\begin{document}\\chapter*{Resumo}\\chapter{A}\\section{S}\\label{s}\n\\begin{table}\\begin{tabular}{l}x\\\\\\end{tabular}\\end{table}\n\\begin{table}\\caption{T}\\label{t}\\begin{tabular}{l}y\\\\\\end{tabular}\\end{table}\n\nVer \\ref{s} e \\ref{t}.\\end{document}");
+        let ultimo = d.blocos.iter().rev().find_map(|b| b.conteudo.textos().first().map(|t| texto_puro(t))).unwrap();
+        assert_eq!(ultimo, "Ver 1.1 e 1.");
+        // O `\\textual` do abntex2 fecha a seção pré-textual, sem rodapé (as páginas contam, sem número).
+        let d = ler("\\documentclass{abntex2}\\begin{document}\\pretextual Capa.\\cleardoublepage\\textual\\chapter{A}Texto.\\end{document}");
+        let q = d.blocos.iter().find(|b| matches!(b.conteudo, Conteudo::QuebraDeSecao { .. })).expect("quebra de seção");
+        assert!(q.secao.as_ref().is_some_and(|s| s.rodape.vazia() && s.pagina == d.pagina));
+        assert!(!d.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::QuebraDePagina)), "{:?}", tipos(&d));
+    }
+
+    #[test]
     fn carta_da_classe_letter() {
         let l = ler_na_pasta("\\documentclass{scrlttr2}\\usepackage{isodate}\\signature{Ana}\\begin{document}\\begin{letter}{Banco\\\\Rua 1}\\subject{Aviso}\\opening{Prezados,}\nTexto.\n\\closing{Atenciosamente,}\\end{letter}\\end{document}", None);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
@@ -5696,7 +5762,7 @@ mod testes {
         assert_eq!(tipos(&l.documento), ["paragrafo", "tabela", "paragrafo"]);
         assert_eq!(l.documento.blocos[0].atrib.legenda, 2);
         let d = ler("\\documentclass{abntex2}\\begin{document}\\chapter{A}\\subsubsubsection{E}\nUm.\\cleardoublepage\\part{Parte}\nDois.\\end{document}");
-        assert_eq!(tipos(&d), ["titulo1", "titulo5", "paragrafo", "quebra_de_pagina", "titulo1", "paragrafo"]);
+        assert_eq!(tipos(&d), ["titulo1", "titulo5", "paragrafo", "quebra_de_pagina", "titulo1", "quebra_de_pagina", "paragrafo"]);
         assert_eq!(d.blocos[4].atrib.alinhamento, Alinhamento::Centro);
     }
 
@@ -6514,6 +6580,8 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
+
 
 
 
