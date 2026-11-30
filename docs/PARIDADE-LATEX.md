@@ -1040,7 +1040,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 ### babel e idioma
 - [x] `\usepackage[brazil]{babel}` (português do Brasil: "Sumário", "Figura", "Referências", data)
 - [~] `\usepackage[portuguese]{babel}` · `[brazilian]` · `[english]` · `[spanish]` · `[french]` · `[german]` · `[main=brazil]`
-- [ ] `\selectlanguage{english}` · `\begin{otherlanguage}{}` · `\foreignlanguage{}{}` · `\babeltags` · `\babelprovide`
+- [~] `\selectlanguage{english}` · `\begin{otherlanguage}{}` (feito: o texto fica no idioma) · `\foreignlanguage{}{}` · `\babeltags` · `\babelprovide`
 - [ ] `\languagename` · `\iflanguage{}{}{}` · `\captionsbrazil` · `\datebrazil` · `\brazilhyphenmins` · `\extrasbrazil`
 - [x] `babel`: `\shorthandon{"}` · `"-` `"|` `"~` `"=` atalhos de hifenização · `\languageshorthands` · `\defineshorthand`
 - [~] `babel`: textos fixos (`\contentsname`, `\listfigurename`, `\listtablename`, `\bibname`, `\refname`, `\abstractname`, `\figurename`, `\tablename`, `\appendixname`, `\partname`, `\chaptername`, `\indexname`) em pt-BR

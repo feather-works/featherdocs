@@ -560,18 +560,10 @@ impl Desenho<'_> {
                 let ponto = pontos.last().map(|p| (p.1, p.2))?;
                 self.rotulo(texto, &oo, ponto);
                 r = &d[k..];
-            } else if let Some(d) = r.strip_prefix("-|") {
-                (ligacao, r) = ("-|", d);
-            } else if let Some(d) = r.strip_prefix("|-") {
-                (ligacao, r) = ("|-", d);
-            } else if let Some(d) = r.strip_prefix("--").or_else(|| r.strip_prefix("to")) {
-                (ligacao, r) = ("--", d);
-            } else if let Some(d) = r.strip_prefix("rectangle") {
-                (ligacao, r) = ("rectangle", d);
-            } else if let Some(d) = r.strip_prefix("circle") {
-                (ligacao, r) = ("circle", d);
             } else {
-                return None;
+                // O que liga o próximo ponto (o `to` sem opções é um `--`).
+                const LIGACOES: [(&str, &str); 6] = [("-|", "-|"), ("|-", "|-"), ("--", "--"), ("to", "--"), ("rectangle", "rectangle"), ("circle", "circle")];
+                (ligacao, r) = LIGACOES.iter().find_map(|(p, l)| r.strip_prefix(p).map(|d| (*l, d)))?;
             }
         }
         // Uma linha por trecho: de nó a nó, ela começa e acaba na borda deles.

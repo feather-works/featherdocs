@@ -208,16 +208,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let limpo = sem_comentarios(fonte);
     let (preambulo, corpo) = separar(&limpo);
     pacotes::avisar_preambulo(preambulo, coletor);
-    // Do `\captionsetup` só o `font=bf` e o `labelsep` são reproduzidos (o resto vai para o aviso).
-    let opcoes_legenda: Vec<(String, String)> = preambulo.find("\\captionsetup").and_then(|p| grupo(&preambulo[p + 13..])).map(|(g, _)| opcoes_chave_valor(g)).unwrap_or_default();
-    let legenda_negrito = opcoes_legenda.iter().any(|(k, v)| k == "font" && v.split(',').any(|x| x.trim() == "bf"));
-    if opcoes_legenda.iter().any(|(k, v)| match k.as_str() {
-        "font" => v.split(',').any(|x| x.trim() != "bf"),
-        "labelsep" => !matches!(v.trim(), "colon" | "period" | "endash"),
-        _ => true,
-    }) {
-        coletor.anotar(TipoDeAviso::SemEfeito, "\\captionsetup");
-    }
+    let (legenda_negrito, separador_legenda) = legenda_do_preambulo(preambulo, coletor);
     let (cores, macros) = extrair_definicoes(&limpo);
     let mut doc = Documento::vazio();
     doc.extras.composicao_tex = true;
@@ -237,17 +228,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     if doc.bibliografia.fontes.is_empty() {
         doc.bibliografia.fontes = reserva.to_vec();
     }
-    // Na ABNT (`abntex2cite`) o `\citeauthor` sai em maiúsculas: "OLIVEIRA (2020)".
-    let maiusculas = doc.bibliografia.estilo == EstiloDeCitacao::Abnt;
-    let fontes = doc
-        .bibliografia
-        .fontes
-        .iter()
-        .map(|f| {
-            let a = autores_no_texto(&f.autores, if maiusculas { "; " } else { " e " });
-            (f.chave.clone(), (if maiusculas { a.to_uppercase().replace(" ET AL.", " et al.") } else { a }, f.ano.clone()))
-        })
-        .collect();
+    let fontes = autor_e_ano_das_fontes(&doc);
     let classe = Classe::do_preambulo(preambulo);
     configurar_pagina(&mut doc, preambulo);
     cabecalho_e_rodape(&mut doc, preambulo, corpo, &cores, &macros, classe);
@@ -264,13 +245,6 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let (itemsep, cor_marcador) = listas_do_preambulo(preambulo, &cores, classe);
     let teoremas = pacotes::teoremas_do_preambulo(preambulo);
     let (rotulos, numeros_teoremas) = numeros_dos_rotulos(&corpo_expandido, &teoremas);
-    let separador_legenda = match opcoes_legenda.iter().find(|(k, _)| k == "labelsep").map(|(_, v)| v.trim()) {
-        Some("colon") => ":",
-        Some("period") => ".",
-        Some(_) => "",
-        None if matches!(avisos::classe_do_preambulo(preambulo).as_deref(), Some("article" | "report" | "book") | None) => ":",
-        None => "",
-    };
     let ctx = Ctx {
         separador_legenda,
         multicols_no_corpo: colunas.1,
@@ -286,6 +260,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         // O LaTeX justifica o texto por padrão; `\raggedright` no preâmbulo (ou `ragged2e`) tira.
         fontes: std::rc::Rc::new(fontes),
         rotulos: std::rc::Rc::new(rotulos),
+        nomes_rotulos: std::rc::Rc::new(nomes_dos_rotulos(&corpo_expandido)),
         teoremas: std::rc::Rc::new(teoremas),
         numeros_teoremas: std::rc::Rc::new(std::cell::RefCell::new(numeros_teoremas)),
         caixas: std::rc::Rc::new(pacotes::caixas_do_preambulo(preambulo)),
@@ -318,11 +293,28 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let formatos = formatos_dos_titulos(preambulo, ctx.classe, &ctx.cores, capitulo);
     let cores_do_documento = ctx.cores.clone();
     let recuo = recuo_de_paragrafo(preambulo, classe);
-    // O bloco com `\label` chega com um id provisório; o `\ref` aponta para `#rotulo:<nome>`.
-    let mut destinos: HashMap<String, u64> = HashMap::new();
     let mut topo = Analisador::novo(&corpo_expandido, ctx);
     topo.recuo = recuo;
-    for mut b in topo.executar() {
+    let blocos = topo.executar();
+    ligar_rotulos(&mut doc, blocos, coletor);
+    cores_dos_links(&mut doc, preambulo, &cores_do_documento);
+    numerar_como_o_fonte(&mut doc, &corpo_expandido, capitulo);
+    titulos_em_maiusculas(&mut doc, preambulo, capitulo);
+    for b in &mut doc.blocos {
+        if let Conteudo::Titulo { nivel, .. } = b.conteudo {
+            b.latex = formatos[usize::from(nivel.clamp(1, 6))].clone();
+        }
+    }
+    titulos_em_bloco(&mut doc, preambulo, capitulo);
+    lista_de_referencias_inteira(&mut doc, &corpo_expandido);
+    doc
+}
+
+/// Os blocos entram no documento com o id de verdade. O bloco com `\label` chega com um id
+/// provisório; o `\ref` aponta para `#rotulo:<nome>` e passa a apontar para `#bloco:<id>`.
+fn ligar_rotulos(doc: &mut Documento, blocos: Vec<Bloco>, coletor: &avisos::Coletor) {
+    let mut destinos: HashMap<String, u64> = HashMap::new();
+    for mut b in blocos {
         if b.id & avisos::MARCA_DE_ROTULO != 0 {
             let indice = (b.id & !avisos::MARCA_DE_ROTULO) as usize;
             for nome in coletor.0.borrow().rotulos.get(indice).into_iter().flatten() {
@@ -338,33 +330,60 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
             t.link = destinos.get(nome).map(|id| format!("#bloco:{id}"));
         }
     }
-    cores_dos_links(&mut doc, preambulo, &cores_do_documento);
-    numerar_como_o_fonte(&mut doc, &corpo_expandido, capitulo);
-    titulos_em_maiusculas(&mut doc, preambulo, capitulo);
-    for b in &mut doc.blocos {
-        if let Conteudo::Titulo { nivel, .. } = b.conteudo {
-            b.latex = formatos[usize::from(nivel.clamp(1, 6))].clone();
-        }
+}
+
+/// Do `\captionsetup` só o `font=bf` e o `labelsep` são reproduzidos (o resto vai para o aviso): a
+/// legenda em negrito e o separador depois do número.
+fn legenda_do_preambulo(preambulo: &str, coletor: &avisos::Coletor) -> (bool, &'static str) {
+    let opcoes_legenda: Vec<(String, String)> = preambulo.find("\\captionsetup").and_then(|p| grupo(&preambulo[p + 13..])).map(|(g, _)| opcoes_chave_valor(g)).unwrap_or_default();
+    let negrito = opcoes_legenda.iter().any(|(k, v)| k == "font" && v.split(',').any(|x| x.trim() == "bf"));
+    if opcoes_legenda.iter().any(|(k, v)| match k.as_str() {
+        "font" => v.split(',').any(|x| x.trim() != "bf"),
+        "labelsep" => !matches!(v.trim(), "colon" | "period" | "endash"),
+        _ => true,
+    }) {
+        coletor.anotar(TipoDeAviso::SemEfeito, "\\captionsetup");
     }
-    titulos_em_bloco(&mut doc, preambulo, capitulo);
-    if corpo_expandido.contains("\\nocite{*}") {
-        for b in &mut doc.blocos {
-            if let Conteudo::Bibliografia { todas } = &mut b.conteudo {
-                *todas = true;
-            }
+    let separador = match opcoes_legenda.iter().find(|(k, _)| k == "labelsep").map(|(_, v)| v.trim()) {
+        Some("colon") => ":",
+        Some("period") => ".",
+        Some(_) => "",
+        None if matches!(avisos::classe_do_preambulo(preambulo).as_deref(), Some("article" | "report" | "book") | None) => ":",
+        None => "",
+    };
+    (negrito, separador)
+}
+
+/// Chave → (autores, ano) de cada fonte, como o `\citeauthor`/`\citeyear` os escrevem.
+fn autor_e_ano_das_fontes(doc: &Documento) -> HashMap<String, (String, String)> {
+    // Na ABNT (`abntex2cite`) o `\citeauthor` sai em maiúsculas: "OLIVEIRA (2020)".
+    let maiusculas = doc.bibliografia.estilo == EstiloDeCitacao::Abnt;
+    doc.bibliografia
+        .fontes
+        .iter()
+        .map(|f| {
+            let a = autores_no_texto(&f.autores, if maiusculas { "; " } else { " e " });
+            (f.chave.clone(), (if maiusculas { a.to_uppercase().replace(" ET AL.", " et al.") } else { a }, f.ano.clone()))
+        })
+        .collect()
+}
+
+/// `\nocite{*}` lista todas as fontes. O `\citeauthor`/`\citeyear` viram texto (sem a marca de
+/// citação), então a lista não as veria: fica a lista toda, só com as fontes que o código cita, como o
+/// BibTeX faria.
+fn lista_de_referencias_inteira(doc: &mut Documento, corpo: &str) {
+    if !corpo.contains("\\nocite{*}") {
+        if !(corpo.contains("\\citeauthor") || corpo.contains("\\citeyear")) {
+            return;
         }
-    } else if corpo_expandido.contains("\\citeauthor") || corpo_expandido.contains("\\citeyear") {
-        // O `\citeauthor`/`\citeyear` viram texto (sem a marca de citação), então a lista não as
-        // veria: fica a lista toda, só com as fontes que o código cita, como o BibTeX faria.
-        let citadas = chaves_no_codigo(&corpo_expandido);
+        let citadas = chaves_no_codigo(corpo);
         doc.bibliografia.fontes.retain(|f| citadas.contains(&f.chave));
-        for b in &mut doc.blocos {
-            if let Conteudo::Bibliografia { todas } = &mut b.conteudo {
-                *todas = true;
-            }
+    }
+    for b in &mut doc.blocos {
+        if let Conteudo::Bibliografia { todas } = &mut b.conteudo {
+            *todas = true;
         }
     }
-    doc
 }
 
 /// As chaves de todo `\cite…{a,b}` do código (`\cite`, `\citeauthor`, `\citeonline`, `\nocite`…).
@@ -1348,19 +1367,51 @@ fn definicao_tex(r: &str) -> Option<(&str, usize, &str, usize)> {
     Some((nome, parametros.matches('#').count(), corpo, k + g))
 }
 
-fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> String {
+/// O `\ifx` compara as duas macros sem abri-las: elas passam como estão. Onde elas acabam, de `k` em diante.
+fn fim_do_ifx(texto: &str, mut k: usize) -> usize {
+    for _ in 0..2 {
+        let t = &texto[k..];
+        let espacos = t.len() - t.trim_start().len();
+        let t = t.trim_start();
+        k += espacos + if t.starts_with('\\') { comando(t).1 } else { t.chars().next().map_or(0, char::len_utf8) };
+    }
+    k
+}
+
+/// `\begin{x}`/`\end{x}` de um ambiente do `\newenvironment`: o código de abrir (com os argumentos)
+/// ou o de fechar, e quantos bytes depois do nome do comando ele ocupa.
+fn ambiente_novo(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -> Option<(String, usize)> {
+    if !matches!(nome, "begin" | "end") {
+        return None;
+    }
+    let (amb, g) = grupo(depois)?;
+    let m = macros.get(&chave_de_ambiente(amb.trim()))?;
+    if nome == "end" {
+        return Some((substituir_argumentos(m.fim.as_deref().unwrap_or(""), &[]), g));
+    }
+    let (args, k) = argumentos_do_uso(m, &depois[g..])?;
+    Some((substituir_argumentos(&m.corpo, &args), g + k))
+}
+
+/// As macros do preâmbulo mais as do LaTeX que a expansão precisa, e as listas do `etoolbox`.
+fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<String, MacroDef>, std::collections::HashSet<String>) {
     // As definições feitas no texto (`\def` de um "setter" como o `\disposicao{…}`) valem dali em diante.
     let mut macros = macros.clone();
     macros.entry("Arrobaempty".into()).or_default();
     macros.entry("Arrobadate".into()).or_insert_with(|| MacroDef { corpo: "\\today".into(), ..MacroDef::default() });
     macros.entry("mdfsubtitle".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par\\textbf{#1}\\par ".into(), ..MacroDef::default() });
-    let mut contadores: HashMap<String, u32> = HashMap::new();
     // As listas do `etoolbox` (`\eappto\lista{…}`) mudam ao longo do texto: só são abertas na
     // passada que decide, na ordem em que aparecem.
-    let mut variaveis: std::collections::HashSet<String> = alvos_de_appto(&texto);
+    let mut variaveis: std::collections::HashSet<String> = alvos_de_appto(texto);
     for m in macros.values() {
         variaveis.extend(alvos_de_appto(&m.corpo));
     }
+    (macros, variaveis)
+}
+
+fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> String {
+    let (mut macros, variaveis) = macros_iniciais(macros, &texto);
+    let mut contadores: HashMap<String, u32> = HashMap::new();
     // O `\ifx` só é decidido quando o texto parou de mudar: antes disso um `\def` ainda pode aparecer.
     let mut decidir = false;
     // A macro que chama a si mesma várias vezes cresce sem fim: passado o teto, o resto fica sem expandir.
@@ -1416,45 +1467,26 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                     continue;
                 }
                 if nome == "ifx" {
-                    if decidir {
-                        if let Some((ramo, k)) = decidir_ifx(&texto[i + n..], &macros) {
-                            saida.push_str(&ramo);
-                            i += n + k;
-                            mudou = true;
-                            continue;
-                        }
+                    if let Some((ramo, k)) = decidir.then(|| decidir_ifx(&texto[i + n..], &macros)).flatten() {
+                        saida.push_str(&ramo);
+                        i += n + k;
+                        mudou = true;
+                        continue;
                     }
-                    // O `\ifx` compara as duas macros sem abri-las: elas passam como estão.
-                    let mut k = i + n;
-                    for _ in 0..2 {
-                        let t = &texto[k..];
-                        let espacos = t.len() - t.trim_start().len();
-                        let t = t.trim_start();
-                        k += espacos + if t.starts_with('\\') { comando(t).1 } else { t.chars().next().map_or(0, char::len_utf8) };
-                    }
+                    let k = fim_do_ifx(&texto, i + n);
                     saida.push_str(&texto[i..k]);
                     i = k;
                     continue;
                 }
-                // `\begin{x}`/`\end{x}` de um ambiente do `\newenvironment`: o código de abrir (com os
-                // argumentos) e o de fechar.
-                if matches!(nome, "begin" | "end") {
-                    if let Some((amb, g)) = grupo(&texto[i + n..]) {
-                        if let Some(m) = macros.get(&chave_de_ambiente(amb.trim())) {
-                            if nome == "end" {
-                                saida.push_str(&substituir_argumentos(m.fim.as_deref().unwrap_or(""), &[]));
-                                i += n + g;
-                                mudou = true;
-                                continue;
-                            }
-                            if let Some((args, k)) = argumentos_do_uso(m, &texto[i + n + g..]) {
-                                colar(&mut saida, &substituir_argumentos(&m.corpo, &args));
-                                i += n + g + k;
-                                mudou = true;
-                                continue;
-                            }
-                        }
+                if let Some((novo, k)) = ambiente_novo(nome, &texto[i + n..], &macros) {
+                    if nome == "end" {
+                        saida.push_str(&novo);
+                    } else {
+                        colar(&mut saida, &novo);
                     }
+                    i += n + k;
+                    mudou = true;
+                    continue;
                 }
                 if let Some((args, k)) = macros.get(nome).filter(|m| m.fim.is_none()).and_then(|m| argumentos_do_uso(m, &texto[i + n..]).map(|a| (m, a))).map(|(m, (args, k))| (substituir_argumentos(&m.corpo, &args), k)) {
                     mudou = true;
@@ -2248,42 +2280,7 @@ impl Inline<'_> {
                 return n + k;
             }
         }
-        if matches!(nome, "\\" | "newline" | "linebreak") {
-            let k = opcional(depois).map_or(0, |(_, len)| len);
-            // A quebra de linha fica no parágrafo (Shift+Enter); a do começo ou do fim o `aparar` tira.
-            if let Some(u) = self.saida.last_mut() {
-                let a = u.texto.trim_end_matches(' ').len();
-                u.texto.truncate(a);
-            }
-            self.texto(&featherdocs_core::modelo::QUEBRA_DE_LINHA.to_string(), 0);
-            return n + k + depois[k..].len() - depois[k..].trim_start_matches([' ', '\n']).len();
-        }
-        if matches!(nome, "hspace" | "hspace*") {
-            // O espaço vira espaços inquebráveis da mesma largura (o FeatherDocs não tem espaço medido).
-            let k = opcional(depois).map_or(0, |(_, len)| len);
-            if let Some((g, len)) = grupo(&depois[k..]) {
-                if let Some(d) = dimensao(g, self.ctx.classe).filter(|d| *d > 0.0) {
-                    let corpo = if self.e.tamanho > 0.0 { self.e.tamanho } else { self.ctx.classe.corpo };
-                    let espacos = (d / (corpo * featherdocs_core::medida::largura(" ", 0, 1.0))).round().max(1.0) as usize;
-                    self.texto(&"\u{a0}".repeat(espacos.min(200)), 0);
-                }
-                return n + k + len;
-            }
-            return n + k;
-        }
-        if matches!(nome, "vspace" | "setlength") {
-            let mut k = 0;
-            if let Some((_, len)) = opcional(&depois[k..]) {
-                k += len;
-            }
-            if let Some((_, len)) = grupo(&depois[k..]) {
-                k += len;
-            }
-            if nome == "setlength" {
-                if let Some((_, len)) = grupo(&depois[k..]) {
-                    k += len;
-                }
-            }
+        if let Some(k) = self.espacamento(nome, depois) {
             return n + k;
         }
         if self.declaracao(nome) {
@@ -2337,13 +2334,75 @@ impl Inline<'_> {
         if let Some(k) = self.extra(nome, depois) {
             return n + k;
         }
+        if let Some(k) = self.desenho_na_linha(nome, depois) {
+            return n + k;
+        }
+        let Some((arg, g)) = grupo(depois) else {
+            self.ctx.avisos.comando(nome);
+            // O `[…]` de um comando que não sabemos (`\faLightbulb[regular]`) é opção, não texto.
+            return n + if depois.starts_with('[') { opcional(depois).map_or(0, |o| o.1) } else { 0 };
+        };
+        if self.com_argumento(nome, arg, &depois[g..]) {
+            return n + g + extra_depois(nome, &depois[g..]);
+        }
+        // Comando desconhecido: o texto do argumento continua saindo, e o aviso diz o que faltou.
+        self.ctx.avisos.comando(nome);
+        self.grupo(arg);
+        n + g
+    }
+
+    /// `\\`, `\hspace`, `\vspace`, `\setlength`: quantos bytes depois do nome o comando consumiu.
+    fn espacamento(&mut self, nome: &str, depois: &str) -> Option<usize> {
+        if matches!(nome, "\\" | "newline" | "linebreak") {
+            let k = opcional(depois).map_or(0, |(_, len)| len);
+            // A quebra de linha fica no parágrafo (Shift+Enter); a do começo ou do fim o `aparar` tira.
+            if let Some(u) = self.saida.last_mut() {
+                let a = u.texto.trim_end_matches(' ').len();
+                u.texto.truncate(a);
+            }
+            self.texto(&featherdocs_core::modelo::QUEBRA_DE_LINHA.to_string(), 0);
+            return Some(k + depois[k..].len() - depois[k..].trim_start_matches([' ', '\n']).len());
+        }
+        if matches!(nome, "hspace" | "hspace*") {
+            // O espaço vira espaços inquebráveis da mesma largura (o FeatherDocs não tem espaço medido).
+            let k = opcional(depois).map_or(0, |(_, len)| len);
+            if let Some((g, len)) = grupo(&depois[k..]) {
+                if let Some(d) = dimensao(g, self.ctx.classe).filter(|d| *d > 0.0) {
+                    let corpo = if self.e.tamanho > 0.0 { self.e.tamanho } else { self.ctx.classe.corpo };
+                    let espacos = (d / (corpo * featherdocs_core::medida::largura(" ", 0, 1.0))).round().max(1.0) as usize;
+                    self.texto(&"\u{a0}".repeat(espacos.min(200)), 0);
+                }
+                return Some(k + len);
+            }
+            return Some(k);
+        }
+        if matches!(nome, "vspace" | "setlength") {
+            let mut k = 0;
+            if let Some((_, len)) = opcional(&depois[k..]) {
+                k += len;
+            }
+            if let Some((_, len)) = grupo(&depois[k..]) {
+                k += len;
+            }
+            if nome == "setlength" {
+                if let Some((_, len)) = grupo(&depois[k..]) {
+                    k += len;
+                }
+            }
+            return Some(k);
+        }
+        None
+    }
+
+    /// Os ícones (`\faCircleInfo`) e o `\tikz` no meio do texto.
+    fn desenho_na_linha(&mut self, nome: &str, depois: &str) -> Option<usize> {
         // `\faCircleInfo`, `\faLightbulb[regular]`: o ícone, do tamanho da letra e na cor do texto.
         let cor = if self.e.cor == 0 { 0x000000FF } else { self.e.cor };
         if let Some(svg) = icones::svg(nome, &format!("#{:06x}", cor >> 8)) {
             let lado = 0.9 * if self.e.tamanho > 0.0 { self.e.tamanho } else { self.ctx.classe.tamanhos[4] };
             let origem = crate::base64::para_data_url("image/svg+xml", svg.as_bytes());
             self.saida.push(Trecho { estilo: self.e.estilo | self.ctx.classe.familia, ..Trecho::objeto(Marca::Imagem { origem, largura: lado, altura: lado }) });
-            return n + if depois.starts_with('[') { opcional(depois).map_or(0, |o| o.1) } else { 0 };
+            return Some(if depois.starts_with('[') { opcional(depois).map_or(0, |o| o.1) } else { 0 });
         }
         // `\tikz[opções] …;` ou `\tikz{…}` no meio do texto: o desenho vira imagem na linha.
         if nome == "tikz" {
@@ -2363,20 +2422,9 @@ impl Inline<'_> {
                 }
                 None => self.ctx.avisos.comando(nome),
             }
-            return n + k;
+            return Some(k);
         }
-        let Some((arg, g)) = grupo(depois) else {
-            self.ctx.avisos.comando(nome);
-            // O `[…]` de um comando que não sabemos (`\faLightbulb[regular]`) é opção, não texto.
-            return n + if depois.starts_with('[') { opcional(depois).map_or(0, |o| o.1) } else { 0 };
-        };
-        if self.com_argumento(nome, arg, &depois[g..]) {
-            return n + g + extra_depois(nome, &depois[g..]);
-        }
-        // Comando desconhecido: o texto do argumento continua saindo, e o aviso diz o que faltou.
-        self.ctx.avisos.comando(nome);
-        self.grupo(arg);
-        n + g
+        None
     }
 
     /// `\cite[antes][p.~4]{chave1,chave2}`: a citação vira objeto (a última opção é a página).
@@ -2451,39 +2499,7 @@ impl Inline<'_> {
             "emph" | "textit" | "textsl" | "mathit" => self.com_estilo(ITALICO, arg),
             "underline" | "uline" => self.com_estilo(SUBLINHADO, arg),
             "sout" | "st" => self.com_estilo(TACHADO, arg),
-            // Versalete: as minúsculas viram maiúsculas menores (80%).
-            "textsc" => {
-                let n = self.saida.len();
-                self.corre(arg);
-                let novos: Vec<Trecho> = self.saida.drain(n..).collect();
-                for t in novos {
-                    if t.marca.is_some() || t.estilo & MATEMATICA != 0 {
-                        self.saida.push(t);
-                        continue;
-                    }
-                    let base = if t.fmt.tamanho > 0.0 { t.fmt.tamanho } else { featherdocs_core::layout::CORPO };
-                    let mut atual = String::new();
-                    let mut minuscula = false;
-                    let empurrar = |texto: &mut String, minuscula: bool, saida: &mut Vec<Trecho>| {
-                        if !texto.is_empty() {
-                            let mut novo = Trecho { texto: std::mem::take(texto), ..t.clone() };
-                            if minuscula {
-                                novo.texto = novo.texto.to_uppercase();
-                                novo.fmt.tamanho = (base * 0.8 * 10.0).round() / 10.0;
-                            }
-                            saida.push(novo);
-                        }
-                    };
-                    for c in t.texto.chars() {
-                        if c.is_lowercase() != minuscula && !atual.is_empty() {
-                            empurrar(&mut atual, minuscula, &mut self.saida);
-                        }
-                        minuscula = c.is_lowercase();
-                        atual.push(c);
-                    }
-                    empurrar(&mut atual, minuscula, &mut self.saida);
-                }
-            }
+            "textsc" => self.versalete(arg),
             // `\rule{largura}{altura}` no meio do texto: o traço para preencher ("Nome: ____").
             // `\\rule{largura}{altura}`: o traço desenhado, na linha de base.
             "rule" => {
@@ -2552,6 +2568,69 @@ impl Inline<'_> {
                 let texto = grupo(depois).map_or("", |g| g.0);
                 self.com_link(arg, texto);
             }
+            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "nameref" => return self.referencia(nome, arg),
+            "citeauthor" | "citeyear" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => {
+                let partes: Vec<String> = arg.split(',').map(|k| {
+                    let (autores, ano) = &self.ctx.fontes[k.trim()];
+                    if nome == "citeauthor" { autores.clone() } else { ano.clone() }
+                }).collect();
+                // Como o hyperref: o autor citado leva à lista de referências.
+                self.com_link("#rotulo:@referencias", &partes.join("; "));
+            }
+            "cite" | "citep" | "citet" | "citeauthor" | "citeyear" => self.texto(&format!("[{arg}]"), 0),
+            "footnote" | "endnote" | "thanks" => {
+                let mut nota = Inline { saida: Vec::new(), e: Estado::default(), link: None, ctx: self.ctx, aspas: 0 };
+                nota.corre(arg);
+                let texto = aparar(nota.saida);
+                self.saida.push(Trecho { estilo: self.e.estilo | self.ctx.classe.familia, ..Trecho::objeto(Marca::Nota { fim: nome == "endnote", texto }) });
+            }
+            "index" => {
+                let (termo, sub) = arg.split_once('!').unwrap_or((arg, ""));
+                self.saida.push(Trecho::objeto(Marca::Indice { termo: termo.trim().to_string(), sub: sub.trim().to_string() }));
+            }
+            "label" | "phantom" | "hphantom" | "vphantom" => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// Versalete: as minúsculas viram maiúsculas menores (80%).
+    fn versalete(&mut self, arg: &str) {
+        let n = self.saida.len();
+        self.corre(arg);
+        let novos: Vec<Trecho> = self.saida.drain(n..).collect();
+        for t in novos {
+            if t.marca.is_some() || t.estilo & MATEMATICA != 0 {
+                self.saida.push(t);
+                continue;
+            }
+            let base = if t.fmt.tamanho > 0.0 { t.fmt.tamanho } else { featherdocs_core::layout::CORPO };
+            let mut atual = String::new();
+            let mut minuscula = false;
+            let empurrar = |texto: &mut String, minuscula: bool, saida: &mut Vec<Trecho>| {
+                if !texto.is_empty() {
+                    let mut novo = Trecho { texto: std::mem::take(texto), ..t.clone() };
+                    if minuscula {
+                        novo.texto = novo.texto.to_uppercase();
+                        novo.fmt.tamanho = (base * 0.8 * 10.0).round() / 10.0;
+                    }
+                    saida.push(novo);
+                }
+            };
+            for c in t.texto.chars() {
+                if c.is_lowercase() != minuscula && !atual.is_empty() {
+                    empurrar(&mut atual, minuscula, &mut self.saida);
+                }
+                minuscula = c.is_lowercase();
+                atual.push(c);
+            }
+            empurrar(&mut atual, minuscula, &mut self.saida);
+        }
+    }
+
+    /// `\ref`, `\eqref`, `\cref`, `\autoref`, `\nameref`, `\pageref`. `false`: não tratou.
+    fn referencia(&mut self, nome: &str, arg: &str) -> bool {
+        match nome {
             "ref" if self.ctx.rotulos.contains_key(arg.trim()) => self.com_link(&format!("#rotulo:{}", arg.trim()), &self.ctx.rotulos[arg.trim()].0.clone()),
             "eqref" if self.ctx.rotulos.contains_key(arg.trim()) => self.com_link(&format!("#rotulo:{}", arg.trim()), &format!("({})", self.ctx.rotulos[arg.trim()].0)),
             // `cleveref` (e o `\autoref` do hyperref): o nome do que o rótulo numera vem junto ("seção 3").
@@ -2575,31 +2654,13 @@ impl Inline<'_> {
                 // O link vai para o primeiro rótulo (o `cleveref` liga cada número ao seu).
                 self.com_link(&format!("#rotulo:{}", arg.split(',').next().unwrap_or("").trim()), &texto);
             }
+            // `\nameref`: o título da divisão (ou a legenda) do rótulo.
+            "nameref" if self.ctx.nomes_rotulos.contains_key(arg.trim()) => self.com_link(&format!("#rotulo:{}", arg.trim()), &self.ctx.nomes_rotulos[arg.trim()].clone()),
             // O rótulo que não existe sai como no LaTeX ("??") e vai para o aviso.
-            "ref" | "eqref" | "autoref" | "cref" | "Cref" | "pageref" => {
+            "ref" | "eqref" | "autoref" | "cref" | "Cref" | "pageref" | "nameref" => {
                 self.ctx.avisos.anotar(TipoDeAviso::Comando, &format!("\\{nome}{{{}}}", arg.trim()));
                 self.texto("??", NEGRITO);
             }
-            "citeauthor" | "citeyear" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => {
-                let partes: Vec<String> = arg.split(',').map(|k| {
-                    let (autores, ano) = &self.ctx.fontes[k.trim()];
-                    if nome == "citeauthor" { autores.clone() } else { ano.clone() }
-                }).collect();
-                // Como o hyperref: o autor citado leva à lista de referências.
-                self.com_link("#rotulo:@referencias", &partes.join("; "));
-            }
-            "cite" | "citep" | "citet" | "citeauthor" | "citeyear" => self.texto(&format!("[{arg}]"), 0),
-            "footnote" | "endnote" | "thanks" => {
-                let mut nota = Inline { saida: Vec::new(), e: Estado::default(), link: None, ctx: self.ctx, aspas: 0 };
-                nota.corre(arg);
-                let texto = aparar(nota.saida);
-                self.saida.push(Trecho { estilo: self.e.estilo | self.ctx.classe.familia, ..Trecho::objeto(Marca::Nota { fim: nome == "endnote", texto }) });
-            }
-            "index" => {
-                let (termo, sub) = arg.split_once('!').unwrap_or((arg, ""));
-                self.saida.push(Trecho::objeto(Marca::Indice { termo: termo.trim().to_string(), sub: sub.trim().to_string() }));
-            }
-            "label" | "phantom" | "hphantom" | "vphantom" => {}
             _ => return false,
         }
         true
@@ -2761,6 +2822,8 @@ struct Ctx {
     fontes: std::rc::Rc<HashMap<String, (String, String)>>,
     /// Rótulo do `\label` → o número que o `\ref` mostra e o nome do que ele numera ("seção", "figura").
     rotulos: std::rc::Rc<HashMap<String, (String, String)>>,
+    /// O título que cada rótulo nomeia, em LaTeX (o `\nameref`).
+    nomes_rotulos: std::rc::Rc<HashMap<String, String>>,
     /// A largura do texto em pontos (o `\linewidth` das imagens).
     largura_util: f32,
     /// `\captionsetup{font=bf}`: a legenda inteira ("Figura 1 – …") em negrito.
@@ -3258,6 +3321,46 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
         i += n.max(1);
     }
     (saida, fila)
+}
+
+/// O título que cada `\label` nomeia (o `\nameref`): o da última divisão ou legenda antes dele.
+fn nomes_dos_rotulos(corpo: &str) -> HashMap<String, String> {
+    let mut saida = HashMap::new();
+    let mut atual = "";
+    let mut i = 0;
+    while let Some(k) = corpo[i..].find('\\') {
+        i += k;
+        let (nome, n) = comando(&corpo[i..]);
+        let depois = &corpo[i + n..];
+        if matches!(nome, "part" | "chapter" | "section" | "subsection" | "subsubsection" | "paragraph" | "subparagraph" | "caption") {
+            let d = depois.strip_prefix('*').unwrap_or(depois);
+            let d = opcional(d).filter(|_| d.starts_with('[')).map_or(d, |(_, k)| &d[k..]);
+            if let Some((g, _)) = grupo(d) {
+                atual = g.trim();
+            }
+        } else if nome == "label" {
+            if let Some((g, _)) = grupo(depois) {
+                saida.entry(g.trim().to_string()).or_insert_with(|| atual.to_string());
+            }
+        }
+        i += n.max(1);
+    }
+    saida
+}
+
+/// O nome do `babel` (`english`, `brazil`) como etiqueta de idioma (`en-US`, `pt-BR`).
+fn idioma_do_babel(nome: &str) -> Option<&'static str> {
+    Some(match nome.trim() {
+        "english" | "american" | "USenglish" | "canadian" => "en-US",
+        "british" | "UKenglish" => "en-GB",
+        "brazil" | "brazilian" => "pt-BR",
+        "portuguese" | "portuges" => "pt-PT",
+        "spanish" => "es-ES",
+        "french" | "francais" => "fr-FR",
+        "german" | "ngerman" => "de-DE",
+        "italian" => "it-IT",
+        _ => return None,
+    })
 }
 
 /// "seção 3" → "Seção 3".
@@ -4165,68 +4268,16 @@ impl Analisador<'_> {
 
     fn ambiente_por_nome(&mut self, nome: &str, base: &str, largura: &str, corpo: &str) {
         match base {
-            "itemize" | "enumerate" => {
-                let (de, nivel, vertical) = (self.saida.len(), self.ctx.nivel_lista, self.vertical);
-                let topsep = opcional(corpo).and_then(|(o, _)| opcoes_chave_valor(o).into_iter().find(|(k, _)| k == "topsep")).and_then(|(_, v)| dimensao(&v, self.ctx.classe));
-                let em_linha = self.ctx.vspace_em_linha;
-                self.lista(corpo, base == "enumerate");
-                // Em volta: o `\topsep` (+ `\partopsep` se começa parágrafo); a de dentro de um item, o
-                // `\topsep` dela mais o `\parsep` do item, que dá o vão entre os itens de fora. O
-                // `topsep=` do `enumitem` troca o `\topsep` (o `\parsep` de fora é metade do vão).
-                let volta = match (nivel, topsep) {
-                    (0, Some(t)) => t,
-                    (0, None) => self.topsep() + if vertical { self.ctx.classe.partopsep() } else { 0.0 },
-                    (n, Some(t)) => t + self.vao_entre_itens(base == "enumerate", n - 1) / 2.0,
-                    (n, None) => self.vao_entre_itens(base == "enumerate", n - 1),
-                };
-                self.espaco_em_volta(de, volta);
-                if em_linha > 0.0 {
-                    if let Some(b) = self.saida.get_mut(de) {
-                        b.atrib.antes = Some(em_linha + volta);
-                    }
-                }
-                self.ctx.fim_de_ambiente = volta;
-            }
+            "itemize" | "enumerate" => self.lista_em_volta(base, corpo),
             "description" => self.descricao(corpo),
             "verbatim" | "Verbatim" | "lstlisting" | "minted" => self.codigo(corpo, base),
             // O ambiente fica inteiro no LaTeX da equação: o feather-math sabe numerar (`equation`, `align`
             // sem estrela), alinhar no `&` e ler `\label`, `\tag` e `\nonumber`.
             "displaymath" | "math" => self.push_bloco(Conteudo::Equacao { latex: unidades::em_formula(&limpar_formula(corpo)) }),
             "split" => self.push_bloco(Conteudo::Equacao { latex: format!("\\begin{{aligned}}{}\\end{{aligned}}", unidades::em_formula(corpo.trim())) }),
-            "equation" | "align" | "eqnarray" | "multline" | "gather" | "flalign" | "alignat" | "xalignat" | "dmath" | "dgroup" | "dseries" | "empheq" => {
-                self.push_bloco(Conteudo::Equacao { latex: format!("\\begin{{{nome}}}{}\\end{{{nome}}}", unidades::em_formula(corpo.trim())) });
-                // O `\label` de dentro fica na fórmula (o feather-math o lê) e também liga o `\ref` a ela.
-                if matches!(base, "equation" | "multline") && corpo.matches("\\label").count() > 1 {
-                    let segundo = corpo.match_indices("\\label").nth(1).map_or("", |(p, _)| corpo[p..].split('}').next().unwrap_or(""));
-                    self.ctx.avisos.anotar(TipoDeAviso::Erro, &format!("Package amsmath Error: Multiple \\label's: {segundo}}}"));
-                }
-                let mut r = corpo;
-                while let Some(p) = r.find("\\label") {
-                    r = &r[p + 6..];
-                    if let Some((g, _)) = grupo(r) {
-                        self.rotular(g.trim().to_string());
-                    }
-                }
-            }
+            "equation" | "align" | "eqnarray" | "multline" | "gather" | "flalign" | "alignat" | "xalignat" | "dmath" | "dgroup" | "dseries" | "empheq" => self.equacao(nome, base, corpo),
             // O resumo da classe `article`: "Resumo" em negrito, centrado, e o texto recuado.
-            "abstract" => {
-                let mut ctx = self.ctx.clone();
-                ctx.estado.tamanho = ctx.classe.tamanho_de("small").unwrap_or(0.0);
-                let ctx_pequeno = ctx.clone();
-                ctx.estado.estilo |= NEGRITO;
-                let titulo = inline_em("Resumo", &ctx, &mut ctx.estado.clone());
-                self.push_bloco(Conteudo::Paragrafo { texto: titulo });
-                if let Some(b) = self.saida.last_mut() {
-                    b.atrib.alinhamento = Alinhamento::Centro;
-                }
-                // O texto é uma `quotation` em `\small`: recuado 2,5 em dos dois lados, sem barra nem itálico.
-                let em = self.ctx.classe.tamanhos[4];
-                for mut b in Analisador::novo(corpo, ctx_pequeno).executar() {
-                    b.atrib.recuo_esq = 2.5 * em;
-                    b.atrib.recuo_dir = 2.5 * em;
-                    self.saida.push(b);
-                }
-            }
+            "abstract" => self.resumo(corpo),
             "quote" | "quotation" => {
                 let de = self.saida.len();
                 self.citacao(corpo);
@@ -4250,10 +4301,7 @@ impl Analisador<'_> {
             "figure" => self.figura(corpo),
             // A tabela flutuante com imagem dentro é uma figura; com `tabular`, os blocos de dentro.
             "table" if corpo.contains("\\includegraphics") && !corpo.contains("\\begin{tabular") => self.figura(corpo),
-            "table" => {
-                let filhos = Analisador::novo(corpo, self.ctx.clone()).executar();
-                self.saida.extend(filhos);
-            }
+            "table" => self.ambiente_simples(corpo),
             "center" | "flushleft" | "flushright" | "raggedright" | "justify" => {
                 let mut ctx = self.ctx.clone();
                 ctx.alinhamento = match base {
@@ -4317,8 +4365,72 @@ impl Analisador<'_> {
             }
             "minipage" => self.minipage(largura, corpo),
             // `\begin{otherlanguage}{english}` (`babel`): o `{english}` não é texto.
-            "otherlanguage" => self.ambiente_simples(grupo(corpo).map_or(corpo, |(_, k)| &corpo[k..])),
+            "otherlanguage" => self.outro_idioma(corpo),
             _ => self.ambiente_extra(base, corpo),
+        }
+    }
+
+    /// `itemize`/`enumerate` com o espaço em volta.
+    #[inline(never)]
+    fn lista_em_volta(&mut self, base: &str, corpo: &str) {
+        let (de, nivel, vertical) = (self.saida.len(), self.ctx.nivel_lista, self.vertical);
+        let topsep = opcional(corpo).and_then(|(o, _)| opcoes_chave_valor(o).into_iter().find(|(k, _)| k == "topsep")).and_then(|(_, v)| dimensao(&v, self.ctx.classe));
+        let em_linha = self.ctx.vspace_em_linha;
+        self.lista(corpo, base == "enumerate");
+        // Em volta: o `\topsep` (+ `\partopsep` se começa parágrafo); a de dentro de um item, o
+        // `\topsep` dela mais o `\parsep` do item, que dá o vão entre os itens de fora. O
+        // `topsep=` do `enumitem` troca o `\topsep` (o `\parsep` de fora é metade do vão).
+        let volta = match (nivel, topsep) {
+            (0, Some(t)) => t,
+            (0, None) => self.topsep() + if vertical { self.ctx.classe.partopsep() } else { 0.0 },
+            (n, Some(t)) => t + self.vao_entre_itens(base == "enumerate", n - 1) / 2.0,
+            (n, None) => self.vao_entre_itens(base == "enumerate", n - 1),
+        };
+        self.espaco_em_volta(de, volta);
+        if em_linha > 0.0 {
+            if let Some(b) = self.saida.get_mut(de) {
+                b.atrib.antes = Some(em_linha + volta);
+            }
+        }
+        self.ctx.fim_de_ambiente = volta;
+    }
+
+    /// A equação numerada, com os `\label` de dentro ligados a ela.
+    #[inline(never)]
+    fn equacao(&mut self, nome: &str, base: &str, corpo: &str) {
+        self.push_bloco(Conteudo::Equacao { latex: format!("\\begin{{{nome}}}{}\\end{{{nome}}}", unidades::em_formula(corpo.trim())) });
+        // O `\label` de dentro fica na fórmula (o feather-math o lê) e também liga o `\ref` a ela.
+        if matches!(base, "equation" | "multline") && corpo.matches("\\label").count() > 1 {
+            let segundo = corpo.match_indices("\\label").nth(1).map_or("", |(p, _)| corpo[p..].split('}').next().unwrap_or(""));
+            self.ctx.avisos.anotar(TipoDeAviso::Erro, &format!("Package amsmath Error: Multiple \\label's: {segundo}}}"));
+        }
+        let mut r = corpo;
+        while let Some(p) = r.find("\\label") {
+            r = &r[p + 6..];
+            if let Some((g, _)) = grupo(r) {
+                self.rotular(g.trim().to_string());
+            }
+        }
+    }
+
+    /// O resumo da classe `article`.
+    #[inline(never)]
+    fn resumo(&mut self, corpo: &str) {
+        let mut ctx = self.ctx.clone();
+        ctx.estado.tamanho = ctx.classe.tamanho_de("small").unwrap_or(0.0);
+        let ctx_pequeno = ctx.clone();
+        ctx.estado.estilo |= NEGRITO;
+        let titulo = inline_em("Resumo", &ctx, &mut ctx.estado.clone());
+        self.push_bloco(Conteudo::Paragrafo { texto: titulo });
+        if let Some(b) = self.saida.last_mut() {
+            b.atrib.alinhamento = Alinhamento::Centro;
+        }
+        // O texto é uma `quotation` em `\small`: recuado 2,5 em dos dois lados, sem barra nem itálico.
+        let em = self.ctx.classe.tamanhos[4];
+        for mut b in Analisador::novo(corpo, ctx_pequeno).executar() {
+            b.atrib.recuo_esq = 2.5 * em;
+            b.atrib.recuo_dir = 2.5 * em;
+            self.saida.push(b);
         }
     }
 
@@ -4335,6 +4447,20 @@ impl Analisador<'_> {
                 c.latex = format!("{}", 4.0 * 72.0 / 2.54);
             }
             self.saida.push(c);
+        }
+    }
+
+    /// `\begin{otherlanguage}{english}`: o texto de dentro fica marcado no idioma (a ortografia usa o dele).
+    #[inline(never)]
+    fn outro_idioma(&mut self, corpo: &str) {
+        let (idioma, corpo) = grupo(corpo).map_or(("", corpo), |(g, k)| (g, &corpo[k..]));
+        let de = self.saida.len();
+        self.ambiente_simples(corpo);
+        if let Some(tag) = idioma_do_babel(idioma) {
+            let idioma = featherdocs_core::modelo::Familia::de(tag);
+            for t in self.saida[de..].iter_mut().flat_map(|b| b.conteudo.textos_mut()).flatten() {
+                t.fmt.mais.idioma = idioma;
+            }
         }
     }
 
@@ -4822,7 +4948,11 @@ mod testes {
         assert!((d.blocos[0].latex.parse::<f32>().unwrap() - 4.0 * 72.0 / 2.54).abs() < 0.01, "4 cm da NBR 10520");
         let d = ler("\\begin{alineas}\n\\item um;\n\\item dois.\n\\end{alineas}");
         assert_eq!(tipos(&d), ["item_ordenado", "item_ordenado"]);
-        assert_eq!(texto(&ler("\\begin{otherlanguage*}{english}\nHello.\n\\end{otherlanguage*}"), 0), "Hello.");
+        let d = ler("\\begin{otherlanguage*}{english}\nHello.\n\\end{otherlanguage*}");
+        assert_eq!(texto(&d, 0), "Hello.");
+        assert_eq!(d.blocos[0].conteudo.textos()[0][0].fmt.mais.idioma.nome(), "en-US", "a ortografia confere em inglês");
+        let d = ler("\\section{Método}\\label{s:m}\nVeja \\nameref{s:m} e \\nameref{x}.");
+        assert_eq!(texto(&d, 1), "Veja Método e ??.");
     }
 
     #[test]
