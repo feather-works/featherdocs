@@ -121,6 +121,26 @@ impl Sessao {
         })
     }
 
+    /// Escreve a página de agora em cada referência de página (`#ref:<id>:pagina`), sem passo de desfazer:
+    /// é o que o documento mostra ao abrir (o `\pageref` do LaTeX chega com "?"). `true` se mudou algum texto.
+    pub(crate) fn paginas_das_referencias(&mut self) -> bool {
+        let tem = |t: &crate::modelo::Trecho| t.link.as_deref().and_then(ler_ref).is_some_and(|(_, m)| m == "pagina");
+        let ids: Vec<u64> = self.doc.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().filter(|t| tem(t)).filter_map(|t| ler_ref(t.link.as_deref()?).map(|r| r.0)).collect();
+        if ids.is_empty() {
+            return false;
+        }
+        let paginas: std::collections::HashMap<u64, String> = ids.into_iter().filter_map(|id| Some((id, self.texto_da_referencia(id, "pagina")?))).collect();
+        let mut mudou = false;
+        for t in self.doc.blocos.iter_mut().flat_map(|b| b.conteudo.textos_mut()).flatten() {
+            let Some(novo) = t.link.as_deref().and_then(ler_ref).filter(|(_, m)| *m == "pagina").and_then(|(id, _)| paginas.get(&id)) else { continue };
+            if t.texto != *novo {
+                t.texto.clone_from(novo);
+                mudou = true;
+            }
+        }
+        mudou
+    }
+
     /// Referências → Referência cruzada: insere no cursor o texto, o número ou a página do bloco `id`, com o link para ele.
     pub fn referencia_inserir(&mut self, id: u64, modo: &str) -> Result<Mudanca, String> {
         if !matches!(modo, "texto" | "numero" | "pagina") {
@@ -213,6 +233,20 @@ mod testes {
         assert_eq!(m.afetados.len(), 1);
         assert_eq!(texto_do(&s, 2), "Veja 2");
         assert_eq!(destino_do_link(&format!("#ref:{alvo}:numero")), Some(alvo));
+    }
+
+    #[test]
+    fn referencia_de_pagina_ganha_o_numero_ao_abrir() {
+        let mut d = Documento::vazio();
+        d.acrescentar(Conteudo::Paragrafo { texto: analisar("Antes.") });
+        d.acrescentar(Conteudo::QuebraDePagina);
+        let alvo = d.acrescentar(Conteudo::Titulo { nivel: 1, texto: analisar("Alvo") });
+        let mut veja = analisar("Página ");
+        veja.push(crate::modelo::Trecho { texto: "?".into(), link: Some(format!("#ref:{alvo}:pagina")), ..Default::default() });
+        d.acrescentar(Conteudo::Paragrafo { texto: veja });
+        let s = Sessao::com_documento(d);
+        assert_eq!(texto_do(&s, 3), "Página 2");
+        assert!(!s.sujo(), "abrir não conta como alteração");
     }
 
     #[test]

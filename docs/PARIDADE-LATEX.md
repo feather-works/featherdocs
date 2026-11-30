@@ -377,7 +377,8 @@
 - [ ] `\ss{}` `\i{}` e outros "com chaves vazias" para colar texto
 - [ ] `\char"41` `\symbol{65}` `\textunicode`/`\unichar` (código de caractere)
 - [~] `\today` com `babel` (data por extenso pt-BR)
-- [ ] `\datebrazil` `\dateenglish` `\selectlanguage{}` `\foreignlanguage{}{}` (babel)
+- [x] `\selectlanguage{}` `\foreignlanguage{}{}` (babel)
+- [ ] `\datebrazil` `\dateenglish` (babel)
 - [ ] `\textgreek{}` `\textcyrillic{}` `\begin{otherlanguage}` (babel)
 - [~] `\begin{hyphenrules}{}`, `\babelhyphenation{}`
 - [x] `\selectlanguage{brazil}` e textos fixos ("Sumário", "Figura")
@@ -1040,7 +1041,8 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 ### babel e idioma
 - [x] `\usepackage[brazil]{babel}` (português do Brasil: "Sumário", "Figura", "Referências", data)
 - [~] `\usepackage[portuguese]{babel}` · `[brazilian]` · `[english]` · `[spanish]` · `[french]` · `[german]` · `[main=brazil]`
-- [~] `\selectlanguage{english}` · `\begin{otherlanguage}{}` (feito: o texto fica no idioma) · `\foreignlanguage{}{}` · `\babeltags` · `\babelprovide`
+- [x] `\selectlanguage{english}` · `\begin{otherlanguage}{}` · `\foreignlanguage{}{}` (o texto fica no idioma; o principal do babel/polyglossia é o do documento)
+- [ ] `\babeltags` · `\babelprovide`
 - [ ] `\languagename` · `\iflanguage{}{}{}` · `\captionsbrazil` · `\datebrazil` · `\brazilhyphenmins` · `\extrasbrazil`
 - [x] `babel`: `\shorthandon{"}` · `"-` `"|` `"~` `"=` atalhos de hifenização · `\languageshorthands` · `\defineshorthand`
 - [~] `babel`: textos fixos (`\contentsname`, `\listfigurename`, `\listtablename`, `\bibname`, `\refname`, `\abstractname`, `\figurename`, `\tablename`, `\appendixname`, `\partname`, `\chaptername`, `\indexname`) em pt-BR

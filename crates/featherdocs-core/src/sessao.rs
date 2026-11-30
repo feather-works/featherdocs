@@ -221,6 +221,10 @@ impl Sessao {
             autocorrecao: false,
         };
         s.repaginar();
+        if s.paginas_das_referencias() {
+            s.cache.clear();
+            s.repaginar();
+        }
         s
     }
 

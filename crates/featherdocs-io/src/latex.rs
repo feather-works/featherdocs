@@ -300,6 +300,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     cores_dos_links(&mut doc, preambulo, &cores_do_documento);
     numerar_como_o_fonte(&mut doc, &corpo_expandido, capitulo);
     apendices_do_abntex2(&mut doc, &corpo_expandido, capitulo);
+    idioma_do_documento(&mut doc, preambulo);
     titulos_em_maiusculas(&mut doc, preambulo, capitulo);
     for b in &mut doc.blocos {
         if let Conteudo::Titulo { nivel, .. } = b.conteudo {
@@ -329,6 +330,8 @@ fn ligar_rotulos(doc: &mut Documento, blocos: Vec<Bloco>, coletor: &avisos::Cole
     for t in doc.blocos.iter_mut().flat_map(|b| b.conteudo.textos_mut()).flatten() {
         if let Some(nome) = t.link.as_deref().and_then(|l| l.strip_prefix("#rotulo:")) {
             t.link = destinos.get(nome).map(|id| format!("#bloco:{id}"));
+        } else if let Some(nome) = t.link.as_deref().and_then(|l| l.strip_prefix("#rotulopagina:")) {
+            t.link = destinos.get(nome).map(|id| format!("#ref:{id}:pagina"));
         }
     }
 }
@@ -1987,6 +1990,8 @@ struct Estado {
     escala: f32,
     /// `\sffamily`/`\textsf` = `Some(0)`, `\rmfamily`/`\textrm` = `Some(SERIFA)`; `None` = a da classe.
     familia: Option<u8>,
+    /// O idioma do `\selectlanguage`/`\foreignlanguage` (vazio = o do documento).
+    idioma: featherdocs_core::modelo::Familia,
 }
 
 /// A classe do documento: o corpo (`10pt`, `11pt`, `12pt`) e a família padrão.
@@ -2164,7 +2169,9 @@ impl Inline<'_> {
         if self.ctx.classe.escala != 1.0 && estilo & SERIFA == 0 {
             tamanho = if tamanho > 0.0 { tamanho } else { self.ctx.classe.tamanhos[4] } * self.ctx.classe.escala;
         }
-        Fmt { cor: self.e.cor, tamanho, realce: self.e.realce, posicao: self.e.posicao, ..Fmt::default() }
+        let mut f = Fmt { cor: self.e.cor, tamanho, realce: self.e.realce, posicao: self.e.posicao, ..Fmt::default() };
+        f.mais.idioma = self.e.idioma;
+        f
     }
 
     fn texto(&mut self, t: &str, extra: u8) {
@@ -2621,7 +2628,7 @@ impl Inline<'_> {
                 let texto = grupo(depois).map_or("", |g| g.0);
                 self.com_link(arg, texto);
             }
-            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "nameref" => return self.referencia(nome, arg),
+            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" => return self.referencia(nome, arg),
             "citeauthor" | "citeyear" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => {
                 let partes: Vec<String> = arg.split(',').map(|k| {
                     let (autores, ano) = &self.ctx.fontes[k.trim()];
@@ -2642,6 +2649,14 @@ impl Inline<'_> {
                 self.saida.push(Trecho::objeto(Marca::Indice { termo: termo.trim().to_string(), sub: sub.trim().to_string() }));
             }
             "label" | "phantom" | "hphantom" | "vphantom" => {}
+            // O idioma vale até o fim do grupo (`\selectlanguage`) ou só no texto do segundo argumento.
+            "selectlanguage" => self.e.idioma = idioma_do_babel(arg).map_or(self.e.idioma, featherdocs_core::modelo::Familia::de),
+            "foreignlanguage" => {
+                let antes = self.e.idioma;
+                self.e.idioma = idioma_do_babel(arg).map_or(antes, featherdocs_core::modelo::Familia::de);
+                self.corre(grupo(depois).map_or("", |g| g.0));
+                self.e.idioma = antes;
+            }
             _ => return false,
         }
         true
@@ -2709,8 +2724,16 @@ impl Inline<'_> {
             }
             // `\nameref`: o título da divisão (ou a legenda) do rótulo.
             "nameref" if self.ctx.nomes_rotulos.contains_key(arg.trim()) => self.com_link(&format!("#rotulo:{}", arg.trim()), &self.ctx.nomes_rotulos[arg.trim()].clone()),
+            // `\pageref`/`\autopageref` ("página 5"): a referência de página do motor, que a sessão
+            // preenche ao abrir (a página só existe depois de paginar).
+            "pageref" | "autopageref" if self.ctx.nomes_rotulos.contains_key(arg.trim()) => {
+                if nome == "autopageref" {
+                    self.texto_colapsado("página ");
+                }
+                self.com_link(&format!("#rotulopagina:{}", arg.trim()), "?");
+            }
             // O rótulo que não existe sai como no LaTeX ("??") e vai para o aviso.
-            "ref" | "eqref" | "autoref" | "cref" | "Cref" | "pageref" | "nameref" => {
+            "ref" | "eqref" | "autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" => {
                 self.ctx.avisos.anotar(TipoDeAviso::Comando, &format!("\\{nome}{{{}}}", arg.trim()));
                 self.texto("??", NEGRITO);
             }
@@ -2767,7 +2790,7 @@ impl Inline<'_> {
 
 /// `\href{url}{texto}` consome o segundo grupo também.
 fn extra_depois(nome: &str, depois: &str) -> usize {
-    if nome == "href" || nome == "rule" || nome == "scalebox" || nome == "featherexamlinhas" {
+    if nome == "href" || nome == "rule" || nome == "scalebox" || nome == "featherexamlinhas" || nome == "foreignlanguage" {
         grupo(depois).map_or(0, |g| g.1)
     } else {
         0
@@ -3401,6 +3424,33 @@ fn nomes_dos_rotulos(corpo: &str) -> HashMap<String, String> {
     saida
 }
 
+/// O idioma do documento: o principal do `babel` (a última opção) ou do `polyglossia`
+/// (`\setmainlanguage`); se o texto todo ficou num idioma só (o `\selectlanguage` do começo), esse.
+/// Os trechos no idioma do documento não repetem a marca. O português do Brasil é o vazio.
+fn idioma_do_documento(doc: &mut Documento, preambulo: &str) {
+    use featherdocs_core::modelo::Familia;
+    let do_babel = preambulo.match_indices("\\usepackage[").filter_map(|(i, _)| {
+        let (opcoes, k) = opcional(&preambulo[i + 11..])?;
+        (grupo(&preambulo[i + 11 + k..])?.0.trim() == "babel").then(|| opcoes.split(',').filter_map(idioma_do_babel).last()).flatten()
+    }).last();
+    let do_polyglossia = fonte_do_argumento(preambulo, "\\setmainlanguage").and_then(idioma_do_babel);
+    let mut idioma = do_polyglossia.or(do_babel).map_or(Familia::default(), Familia::de);
+    let textos = || doc.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().filter(|t| !t.texto.trim().is_empty());
+    let mut usados = textos().map(|t| t.fmt.mais.idioma);
+    if let Some(primeiro) = usados.next().filter(|p| !p.vazia()) {
+        if usados.all(|u| u == primeiro) {
+            idioma = primeiro;
+        }
+    }
+    for t in doc.blocos.iter_mut().flat_map(|b| b.conteudo.textos_mut()).flatten() {
+        if t.fmt.mais.idioma == idioma {
+            t.fmt.mais.idioma = Familia::default();
+        }
+    }
+    // Um trecho sem marca num documento em outro idioma está em português (o `\selectlanguage{brazil}`).
+    doc.extras.documento.idioma = if idioma.vazia() || idioma.nome() == "pt-BR" { String::new() } else { idioma.nome().to_string() };
+}
+
 /// O nome do `babel` (`english`, `brazil`) como etiqueta de idioma (`en-US`, `pt-BR`).
 fn idioma_do_babel(nome: &str) -> Option<&'static str> {
     Some(match nome.trim() {
@@ -3524,6 +3574,10 @@ const IGNORADOS: &[(&str, usize)] = &[
     ("captionsetup", 1),
     ("fancyhf", 1),
     ("selectfont", 0),
+    // `\fontfamily{ppl}\selectfont`: a família pelo código do NFSS (a fonte do documento fica).
+    ("fontfamily", 1),
+    ("fontseries", 1),
+    ("fontshape", 1),
     // No corpo, `\renewcommand{\arraystretch}{1.5}` só muda a arrumação (as macros já foram lidas antes).
     ("renewcommand", 2),
     ("citebrackets", 0),
@@ -3876,6 +3930,14 @@ impl<'a> Analisador<'a> {
             "centering" => {
                 self.ctx.alinhamento = Alinhamento::Centro;
                 self.i += n;
+            }
+            // `\selectlanguage{english}` entre parágrafos: o texto daqui em diante fica nesse idioma.
+            "selectlanguage" => {
+                let (g, k) = grupo(&self.resto()[n..])?;
+                if let Some(tag) = idioma_do_babel(g) {
+                    self.ctx.estado.idioma = featherdocs_core::modelo::Familia::de(tag);
+                }
+                self.i += n + k;
             }
             "onehalfspacing" | "doublespacing" | "singlespacing" | "setstretch" | "linespread" => {
                 let k = if matches!(nome, "setstretch" | "linespread") { grupo(&self.resto()[n..]).map_or(0, |g| g.1) } else { 0 };
@@ -4529,14 +4591,12 @@ impl Analisador<'_> {
     #[inline(never)]
     fn outro_idioma(&mut self, corpo: &str) {
         let (idioma, corpo) = grupo(corpo).map_or(("", corpo), |(g, k)| (g, &corpo[k..]));
-        let de = self.saida.len();
-        self.ambiente_simples(corpo);
+        let mut ctx = self.ctx.clone();
         if let Some(tag) = idioma_do_babel(idioma) {
-            let idioma = featherdocs_core::modelo::Familia::de(tag);
-            for t in self.saida[de..].iter_mut().flat_map(|b| b.conteudo.textos_mut()).flatten() {
-                t.fmt.mais.idioma = idioma;
-            }
+            ctx.estado.idioma = featherdocs_core::modelo::Familia::de(tag);
         }
+        let filhos = Analisador::novo(corpo, ctx).executar();
+        self.saida.extend(filhos);
     }
 
     #[inline(never)]
@@ -5013,6 +5073,29 @@ mod testes {
     }
 
     #[test]
+    fn idiomas_fontfamily_e_referencia_de_pagina() {
+        let idioma = |t: &Trecho| t.fmt.mais.idioma.nome().to_string();
+        let d = ler("\\documentclass{article}\\usepackage[english,brazil]{babel}\\begin{document}\\selectlanguage{english}\nHello.\n\n\\selectlanguage{brazil}\nOlá \\foreignlanguage{spanish}{hola}.\\end{document}");
+        assert_eq!(d.extras.documento.idioma, "", "o principal do babel é o português");
+        let (a, b) = (d.blocos[0].conteudo.textos()[0], d.blocos[1].conteudo.textos()[0]);
+        assert_eq!((texto_puro(a), idioma(&a[0])), ("Hello.".to_string(), "en-US".to_string()), "o nome do idioma não vira texto");
+        assert_eq!(texto_puro(b), "Olá hola.");
+        assert_eq!(b.iter().map(idioma).collect::<Vec<_>>(), ["", "es-ES", ""]);
+        // O texto todo num idioma só: ele é o do documento, e os trechos não repetem a marca.
+        let d = ler("\\documentclass{article}\\begin{document}\\selectlanguage{english}\nHello.\\end{document}");
+        assert_eq!(d.extras.documento.idioma, "en-US");
+        assert_eq!(idioma(&d.blocos[0].conteudo.textos()[0][0]), "");
+        assert_eq!(tipos(&ler("\\begin{table}\\fontfamily{ppl}\\selectfont\\begin{tabular}{l}a\\\\\\end{tabular}\\end{table}")), ["tabela"], "o ppl não vira parágrafo");
+        let d = ler("\\documentclass{article}\\begin{document}\\section{Cap}\\label{c}\nVer \\autopageref{c} e \\pageref{c}.\\end{document}");
+        let t = d.blocos[1].conteudo.textos()[0];
+        assert_eq!(texto_puro(t), "Ver página ? e ?.", "a sessão escreve o número ao abrir");
+        let id = d.blocos[0].id;
+        assert!(t.iter().filter_map(|x| x.link.as_deref()).all(|l| l == format!("#ref:{id}:pagina")));
+        let s = featherdocs_core::sessao::Sessao::com_documento(d);
+        assert_eq!(texto_puro(s.documento().blocos[1].conteudo.textos()[0]), "Ver página 1 e 1.");
+    }
+
+    #[test]
     fn apendices_fonte_e_parte_do_abntex2() {
         let l = ler_na_pasta("\\documentclass{abntex2}\\begin{document}\\textual\n\\chapter{Intro}\nTexto.\n\\postextual\n\\begin{apendicesenv}\n\\partapendices\n\\chapter{Questionário}\nA.\n\\chapter{Roteiro}\n\\end{apendicesenv}\n\\begin{anexosenv}\n\\partanexos\n\\chapter{Lei}\nB.\n\\end{anexosenv}\n\\end{document}", None);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
@@ -5041,9 +5124,9 @@ mod testes {
         assert!((d.blocos[0].latex.parse::<f32>().unwrap() - 4.0 * 72.0 / 2.54).abs() < 0.01, "4 cm da NBR 10520");
         let d = ler("\\begin{alineas}\n\\item um;\n\\item dois.\n\\end{alineas}");
         assert_eq!(tipos(&d), ["item_ordenado", "item_ordenado"]);
-        let d = ler("\\begin{otherlanguage*}{english}\nHello.\n\\end{otherlanguage*}");
-        assert_eq!(texto(&d, 0), "Hello.");
-        assert_eq!(d.blocos[0].conteudo.textos()[0][0].fmt.mais.idioma.nome(), "en-US", "a ortografia confere em inglês");
+        let d = ler("Olá.\n\n\\begin{otherlanguage*}{english}\nHello.\n\\end{otherlanguage*}");
+        assert_eq!(texto(&d, 1), "Hello.");
+        assert_eq!(d.blocos[1].conteudo.textos()[0][0].fmt.mais.idioma.nome(), "en-US", "a ortografia confere em inglês");
         let d = ler("\\section{Método}\\label{s:m}\nVeja \\nameref{s:m} e \\nameref{x}.");
         assert_eq!(texto(&d, 1), "Veja Método e ??.");
     }
