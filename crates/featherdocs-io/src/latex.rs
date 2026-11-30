@@ -4947,6 +4947,13 @@ impl Analisador<'_> {
             }
             "subfigure" => self.subfigura(largura, corpo),
             "tikzpicture" => self.tikz(corpo),
+            "picture" => {
+                // O `\\unitlength` que vale aqui: o último `\\setlength` antes do desenho (1 pt sem ele).
+                let antes = &self.s[..self.i];
+                const UNIDADE: &str = "\\setlength{\\unitlength}";
+                let unidade = antes.rfind(UNIDADE).and_then(|p| grupo(&antes[p + UNIDADE.len()..])).and_then(|(g, _)| dimensao(g, self.ctx.classe)).unwrap_or(1.0);
+                self.picture(corpo, unidade);
+            }
             "proof" => self.prova(corpo),
             "tcolorbox" => self.tcolorbox(None, corpo),
             "mdframed" | "framed" => self.tcolorbox(Some(&pacotes::Caixa { args: 0, padrao: String::new(), opcoes: pacotes::MDFRAMED.to_string() }), corpo),
@@ -5725,6 +5732,18 @@ mod testes {
         let d = &l.documento;
         assert!(matches!(&d.blocos[0].conteudo, Conteudo::Codigo { codigo, .. } if codigo.contains("\\include{cap}")), "{:?}", tipos(d));
         assert_eq!(tipos(d)[1], "titulo1");
+    }
+
+    #[test]
+    fn picture_vira_desenho() {
+        let l = ler_na_pasta("\\documentclass{article}\\begin{document}\\setlength{\\unitlength}{1cm}\n\\begin{picture}(4,3)\n\\put(0,0){\\line(1,1){2}}\n\\put(0,0){\\vector(0,1){3}}\n\\multiput(1,0)(1,0){3}{\\circle*{0.2}}\n\\put(2,2){Pico}\n\\end{picture}\\end{document}", None);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let Conteudo::Imagem { origem, largura, altura, .. } = &l.documento.blocos[0].conteudo else { panic!("{:?}", tipos(&l.documento)) };
+        let svg = String::from_utf8(crate::base64::de_data_url(origem).unwrap().1).unwrap();
+        // 1 cm de unidade: a linha (0,0)–(2,2) e o vetor de 3 de altura dão uns 3 cm de altura.
+        assert!((*altura - 3.0 * 72.0 / 2.54).abs() < 12.0 && *largura > 2.0 * 72.0 / 2.54, "{largura} × {altura}");
+        assert_eq!(svg.matches("<circle").count(), 3, "o multiput faz três");
+        assert!(svg.contains("Pico") && svg.contains("<desc id=\"tikz\">"), "o texto e o código original");
     }
 
     #[test]
@@ -6619,6 +6638,8 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+
+
 
 
 

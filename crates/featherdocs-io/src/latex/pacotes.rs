@@ -386,6 +386,55 @@ impl Analisador<'_> {
         self.push_bloco(Conteudo::Imagem { origem, legenda: Vec::new(), largura, altura });
     }
 
+    /// `picture` (`\put`, `\multiput`, `\line`, `\vector`, `\circle`, texto): vira o mesmo desenho
+    /// do `tikzpicture`, com as coordenadas na unidade do `\unitlength`.
+    pub(super) fn picture(&mut self, corpo: &str, unidade: f32) {
+        let mut tikz = format!("[x={unidade}pt,y={unidade}pt]");
+        let mut resto = corpo;
+        // `(largura,altura)(x0,y0)`: o tamanho e a origem; o desenho mede o que ocupa.
+        for _ in 0..2 {
+            resto = par(resto).map_or(resto, |(_, k)| &resto[k..]);
+        }
+        let mut faltou = false;
+        while let Some(i) = ["\\put", "\\multiput"].iter().filter_map(|c| resto.find(c)).min() {
+            let multi = resto[i..].starts_with("\\multiput");
+            let mut r = &resto[i + if multi { 9 } else { 4 }..];
+            let Some(((x, y), k)) = par(r) else { break };
+            r = &r[k..];
+            // `\multiput(x,y)(dx,dy){n}{objeto}`: n cópias, cada uma deslocada.
+            let (passo, vezes) = if multi {
+                let Some(((dx, dy), k)) = par(r) else { break };
+                let Some((n, g)) = super::grupo(&r[k..]) else { break };
+                r = &r[k + g..];
+                ((dx, dy), n.trim().parse::<usize>().unwrap_or(1).min(500))
+            } else {
+                ((0.0, 0.0), 1)
+            };
+            let Some((objeto, g)) = super::grupo(r) else { break };
+            resto = &r[g..];
+            for n in 0..vezes {
+                let (x, y) = (x + passo.0 * n as f32, y + passo.1 * n as f32);
+                match objeto_do_picture(objeto.trim(), x, y) {
+                    Some(c) => tikz.push_str(&c),
+                    None => faltou = true,
+                }
+            }
+        }
+        if faltou {
+            self.ctx.avisos.anotar(TipoDeAviso::SemEfeito, "picture");
+        }
+        let cores = self.ctx.cores.clone();
+        let cor = move |n: &str| super::resolver_cor(&cores, n);
+        let Some((svg, largura, altura, _)) = super::tikz::svg(&tikz, &cor) else {
+            self.ctx.avisos.ambiente("picture");
+            return;
+        };
+        // O código original vai junto no SVG: o `.tex` exportado devolve o `picture` como estava.
+        let svg = com_fonte_tikz(&svg, &format!("\\begin{{picture}}{}\\end{{picture}}", corpo.trim_end()));
+        let origem = crate::base64::para_data_url("image/svg+xml", svg.as_bytes());
+        self.push_bloco(Conteudo::Imagem { origem, legenda: Vec::new(), largura, altura });
+    }
+
     /// `description`: cada `\item[termo] texto` é um parágrafo com o termo em negrito.
     pub(super) fn descricao(&mut self, corpo: &str) {
         let (_, itens) = super::itens_de(corpo);
@@ -399,6 +448,35 @@ impl Analisador<'_> {
             self.com_cabeca(cabeca, item, self.ctx.clone(), None);
         }
     }
+}
+
+/// `(x,y)` no começo de `s` (espaços antes são aceitos): os dois números e quantos bytes consumiu.
+fn par(s: &str) -> Option<((f32, f32), usize)> {
+    let espacos = s.len() - s.trim_start().len();
+    let r = s.trim_start().strip_prefix('(')?;
+    let fim = r.find(')')?;
+    let (a, b) = r[..fim].split_once(',')?;
+    Some(((a.trim().parse().ok()?, b.trim().parse().ok()?), espacos + fim + 2))
+}
+
+/// Um objeto do `\put` em `(x,y)` como comando do TikZ; `None` se não é um que o desenho faz.
+fn objeto_do_picture(objeto: &str, x: f32, y: f32) -> Option<String> {
+    for (cmd, seta) in [("\\line", ""), ("\\vector", "[->]")] {
+        if let Some(r) = objeto.strip_prefix(cmd) {
+            // `\line(a,b){l}`: a inclinação a:b e o comprimento na horizontal (na vertical, se a = 0).
+            let ((a, b), k) = par(r)?;
+            let l: f32 = super::grupo(&r[k..])?.0.trim().parse().ok()?;
+            let (fx, fy) = if a == 0.0 { (x, y + l * b.signum()) } else { (x + l * a.signum(), y + l * b / a.abs()) };
+            return Some(format!("\\draw{seta} ({x},{y}) -- ({fx},{fy});\n"));
+        }
+    }
+    if let Some(r) = objeto.strip_prefix("\\circle") {
+        let (cheio, r) = r.strip_prefix('*').map_or((false, r), |r| (true, r));
+        let d: f32 = super::grupo(r)?.0.trim().parse().ok()?;
+        return Some(format!("\\{} ({x},{y}) circle ({});\n", if cheio { "fill" } else { "draw" }, d / 2.0));
+    }
+    // O texto solto (`\put(1,2){rótulo}`) é um nó com o canto de baixo no ponto.
+    (!objeto.starts_with('\\') || objeto.starts_with("\\text")).then(|| format!("\\node[anchor=south west] at ({x},{y}) {{{objeto}}};\n"))
 }
 
 /// O `tikzpicture` (com as `\definecolor` que ele usa) guardado no SVG (`<desc id="tikz">`, em base64): a exportação para
