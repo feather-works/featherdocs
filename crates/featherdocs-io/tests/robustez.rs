@@ -129,3 +129,57 @@ fn docx_com_tabelas_fundas_e_lista_255_nao_quebra() {
     });
 }
 
+
+/// Um `.docx` de verdade com o XML de dentro estragado (cortado, com pedaço apagado ou repetido, tag
+/// trocada): o leitor dá erro ou documento, nunca `panic` nem laço sem fim.
+#[test]
+fn docx_com_xml_estragado_nao_quebra() {
+    use std::io::{Read, Write};
+    let pasta = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut bases = vec![std::fs::read(pasta.join("dados/libreoffice_bateria.docx")).unwrap()];
+    for tex in ["abntex2-modelo-relatorio-tecnico.tex", "mt-cv.tex"] {
+        let fonte = std::fs::read_to_string(pasta.join("corpus_latex").join(tex)).unwrap();
+        bases.push(featherdocs_io::docx::gravar(&featherdocs_io::latex::ler_na_pasta(&fonte, Some(&pasta.join("corpus_latex"))).documento).unwrap());
+    }
+    for (b, base) in bases.iter().enumerate() {
+        // As partes do zip, uma vez.
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(base)).unwrap();
+        let partes: Vec<(String, Vec<u8>)> = (0..z.len()).map(|i| {
+            let mut f = z.by_index(i).unwrap();
+            let mut v = Vec::new();
+            f.read_to_end(&mut v).unwrap();
+            (f.name().to_string(), v)
+        }).collect();
+        let xmls: Vec<usize> = (0..partes.len()).filter(|&i| partes[i].0.ends_with(".xml") && partes[i].0.starts_with("word/")).collect();
+        for semente in 0..40u64 {
+            let mut s = Sorteio(semente * 7 + b as u64);
+            let mut partes = partes.clone();
+            let alvo = xmls[s.proximo(xmls.len())];
+            let x = &mut partes[alvo].1;
+            let (a, c) = (s.proximo(x.len().max(1)), s.proximo(x.len().max(1)));
+            let (a, c) = (a.min(c), a.max(c).min(a + 400));
+            match semente % 4 {
+                0 => x.truncate(a),
+                1 => drop(x.drain(a..c)),
+                2 => {
+                    let pedaco = x[a..c].to_vec();
+                    x.splice(a..a, pedaco);
+                }
+                _ => {
+                    // Troca o nome de uma tag por outro do mesmo arquivo: `<w:p>` vira `<w:tbl>`…
+                    let t = String::from_utf8_lossy(x).replacen("<w:p>", "<w:tbl>", 1 + s.proximo(5)).replacen("</w:r>", "</w:tc>", 1 + s.proximo(5));
+                    *x = t.into_bytes();
+                }
+            }
+            let mut saida = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (nome, dados) in &partes {
+                saida.start_file(nome.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+                saida.write_all(dados).unwrap();
+            }
+            let bytes = saida.finish().unwrap().into_inner();
+            com_pilha_pequena(move || {
+                let _ = abrir(Formato::Docx, &bytes);
+            });
+        }
+    }
+}
