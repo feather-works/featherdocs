@@ -272,7 +272,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = pacotes::tabulary(&pacotes::hangparas(&pacotes::alltt(&pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo))))))));
+    let corpo_expandido = pacotes::tabulary(&pacotes::hangparas(&pacotes::alltt(&pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_por_rotulo(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo))), &limpo))))))));
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -515,6 +515,40 @@ fn chaves_no_codigo(corpo: &str) -> std::collections::HashSet<String> {
 /// A bibliografia escrita à mão (`\\begin{thebibliography}{9}` com `\\bibitem{chave}`): o título e a lista
 /// numerada [1], [2]…, como o LaTeX compõe; o `\\cite{chave}` dessas chaves vira o número entre colchetes.
 /// shortcut: o texto de cada item fica como o autor escreveu (não vira fonte da bibliografia do documento).
+/// `\footref{x}` (`footmisc`, `scrextend`): o número da nota que tem o `\label{x}`, sobrescrito (a mesma
+/// nota citada de novo). As notas contam em ordem, como o FeatherDocs as numera.
+fn notas_por_rotulo(corpo: &str) -> String {
+    if !corpo.contains("\\footref") {
+        return corpo.to_string();
+    }
+    let mut numeros = HashMap::new();
+    for (n, (p, _)) in corpo.match_indices("\\footnote").filter(|(p, _)| !corpo[p + 9..].starts_with(char::is_alphabetic)).enumerate() {
+        let r = &corpo[p + 9..];
+        let r = opcional(r).filter(|_| r.starts_with('[')).map_or(r, |(_, k)| &r[k..]);
+        let Some((nota, _)) = grupo(r) else { continue };
+        if let Some((rotulo, _)) = nota.find("\\label").and_then(|l| grupo(&nota[l + 6..])) {
+            numeros.insert(rotulo.trim().to_string(), n + 1);
+        }
+    }
+    let mut saida = String::with_capacity(corpo.len());
+    let mut resto = corpo;
+    while let Some(p) = resto.find("\\footref") {
+        saida.push_str(&resto[..p]);
+        let depois = &resto[p + 8..];
+        match grupo(depois).and_then(|(g, k)| numeros.get(g.trim()).map(|n| (n, k))) {
+            Some((n, k)) => {
+                saida.push_str(&format!("\\textsuperscript{{{n}}}"));
+                resto = &depois[k..];
+            }
+            None => {
+                saida.push_str("\\footref");
+                resto = depois;
+            }
+        }
+    }
+    saida + resto
+}
+
 /// `\footnotemark` … `\footnotetext{…}` (a nota dentro da tabela ou do título, com o texto depois):
 /// cada `\footnotetext` vira a nota no lugar do `\footnotemark` mais antigo ainda sem texto.
 /// shortcut: o número dado (`\footnotemark[3]`) não é seguido; a nota continua a contagem.
@@ -8062,6 +8096,16 @@ Texto.
         // 1 cm no corpo de 10 pt são uns 10 espaços (sem o `10pt` na classe saíam 200).
         assert!((8..=12).contains(&t.matches('\u{a0}').count()), "{t:?}");
         assert!(t.ends_with("b x%20y /usr/bin"), "{t:?}");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn footref_repete_o_numero_da_nota() {
+        let l = ler_com_avisos("\\documentclass{article}\\usepackage{footmisc}\\begin{document}A\\footnote{x}. B\\footnote{y\\label{n2}}. C\\footref{n2}.\\end{document}");
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
+        let fim = texto.last().expect("texto");
+        assert!(texto.iter().any(|t| t.texto == "2" && t.fmt.posicao > 0), "{texto:?}");
+        assert_eq!(fim.texto, ".");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
