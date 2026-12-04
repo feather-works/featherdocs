@@ -371,7 +371,7 @@
 - [x] `\textless` `\textgreater` `\textleftarrow` `\textrightarrow` `\textuparrow` `\textdownarrow`
 - [x] `\textnumero` `\textreferencemark` `\textcolonmonetary` `\textlira` `\textnaira` `\textwon` `\textbaht`
 - [~] `\textflorin` `\textlnot` `\textbrokenbar` `\textlozenge` `\textinterrobang` `\textborn` `\textdied` (falta `\textborn`)
-- [~] `\checkmark` `\ding{}` (`pifont`) `\cmark` `\xmark` (falta `\ding`)
+- [x] `\checkmark` `\ding{}` (`pifont`) `\cmark` `\xmark`
 - [x] `\ldots` em modo texto e `\textellipsis`
 - [~] `\ensuremath{}` (símbolo que funciona em texto e fórmula)
 - [ ] `\ss{}` `\i{}` e outros "com chaves vazias" para colar texto
@@ -386,10 +386,10 @@
 
 ### Símbolos diversos
 - [x] `\LaTeX` `\TeX` `\LaTeXe` `\XeTeX` `\BibTeX` (logos)
-- [ ] `\ding{}` / `pifont` (dingbats)
+- [x] `\ding{}` / `pifont` (dingbats)
 - [~] `\faIcon{}` (`fontawesome5`)
 - [x] `\texttildelow` `\textbardbl` `\textcircled{}` `\textcircled{a}` (a em círculo)
-- [~] `\ding{172}` números em círculo `\textcircled{1}`
+- [x] `\ding{172}` números em círculo `\textcircled{1}`
 - [x] `\perthousand` (mille) `\micro` `\celsius` `\ohm` `\degree` (gensymb)
 - [x] `\SI{}{}` `\num{}` (siunitx) como símbolo de texto
 

@@ -3017,6 +3017,17 @@ impl Inline<'_> {
         Some(if nome == "label" { grupo(depois).map_or(0, |g| g.1) } else { espaco })
     }
 
+    /// `\\textcircled{a}` e `\\ding{n}`: um caractere só (o `\\ding` desconhecido vai para o aviso).
+    fn caractere_de(&mut self, nome: &str, arg: &str) {
+        if nome == "textcircled" {
+            return self.texto(&circulado(arg), 0);
+        }
+        match arg.parse().ok().and_then(ding) {
+            Some(c) => self.texto(&c.to_string(), 0),
+            None => self.ctx.avisos.anotar(TipoDeAviso::SemEfeito, &format!("\\ding{{{arg}}}")),
+        }
+    }
+
     /// Comandos com um argumento `{…}`. `true` se tratou (e já consumiu o argumento).
     fn com_argumento(&mut self, nome: &str, arg: &str, depois: &str) -> bool {
         match nome {
@@ -3026,7 +3037,7 @@ impl Inline<'_> {
             "sout" | "st" | "xout" => self.com_estilo(TACHADO, arg),
             // O primeiro argumento é o que aparece no texto; o segundo é só para o marcador do PDF.
             "texorpdfstring" => self.grupo(arg),
-            "textcircled" => self.texto(&circulado(arg.trim()), 0),
+            "textcircled" | "ding" => self.caractere_de(nome, arg.trim()),
             "textsc" => self.versalete(arg),
             // `\rule{largura}{altura}` no meio do texto: o traço para preencher ("Nome: ____").
             // `\\rule{largura}{altura}`: o traço desenhado, na linha de base.
@@ -3256,6 +3267,33 @@ impl Inline<'_> {
         let antes = self.link.replace(url.to_string());
         self.grupo(texto);
         self.link = antes;
+    }
+}
+
+/// O caractere do `\\ding{n}` (`pifont`, a fonte Zapf Dingbats): a numeração segue a do Unicode
+/// a partir de U+2700 nos números em círculo e nas setas; o resto vem da tabela da fonte.
+fn ding(n: u32) -> Option<char> {
+    match n {
+        // 172–211: ①…⑩, ❶…❿, ➀…➉, ➊…➓ (U+2460 e U+2776…U+2793).
+        172..=181 => char::from_u32(0x2460 + n - 172),
+        182..=211 => char::from_u32(0x2776 + n - 182),
+        51 => Some('✓'),
+        52 => Some('✔'),
+        54 => Some('✖'),
+        55 => Some('✗'),
+        56 => Some('✘'),
+        72 => Some('★'),
+        108 => Some('●'),
+        110 => Some('■'),
+        117 => Some('◆'),
+        213 => Some('→'),
+        214 => Some('↔'),
+        215 => Some('↕'),
+        // 212–254: as setas do Zapf Dingbats (U+2794…U+27BE).
+        212..=254 => char::from_u32(0x2794 + n - 212),
+        // 33–126 com o mesmo deslocamento do Unicode (U+2701 = 33).
+        33..=126 => char::from_u32(0x2700 + n - 32),
+        _ => None,
     }
 }
 
@@ -6528,6 +6566,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         assert!(trechos.iter().any(|t| t.texto == "fora" && t.estilo & TACHADO != 0));
         assert!(trechos.iter().any(|t| t.texto == "onda" && t.estilo & SUBLINHADO != 0));
         assert!(trechos.iter().map(|t| t.texto.as_str()).collect::<String>().ends_with("ⓐ③(xy)"));
+    }
+
+    #[test]
+    fn ding_do_pifont() {
+        let l = ler_com_avisos("\\documentclass{article}\n\\usepackage{pifont}\n\\begin{document}\n\\ding{172}\\ding{182}\\ding{51}\\ding{55}\\ding{216}\\ding{999}\n\\end{document}\n");
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t, "①❶✓✗➘");
+        assert!(l.avisos.iter().any(|a| a.nome.contains("999")), "{:?}", l.avisos);
     }
 
     #[test]
