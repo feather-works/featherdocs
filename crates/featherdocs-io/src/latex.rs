@@ -1848,6 +1848,9 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry("subfloat".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{subfigure}{0.48\\textwidth}\\centering #2\\caption{#1}\\end{subfigure}".into(), padroes: vec![Some(String::new())], fim: None });
     macros.entry("rotatebox".into()).or_insert_with(|| MacroDef { args: 3, corpo: "#3".into(), padroes: vec![Some(String::new())], fim: None });
     macros.entry("resizebox".into()).or_insert_with(|| MacroDef { args: 3, corpo: "#3".into(), ..MacroDef::default() });
+    // `lettrine`: a capitular grande e o resto da palavra em versalete, na linha.
+    // shortcut: a letra não desce as `lines=` linhas (o motor não desenha capitular); fazer junto com a do .docx.
+    macros.entry("lettrine".into()).or_insert_with(|| MacroDef { args: 3, corpo: "{\\LARGE #2}\\textsc{#3}".into(), padroes: vec![Some(String::new())], fim: None });
     macros.entry("epigraph".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{flushright}#1\\par #2\\end{flushright}".into(), ..MacroDef::default() });
     macros.entry("dedication".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{flushright}\\emph{#1}\\end{flushright}".into(), ..MacroDef::default() });
     macros.entry("mdfsubtitle".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par\\textbf{#1}\\par ".into(), ..MacroDef::default() });
@@ -6835,6 +6838,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler(tex);
         let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
         assert_eq!(textos, ["Ana\t30", "Bia\t25"]);
+    }
+
+    #[test]
+    fn lettrine_letra_grande_e_versalete() {
+        let tex = "\\documentclass{article}\n\\usepackage{lettrine}\n\\begin{document}\n\\lettrine[lines=3]{E}{ra uma vez} um rei.\n\\end{document}\n";
+        let d = ler(tex);
+        let trechos: Vec<_> = d.blocos[0].conteudo.textos().into_iter().flatten().collect();
+        let t: String = trechos.iter().map(|t| t.texto.as_str()).collect();
+        assert!(t.starts_with('E') && t.to_lowercase().starts_with("era uma vez um rei"), "{t}");
+        assert!(trechos[0].fmt.tamanho > trechos.last().unwrap().fmt.tamanho, "{trechos:?}");
     }
 
     #[test]

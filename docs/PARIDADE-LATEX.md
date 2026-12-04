@@ -1297,7 +1297,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `titling`: `\pretitle{}` · `\posttitle{}` · `\preauthor{}` · `\postauthor{}` · `\predate{}` · `\postdate{}` · `\thetitle` · `\theauthor` · `\thedate` · `\droptitle`
 - [ ] `changepage`/`chngpage`: `\begin{adjustwidth}{2cm}{2cm}` · `\strictpagecheck` · `\checkoddpage`
 - [~] `lineno`: `\linenumbers` · `\nolinenumbers` · `\pagewiselinenumbers` · `\begin{linenumbers}` · `\modulolinenumbers[5]` · `\setcounter{linenumber}`
-- [ ] `lettrine`: `\lettrine[lines=3]{A}{o começo}` (capitular) · `\lhang` · `\loversize` · `\lraise`
+- [~] `lettrine`: `\lettrine[lines=3]{A}{o começo}` (capitular) · `\lhang` · `\loversize` · `\lraise` (letra grande e versalete na linha; a capitular não desce as linhas)
 - [ ] `hanging`/`hangparas`: `\hangpara{}{}` · `\begin{hangparas}{1cm}{1}` (recuo suspenso) · `\hangindent` · `\hangafter`
 - [ ] `tabto`: `\tabto{2cm}` · `\NumTabs{}` · `\tab` · `\tabto*`
 - [~] `setspace`: `\setstretch` · `\onehalfspacing` · `\doublespacing` · `\singlespacing` · `\begin{spacing}{1.5}` · `\SetSinglespace` · `\setdisplayskipstretch`
