@@ -1934,6 +1934,26 @@ fn caixas_e_idiomas(macros: &mut HashMap<String, MacroDef>, texto: &str) {
     for (nome, args, corpo) in [("includesvg", 2, "\\includegraphics[#1]{#2}"), ("includestandalone", 2, "\\includegraphics[#1]{#2}"), ("todo", 2, "\\marginpar{#2}"), ("setmathfont", 2, ""), ("newcites", 3, "")] {
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args, corpo: corpo.into(), padroes: vec![Some(String::new())], fim: None });
     }
+    // Ambientes que só embrulham o conteúdo (o efeito deles não muda o texto), e os que têm um nome fixo em cima.
+    for (amb, args, abre, fecha) in [
+        ("adjustbox", 1, "\\begin{featherbloco}", "\\end{featherbloco}"),
+        ("subequations", 0, "\\begin{featherbloco}", "\\end{featherbloco}"),
+        ("samepage", 0, "\\begin{featherbloco}", "\\end{featherbloco}"),
+        ("leftbar", 0, "\\begin{framed}", "\\end{framed}"),
+        ("shaded", 0, "\\begin{framed}", "\\end{framed}"),
+        ("appendices", 0, "\\appendix ", ""),
+        ("tasks", 0, "\\begin{enumerate}", "\\end{enumerate}"),
+        ("checklist", 0, "\\begin{itemize}", "\\end{itemize}"),
+        ("keywords", 0, "\\par\\textbf{Keywords:} ", "\\par "),
+        ("IEEEkeywords", 0, "\\par\\textit{\\textbf{Index Terms}}---", "\\par "),
+        ("acknowledgments", 0, "\\section*{Acknowledgments}", ""),
+        ("acknowledgements", 0, "\\section*{Acknowledgements}", ""),
+    ] {
+        macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { args, corpo: abre.into(), fim: Some(fecha.into()), ..MacroDef::default() });
+    }
+    // `\adjustbox{opções}{texto}` e o `\task` do `tasks` (um item).
+    macros.entry("adjustbox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), ..MacroDef::default() });
+    macros.entry("task".into()).or_insert_with(|| MacroDef { corpo: "\\item ".into(), ..MacroDef::default() });
     macros.entry("tcblower".into()).or_insert_with(|| MacroDef { corpo: "\\par \\hrule\\par ".into(), ..MacroDef::default() });
     macros.entry(chave_de_ambiente("tcblisting")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{verbatim}".into(), fim: Some("\\end{verbatim}".into()), ..MacroDef::default() });
     // A marca-d'água do `draftwatermark` não sai (o texto dela não é do documento).
@@ -8476,5 +8496,25 @@ a\todo{fazer} b
         let t: String = b.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect::<String>()), _ => None }).collect();
         assert!(!t.contains("fazer") && !t.contains("XITS") && !t.contains("Outras") && t.contains("cima") && t.contains("baixo"), "{t}");
         assert!(l.avisos.iter().all(|a| !a.nome.starts_with('\\')), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn ambientes_que_embrulham_e_os_de_nome_fixo() {
+        let l = ler_com_avisos(r"\documentclass{article}\begin{document}\begin{adjustbox}{width=\textwidth}ab\end{adjustbox}
+
+\adjustbox{max width=5cm}{ad}
+
+\begin{subequations}\begin{equation}x=1\end{equation}\end{subequations}
+\begin{IEEEkeywords}ik\end{IEEEkeywords}
+\begin{tasks}\task a \task b\end{tasks}
+\begin{shaded}sh\end{shaded}
+\begin{appendices}\section{Ap}z\end{appendices}
+\end{document}");
+        let b = &l.documento.blocos;
+        let t: Vec<String> = b.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } | Conteudo::Item { texto, .. } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
+        assert_eq!(t[..3], ["ab", "ad", "Index Terms—ik"].map(String::from), "{t:?}");
+        assert!(t.contains(&"a".to_string()) && t.contains(&"b".to_string()) && t.contains(&"sh".to_string()), "{t:?}");
+        assert!(b.iter().any(|b| matches!(&b.conteudo, Conteudo::Equacao { latex } if latex.contains("x=1"))));
+        assert!(l.avisos.iter().all(|a| a.nome != "\\adjustbox" && !matches!(a.nome.as_str(), "adjustbox" | "subequations" | "IEEEkeywords" | "tasks" | "shaded" | "appendices")), "{:?}", l.avisos);
     }
 }
