@@ -845,7 +845,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [x] `\ensuremath{}` (comando que funciona em texto e fórmula)
 - [~] `\everymath{}` · `\everydisplay{}` · `\abovedisplayskip` · `\belowdisplayskip` · `\abovedisplayshortskip` · `\jot`
 - [x] `\(` com `\label` e referência (`\eqref`)
-- [x] `\ifmmode` · `\mathchoice` · `\mathsurround`
+- [x] `\ifmmode` · `\mathchoice` · `\mathsurround` · `\ifmmode` dentro e fora de fórmula escolhe o ramo do lugar (conferido em 04/12) · `\mathchoice` usa a forma de texto
 
 ### Índices, expoentes, frações e raízes
 - [x] Expoente `x^2` e índice `x_i` · `x_i^2` · `x^{a^b}` · `x_{i_j}`

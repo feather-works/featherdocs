@@ -18,6 +18,12 @@ impl Inline<'_> {
                 self.texto(&format!("\\ce{{{g}}}"), super::MATEMATICA);
                 Some(k)
             }
+            // O `\ifmmode` fora de fórmula: o segundo ramo.
+            "featherseformula" => {
+                let (g, k) = super::grupos(depois, 2)?;
+                self.grupo(g[1]);
+                Some(k)
+            }
             // A data de hoje e o total de páginas são campos: o FeatherDocs os preenche ao compor.
             "today" => {
                 self.campo("data");

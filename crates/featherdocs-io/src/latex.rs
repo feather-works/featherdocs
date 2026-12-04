@@ -2984,8 +2984,15 @@ fn condicional_newif(nome: &str, depois: &str, macros: &mut HashMap<String, Macr
             let fim = depois.find("\\endcsname")?;
             (macros.contains_key(depois[..fim].trim()), fim + "\\endcsname".len())
         }
+        // `\ifmmode`: só quem lê sabe se está numa fórmula; vão os dois ramos, e o texto escolhe o
+        // de fora e o feather-math o de dentro (`\featherseformula{fórmula}{texto}`).
+        "ifmmode" => {
+            let (formula, k) = ramo_do_if(depois, 0, true)?;
+            let (texto, _) = ramo_do_if(depois, 0, false)?;
+            return Some(Passo::Trocar(format!("\\featherseformula{{{formula}}}{{{texto}}}"), k));
+        }
         // Fora de fórmula, no meio do parágrafo.
-        "ifmmode" | "ifvmode" | "ifinner" => (false, 0),
+        "ifvmode" | "ifinner" => (false, 0),
         "ifhmode" => (true, 0),
         _ => (!macros.get(&chave(nome.strip_prefix("if")?))?.corpo.is_empty(), 0),
     };
@@ -8154,6 +8161,19 @@ Texto.
         let formulas: Vec<&str> = texto.iter().filter(|t| t.estilo & MATEMATICA != 0).map(|t| t.texto.as_str()).collect();
         assert_eq!(formulas, ["\\ce{H2O}", "\\ce{Fe^{3+}}"]);
         assert!(formulas.iter().all(|f| feather_math::desconhecidos(f).is_empty()));
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn ifmmode_escolhe_pelo_lugar() {
+        let l = ler_com_avisos("\\documentclass{article}\\newcommand{\\vet}[1]{\\ifmmode \\mathbf{#1}\\else \\textbf{#1}\\fi}\\begin{document}Texto \\vet{v} e $\\vet{u}+\\mathchoice{D}{T}{S}{s}$.\\end{document}");
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
+        assert!(texto.iter().any(|t| t.texto == "v" && t.estilo & NEGRITO != 0), "{texto:?}");
+        let formula = texto.iter().find(|t| t.estilo & MATEMATICA != 0).expect("fórmula");
+        assert!(feather_math::desconhecidos(&formula.texto).is_empty(), "{formula:?}");
+        assert!(formula.texto.trim_start().starts_with("\\mathbf{u}"), "{formula:?}");
+        let f = feather_math::compor(&formula.texto, feather_math::Modo::Linha, 10.0);
+        assert_eq!(f.glifos.len(), 3, "u + T, sem os outros ramos");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }

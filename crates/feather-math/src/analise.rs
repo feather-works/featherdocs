@@ -814,6 +814,11 @@ impl Analisador {
                 return Some(No::ord(Nucleo::Grupo(self.texto(a))));
             }
             "textbf" => return Some(No::ord(Nucleo::Grupo(self.texto(Alfabeto::Negrito)))),
+            // `\mathchoice{D}{T}{S}{SS}`: o do texto (a fórmula na linha é o caso comum).
+            "mathchoice" => {
+                let ramos: Vec<String> = (0..4).map(|_| self.cru()).collect();
+                return Some(No::ord(Nucleo::Grupo(self.sub(&ramos[1], self.alf))));
+            }
             // `mhchem`: `\ce{H2SO4 -> 2H+ + SO4^2-}`, em letras em pé.
             "ce" | "cee" => {
                 let t = self.cru();

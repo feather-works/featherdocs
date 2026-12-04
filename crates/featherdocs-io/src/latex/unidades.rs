@@ -175,6 +175,14 @@ pub(super) fn em_formula(f: &str) -> String {
         saida.push_str(&f[i..i + p]);
         i += p;
         let (nome, n) = comando(&f[i..]);
+        // O `\ifmmode` dentro da fórmula: o ramo dela (o texto guardado é LaTeX que compila).
+        if nome == "featherseformula" {
+            if let Some((g, k)) = super::grupos(&f[i + n..], 2) {
+                saida.push_str(&em_formula(g[0]));
+                i += n + k;
+                continue;
+            }
+        }
         match ler(nome, &f[i + n..]) {
             Some((t, k)) => {
                 saida.push_str(&format!("\\text{{{}}}", t.replace('\u{a0}', "\\,").replace('%', "\\%")));
