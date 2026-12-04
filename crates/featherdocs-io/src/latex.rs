@@ -209,7 +209,7 @@ pub fn ler_com_fontes(fonte: &str, fontes: &[featherdocs_core::modelo::Fonte]) -
 }
 
 fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::Arquivos>, reserva: &[featherdocs_core::modelo::Fonte]) -> Documento {
-    let limpo = projeto::arroba_entre_makeat(&sem_comentarios(fonte));
+    let limpo = projeto::arroba_entre_makeat(&sem_comentarios(fonte)).replace("\\resizebox*", "\\resizebox");
     let (preambulo, corpo) = separar(&limpo);
     pacotes::avisar_preambulo(preambulo, coletor);
     let (legenda_negrito, separador_legenda) = legenda_do_preambulo(preambulo, coletor);
@@ -1792,6 +1792,11 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry("Arrobaempty".into()).or_default();
     macros.entry("Arrobadate".into()).or_insert_with(|| MacroDef { corpo: "\\today".into(), ..MacroDef::default() });
     // `epigraph`: o texto e a fonte embaixo, encostados à direita; a dedicatória do mesmo jeito, em itálico.
+    // `\\rotatebox[origin=c]{90}{…}` e `\\resizebox{larg}{alt}{…}`: o conteúdo no tamanho e na direção dele
+    // (uma tabela larga cabe pela largura das colunas; o texto girado fica deitado).
+    // shortcut: o giro e a escala não são desenhados; fazer quando o motor tiver caixa girada.
+    macros.entry("rotatebox".into()).or_insert_with(|| MacroDef { args: 3, corpo: "#3".into(), padroes: vec![Some(String::new())], fim: None });
+    macros.entry("resizebox".into()).or_insert_with(|| MacroDef { args: 3, corpo: "#3".into(), ..MacroDef::default() });
     macros.entry("epigraph".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{flushright}#1\\par #2\\end{flushright}".into(), ..MacroDef::default() });
     macros.entry("dedication".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{flushright}\\emph{#1}\\end{flushright}".into(), ..MacroDef::default() });
     macros.entry("mdfsubtitle".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par\\textbf{#1}\\par ".into(), ..MacroDef::default() });
@@ -6669,6 +6674,17 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
     }
 
     #[test]
+    fn rotatebox_e_resizebox_mostram_o_conteudo() {
+        let tex = "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\nAntes \\rotatebox{90}{girado} e \\resizebox{2cm}{!}{grande}.\n\n\\begin{table}[h]\n\\centering\n\\resizebox{\\textwidth}{!}{%\n\\begin{tabular}{cc}\na & b \\\\\nc & d \\\\\n\\end{tabular}}\n\\caption{T}\n\\end{table}\n\n\\resizebox*{0.5\\linewidth}{!}{\\includegraphics{x.png}}\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        assert_eq!(textos[0], "Antes girado e grande.");
+        assert!(d.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Tabela { .. })), "{textos:?}");
+        assert!(d.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Imagem { .. })), "{textos:?}");
+        assert!(!textos.iter().any(|t| t.contains("textwidth") || t.contains('!')), "{textos:?}");
+    }
+
+    #[test]
     fn tcc_na_abntex2() {
         let tex = "\\documentclass[12pt,a4paper,section=TITLE,brazil]{abntex2}\n\\usepackage{fancyhdr}\n\\usepackage[alf]{abntex2cite}\n\\fancyhf{}\n\\fancyhead[R]{\\fontsize{10}{12}\\selectfont\\thepage}\n\\begin{filecontents*}{x.bib}\n@misc{edp2024, author={EDP}, title={Mapa}, year={2024}}\n@article{ab, author={Oliveira, Ana and Ferreira, Bia}, title={T}, year={2022}}\n\\end{filecontents*}\n\\begin{document}\n\\pagenumbering{arabic}\n\\pagestyle{fancy}\n{\\fontsize{12}{14}\\selectfont \\textbf{TÍTULO}}\n\n\\section{Introdução}\nVer a Figura \\ref{fig:a} e \\citeauthor{ab} (\\citeyear{ab}).\\\\\nOutra linha.\n\\begin{figure}[h]\n\\centering\n\\caption{Mapa}\n\\includegraphics[width=1\\linewidth]{mapa.png}\n\\small{Fonte: \\citeauthor{edp2024}, \\citeyear{edp2024}.}\n\\label{fig:a}\n\\end{figure}\n\\begin{table}[!htpb]\n\\renewcommand{\\arraystretch}{1.5}\n\\begin{tabular}{cc}\n\\hline\na & b \\\\ \\hline\n\\end{tabular}\n\\end{table}\n\\end{document}\n";
         let l = ler_com_avisos(tex);
@@ -6951,22 +6967,3 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

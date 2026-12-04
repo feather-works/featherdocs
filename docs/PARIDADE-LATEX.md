@@ -277,9 +277,9 @@
 - [~] `\fontsize{}{}\selectfont`
 - [~] `\fontseries` `\fontshape` `\fontfamily` `\fontencoding` + `\selectfont`
 - [ ] `\relsize{}` / `\larger` `\smaller` (`relsize`)
-- [ ] `\resizebox{}{}{}` (texto)
+- [~] `\resizebox{}{}{}` (texto) (o conteúdo sai no tamanho dele)
 - [ ] `\scalebox{}{}`
-- [ ] `\rotatebox{}{}`
+- [~] `\rotatebox{}{}` (o conteúdo sai sem girar)
 - [~] `\mathversion` / `\boldmath` (texto em fórmula)
 
 ### Famílias e pacotes de fonte
@@ -618,7 +618,7 @@
 - [~] `siunitx`: coluna `S` (alinha pelo decimal)
 - [x] `threeparttable`: `tablenotes` `\tnote{a}`
 - [~] `adjustbox`: `\adjustbox{max width=\textwidth}{tabela}` · `adjustbox` (ambiente)
-- [~] `\resizebox{\textwidth}{!}{tabela}`
+- [x] `\resizebox{\textwidth}{!}{tabela}`
 - [ ] `csvsimple` / `pgfplotstable` / `datatool` (tabela de CSV)
 - [~] `ltablex` / `xltabular` (`tabularx` que quebra)
 - [x] `hhline`: `\hhline{|=|=|}` (linhas duplas)
@@ -652,9 +652,9 @@
 - [~] `\includegraphics[width=.5\textwidth]` (fração da largura útil)
 - [x] `\includegraphics` de `.pdf` `.eps` `.jpg` `.svg` (`svg`) · `\graphicspath{}` · `\DeclareGraphicsExtensions`
 - [x] `\includegraphics[draft]` · `\setkeys{Gin}{width=\linewidth}`
-- [ ] `\rotatebox[origin=c]{90}{texto}`
+- [~] `\rotatebox[origin=c]{90}{texto}` (o conteúdo sai sem girar)
 - [ ] `\scalebox{sx}[sy]{texto}` · `\reflectbox{}`
-- [ ] `\resizebox{larg}{alt}{texto}` · `\resizebox*`
+- [~] `\resizebox{larg}{alt}{texto}` · `\resizebox*` (o conteúdo sai no tamanho dele)
 - [x] `\graphicspath` com várias pastas · `\includegraphics*`
 - [x] `\includegraphics` em linha (dentro de parágrafo, `\raisebox`)
 - [x] Imagem embutida por `data:`/arquivo de dentro do `.fdoz` (nome com espaços e acentos)
