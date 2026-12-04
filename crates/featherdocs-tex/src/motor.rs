@@ -48,6 +48,12 @@ pub enum Prim {
     Futurelet,
     Afterassignment,
     Aftergroup,
+    Numexpr,
+    Dimexpr,
+    Detokenize,
+    Unexpanded,
+    Protected,
+    Unless,
     Se(crate::condicionais::Teste),
     Else,
     Fi,
@@ -57,7 +63,7 @@ pub enum Prim {
 impl Prim {
     /// As que se expandem (o resto é executado no laço principal).
     pub fn expansiva(self) -> bool {
-        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or | Prim::Input | Prim::Endinput)
+        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or | Prim::Input | Prim::Endinput | Prim::Detokenize | Prim::Unexpanded | Prim::Unless)
     }
 }
 
@@ -127,6 +133,8 @@ pub struct Motor {
     /// O token do `\afterassignment`, lido depois da próxima atribuição.
     depois_da_atribuicao: Option<Token>,
     pub(crate) global: bool,
+    /// O `\protected` antes do próximo `\def`.
+    pub(crate) protegida: bool,
     /// O último token veio do `\noexpand`.
     pub(crate) cru: bool,
     chamadas: usize,
@@ -159,7 +167,9 @@ impl Motor {
             ("input", Prim::Input), ("endinput", Prim::Endinput), ("begingroup", Prim::Begingroup), ("endgroup", Prim::Endgroup),
             ("chardef", Prim::Chardef), ("mathchardef", Prim::Mathchardef), ("futurelet", Prim::Futurelet),
             ("afterassignment", Prim::Afterassignment), ("aftergroup", Prim::Aftergroup),
-            ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)),
+            ("numexpr", Prim::Numexpr), ("dimexpr", Prim::Dimexpr), ("detokenize", Prim::Detokenize), ("unexpanded", Prim::Unexpanded),
+            ("protected", Prim::Protected), ("unless", Prim::Unless),
+            ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)), ("ifdim", Prim::Se(Teste::Dim)),
             ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
             ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
             ("else", Prim::Else), ("fi", Prim::Fi), ("or", Prim::Or),
@@ -167,7 +177,7 @@ impl Motor {
         for (n, p) in prims {
             sig.insert(n.into(), Sig::Prim(p));
         }
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros: HashMap::new(), listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, cru: false, chamadas: 0, limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros: HashMap::new(), listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -301,12 +311,47 @@ impl Motor {
             Prim::Else | Prim::Or => self.fim_do_ramo(),
             Prim::Fi => {}
             Prim::Input => self.input(),
+            Prim::Detokenize => {
+                let texto = crate::token::como_texto(&self.texto_geral());
+                self.devolver(texto.chars().map(|c| Token::Car(c, if c == ' ' { Cat::Espaco } else { Cat::Outro })).collect());
+            }
+            // Fora do `\edef`, os tokens seguem como se o `\unexpanded` não estivesse lá.
+            Prim::Unexpanded => {
+                let v = self.texto_geral();
+                self.devolver(v);
+            }
+            // `\unless\ifx…`: o ramo do contrário (o `\unless\ifcase` não existe no e-TeX).
+            Prim::Unless => match self.token().and_then(|t| self.significado(&t)) {
+                Some(Sig::Prim(Prim::Se(teste))) if teste != crate::condicionais::Teste::Caso => self.se_nao(teste),
+                _ => {}
+            },
             Prim::Endinput => {
                 if let Some(Fonte::Arquivo(l)) = self.entrada.iter_mut().rev().find(|f| matches!(f, Fonte::Arquivo(_))) {
                     l.encerrar();
                 }
             }
             _ => {}
+        }
+    }
+
+    /// O próximo token expandido que não é espaço.
+    pub(crate) fn token_x_sem_espaco(&mut self) -> Option<Token> {
+        let mut t = self.token_x();
+        while t.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+            t = self.token_x();
+        }
+        t
+    }
+
+    /// O `{…}` do `\detokenize`/`\unexpanded` (a chave de abrir pode vir de uma macro), sem expandir dentro.
+    pub(crate) fn texto_geral(&mut self) -> Vec<Token> {
+        match self.token_x_sem_espaco() {
+            Some(t) if t.e(Cat::Abre) => self.grupo_ate_fechar(),
+            Some(t) => {
+                self.devolver(vec![t]);
+                Vec::new()
+            }
+            None => Vec::new(),
         }
     }
 
@@ -331,6 +376,7 @@ impl Motor {
 
     fn saida_de(&mut self, t: Token) {
         self.global = false;
+        self.protegida = false;
         if t.e(Cat::Abre) {
             self.salvos.push((Vec::new(), Vec::new()));
         } else if t.e(Cat::Fecha) {
@@ -347,6 +393,7 @@ impl Motor {
             }
             Prim::Let => self.let_(),
             Prim::Global => self.global = true,
+            Prim::Protected => self.protegida = true,
             Prim::Relax | Prim::Endcsname => {}
             Prim::Count | Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimen | Prim::Dimendef | Prim::Skip | Prim::Skipdef | Prim::Toks | Prim::Toksdef => self.atribuicao_numerica(p),
             Prim::Uppercase | Prim::Lowercase => self.caixa(p == Prim::Uppercase),

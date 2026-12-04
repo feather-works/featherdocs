@@ -16,12 +16,15 @@ pub enum Item {
 pub struct Macro {
     pub parametros: Vec<Item>,
     pub corpo: Vec<Item>,
+    /// `\protected\def`: não se abre no `\edef`.
+    pub protegida: bool,
 }
 
 impl Motor {
     /// `\def\nome<parâmetros>{corpo}`; com `expandir`, o `\edef` (o corpo expandido agora).
     pub(crate) fn definir_macro(&mut self, expandir: bool) {
         let global = std::mem::take(&mut self.global);
+        let protegida = std::mem::take(&mut self.protegida);
         let Some(Token::Cs(nome)) = self.token() else { return };
         let mut parametros = Vec::new();
         loop {
@@ -50,7 +53,7 @@ impl Motor {
         }
         let corpo = self.corpo(expandir);
         self.global = global;
-        self.definir(nome, Sig::Macro(Rc::new(Macro { parametros, corpo })));
+        self.definir(nome, Sig::Macro(Rc::new(Macro { parametros, corpo, protegida })));
     }
 
     /// O corpo até a chave que fecha: `#n` é o parâmetro, `##` é um `#`.
@@ -93,15 +96,20 @@ impl Motor {
             if self.cru {
                 return Some(t);
             }
-            if matches!(self.significado(&t), Some(Sig::Prim(Prim::The))) {
-                // Cada um é lido sem expandir; na ordem (a pilha devolve o último primeiro).
-                for v in self.tokens_do_the().into_iter().rev() {
-                    self.devolver_cru(v);
+            let crus = match self.significado(&t) {
+                Some(Sig::Prim(Prim::The)) => self.tokens_do_the(),
+                Some(Sig::Prim(Prim::Unexpanded)) => self.texto_geral(),
+                Some(Sig::Macro(m)) if m.protegida => return Some(t),
+                _ => {
+                    if !self.expandir(&t) {
+                        return Some(t);
+                    }
+                    continue;
                 }
-                continue;
-            }
-            if !self.expandir(&t) {
-                return Some(t);
+            };
+            // Cada um é lido sem expandir; na ordem (a pilha devolve o último primeiro).
+            for v in crus.into_iter().rev() {
+                self.devolver_cru(v);
             }
         }
     }

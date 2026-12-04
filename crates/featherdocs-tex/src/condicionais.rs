@@ -9,6 +9,7 @@ pub enum Teste {
     Cat,
     X,
     Num,
+    Dim,
     Impar,
     Verdade,
     Falso,
@@ -37,14 +38,22 @@ impl Motor {
         }
     }
 
+    /// O `\unless`: o mesmo teste, com os ramos trocados.
+    pub(crate) fn se_nao(&mut self, teste: Teste) {
+        if self.avaliar(teste) {
+            self.pular(false);
+        }
+    }
+
     fn avaliar(&mut self, teste: Teste) -> bool {
         match teste {
             Teste::Verdade => true,
             Teste::Falso | Teste::Caso => false,
-            Teste::Num => {
-                let a = self.inteiro();
+            Teste::Num | Teste::Dim => {
+                let ler = |m: &mut Motor| if teste == Teste::Dim { m.medida() } else { m.inteiro() };
+                let a = ler(self);
                 let op = self.relacao();
-                let b = self.inteiro();
+                let b = ler(self);
                 match op {
                     '<' => a < b,
                     '=' => a == b,

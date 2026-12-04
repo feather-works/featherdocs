@@ -121,3 +121,15 @@ fn chardef_futurelet_afterassignment_e_aftergroup() {
     assert_eq!(rodar(r"\def\b{B}{\aftergroup\b\aftergroup\b A}C"), "{A}BBC");
     assert_eq!(rodar(r"\def\b{B}\begingroup\aftergroup\b A\endgroup C"), "ABC");
 }
+
+#[test]
+fn primitivas_do_etex() {
+    assert_eq!(rodar(r"\the\numexpr 2*(3+4)-1\relax|\number\numexpr 7/2\relax|\the\numexpr -7/2\relax"), "13|4|-4");
+    assert_eq!(rodar(r"\count3=\numexpr 10/4\relax\the\count3"), "3");
+    assert_eq!(rodar(r"\dimen0=10pt \the\dimexpr \dimen0*3/2+1pt\relax"), "16.0pt");
+    assert_eq!(rodar(r"\ifdim\dimexpr 1pt+1pt\relax=2pt sim\else nao\fi"), "sim");
+    assert_eq!(rodar(r"\detokenize{\a b#}"), r"\a b#");
+    assert_eq!(rodar(r"\def\a{A}\edef\b{\a\unexpanded{\a}}\def\a{X}\b"), "AX");
+    assert_eq!(rodar(r"\def\a{A}\protected\def\p{P\a}\edef\b{\a\p}\def\a{X}\b"), "APX");
+    assert_eq!(rodar(r"\unless\ifx ab sim\else nao\fi"), " sim");
+}

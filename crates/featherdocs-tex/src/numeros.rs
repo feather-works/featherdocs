@@ -67,8 +67,10 @@ impl Motor {
     pub(crate) fn inteiro(&mut self) -> i64 {
         let sinal = self.sinais();
         let Some(t) = self.token_x() else { return 0 };
-        if let Some(Sig::Constante(_, v)) = self.significado(&t) {
-            return sinal * v;
+        match self.significado(&t) {
+            Some(Sig::Constante(_, v)) => return sinal * v,
+            Some(Sig::Prim(p @ (Prim::Numexpr | Prim::Dimexpr))) => return sinal * self.expressao(p == Prim::Dimexpr),
+            _ => {}
         }
         match &t {
             Token::Car('`', Cat::Outro) => {
@@ -110,6 +112,16 @@ impl Motor {
     pub(crate) fn medida(&mut self) -> i64 {
         let sinal = self.sinais();
         let Some(t) = self.token_x() else { return 0 };
+        let (inteira, fracao) = match self.significado(&t) {
+            Some(Sig::Prim(Prim::Dimexpr)) => return sinal * self.expressao(true),
+            // `\numexpr 2\relax pt`: o número, e a unidade depois.
+            Some(Sig::Prim(Prim::Numexpr)) => (self.expressao(false), 0),
+            Some(Sig::Constante(_, v)) => (v, 0),
+            _ => (0, -1),
+        };
+        if fracao == 0 {
+            return sinal * self.unidade(inteira, 0);
+        }
         // Um registrador sozinho.
         if !matches!(t, Token::Car(..)) {
             if let Some((tipo, n)) = self.registro(&t) {
@@ -220,8 +232,11 @@ impl Motor {
             let c = char::from_u32(u32::try_from(self.inteiro()).unwrap_or(0)).unwrap_or('\0');
             return texto(&(self.categoria(c) as u8).to_string());
         }
-        if let Some(Sig::Constante(_, v)) = self.significado(&t) {
-            return texto(&v.to_string());
+        match self.significado(&t) {
+            Some(Sig::Constante(_, v)) => return texto(&v.to_string()),
+            Some(Sig::Prim(Prim::Numexpr)) => return texto(&self.expressao(false).to_string()),
+            Some(Sig::Prim(Prim::Dimexpr)) => return texto(&format!("{}pt", pontos(self.expressao(true)))),
+            _ => {}
         }
         match self.registro(&t) {
             Some((Tipo::Contador, n)) => texto(&self.numero_de(Tipo::Contador, n).to_string()),
@@ -334,6 +349,63 @@ impl Motor {
         self.atribuir(Chave::Reg(tipo, n), Valor::Num(novo));
     }
 
+    /// `\numexpr`/`\dimexpr` (do e-TeX): `+ - * /` e parênteses, até o que não é da expressão (um
+    /// `\relax` no fim é engolido). Na `\dimexpr`, o `*` e o `/` são por números.
+    pub(crate) fn expressao(&mut self, medida: bool) -> i64 {
+        let v = self.soma(medida);
+        if let Some(t) = self.token_x_sem_espaco() {
+            if self.significado(&t) != Some(Sig::Prim(Prim::Relax)) {
+                self.devolver(vec![t]);
+            }
+        }
+        v
+    }
+
+    fn soma(&mut self, medida: bool) -> i64 {
+        let mut v = self.termo(medida);
+        loop {
+            match self.token_x_sem_espaco() {
+                Some(Token::Car('+', Cat::Outro)) => v = v.saturating_add(self.termo(medida)),
+                Some(Token::Car('-', Cat::Outro)) => v = v.saturating_sub(self.termo(medida)),
+                t => {
+                    self.devolver(t.into_iter().collect());
+                    return v;
+                }
+            }
+        }
+    }
+
+    fn termo(&mut self, medida: bool) -> i64 {
+        let mut v = self.fator(medida);
+        loop {
+            match self.token_x_sem_espaco() {
+                Some(Token::Car('*', Cat::Outro)) => v = v.saturating_mul(self.fator(false)),
+                Some(Token::Car('/', Cat::Outro)) => v = dividir(v, self.fator(false)),
+                t => {
+                    self.devolver(t.into_iter().collect());
+                    return v;
+                }
+            }
+        }
+    }
+
+    fn fator(&mut self, medida: bool) -> i64 {
+        match self.token_x_sem_espaco() {
+            Some(Token::Car('(', Cat::Outro)) => {
+                let v = self.soma(medida);
+                match self.token_x_sem_espaco() {
+                    Some(Token::Car(')', Cat::Outro)) | None => {}
+                    Some(t) => self.devolver(vec![t]),
+                }
+                v
+            }
+            t => {
+                self.devolver(t.into_iter().collect());
+                if medida { self.medida() } else { self.inteiro() }
+            }
+        }
+    }
+
     /// Lê a palavra-chave (`by`, `pt`, `plus`…) se ela vier, sem diferença de maiúsculas; senão devolve o que leu.
     pub(crate) fn palavra_chave(&mut self, palavra: &str) -> bool {
         let mut lidos = Vec::new();
@@ -366,6 +438,15 @@ fn xn_sobre_d(x: i64, n: i64, d: i64) -> (i64, i64) {
     let q = v / i128::from(d);
     let r = v % i128::from(d);
     (i64::try_from(q).unwrap_or(i64::MAX), i64::try_from(r).unwrap_or(0))
+}
+
+/// A divisão do e-TeX: arredonda, com a metade para longe do zero; por zero dá zero (o TeX dá erro).
+fn dividir(a: i64, b: i64) -> i64 {
+    if b == 0 {
+        return 0;
+    }
+    let q = (2 * i128::from(a) + i128::from(b).signum() * i128::from(a).signum() * i128::from(b).abs()) / (2 * i128::from(b));
+    i64::try_from(q).unwrap_or(0)
 }
 
 fn texto(s: &str) -> Vec<Token> {
