@@ -59,6 +59,21 @@ pub enum Prim {
     Immediate,
     Write,
     Message,
+    /// `\patterns{…}`, `\hyphenation{…}`: a hifenização é do compositor.
+    Hifenizacao,
+    Lccode,
+    Uccode,
+    Sfcode,
+    Mathcode,
+    Delcode,
+    Font,
+    /// `\textfont`, `\scriptfont`, `\scriptscriptfont`: a fonte de uma família da matemática.
+    FonteDaFamilia,
+    /// `\hyphenchar`, `\skewchar`: um número por fonte.
+    NumeroDaFonte,
+    Fontdimen,
+    /// `\hskip`, `\vskip`, `\mskip`, `\kern`, `\mkern`, `\penalty`: o comando vai para a saída, o valor não.
+    Espacar(Tipo),
     Se(crate::condicionais::Teste),
     Else,
     Fi,
@@ -66,6 +81,22 @@ pub enum Prim {
 }
 
 impl Prim {
+    /// O tipo do registrador de `\count n`, `\dimen n`, `\lccode n`…
+    pub fn tabela(self) -> Option<Tipo> {
+        Some(match self {
+            Prim::Count => Tipo::Contador,
+            Prim::Dimen => Tipo::Medida,
+            Prim::Skip => Tipo::Espaco,
+            Prim::Toks => Tipo::Tokens,
+            Prim::Lccode => Tipo::Lccode,
+            Prim::Uccode => Tipo::Uccode,
+            Prim::Sfcode => Tipo::Sfcode,
+            Prim::Mathcode => Tipo::Mathcode,
+            Prim::Delcode => Tipo::Delcode,
+            _ => return None,
+        })
+    }
+
     /// As que se expandem (o resto é executado no laço principal).
     pub fn expansiva(self) -> bool {
         matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or | Prim::Input | Prim::Endinput | Prim::Detokenize | Prim::Unexpanded | Prim::Unless)
@@ -80,9 +111,11 @@ pub enum Sig {
     /// `\let\x=a`: o caractere.
     Car(char, Cat),
     /// `\countdef\x=5`: o contador 5 (e `\dimendef`, `\skipdef`, `\toksdef`).
-    Registro(Tipo, u16),
+    Registro(Tipo, u32),
     /// `\chardef\x=65` (`Prim::Chardef`) ou `\mathchardef`: um número que vale onde se pede um número.
     Constante(Prim, i64),
+    /// `\font\x=cmr10`: a fonte (o nome do arquivo); na saída, o `\x` é a troca de fonte.
+    Fonte(Rc<str>),
 }
 
 /// Os tipos de registrador.
@@ -94,6 +127,12 @@ pub enum Tipo {
     /// Espaçamento (`\skip`): só a medida natural (o `plus`/`minus` é lido e não guardado).
     Espaco,
     Tokens,
+    /// As tabelas por caractere (o índice é o código do caractere).
+    Lccode,
+    Uccode,
+    Sfcode,
+    Mathcode,
+    Delcode,
 }
 
 enum Fonte {
@@ -108,7 +147,7 @@ enum Fonte {
 pub(crate) enum Chave {
     Sig(Rc<str>),
     Cat(char),
-    Reg(Tipo, u16),
+    Reg(Tipo, u32),
 }
 
 #[derive(Clone)]
@@ -129,8 +168,8 @@ pub struct Motor {
     entrada: Vec<Fonte>,
     sig: HashMap<Rc<str>, Sig>,
     cats: HashMap<char, Cat>,
-    pub(crate) numeros: HashMap<(Tipo, u16), i64>,
-    pub(crate) listas: HashMap<u16, Vec<Token>>,
+    pub(crate) numeros: HashMap<(Tipo, u32), i64>,
+    pub(crate) listas: HashMap<u32, Vec<Token>>,
     /// Abre o arquivo do `\input` (o nome como foi escrito); sem isto, o `\input` não lê nada.
     pub arquivos: Option<AbrirArquivo>,
     /// Por grupo aberto: o que desfazer no fim e os tokens do `\aftergroup`.
@@ -175,7 +214,12 @@ impl Motor {
             ("numexpr", Prim::Numexpr), ("dimexpr", Prim::Dimexpr), ("detokenize", Prim::Detokenize), ("unexpanded", Prim::Unexpanded),
             ("protected", Prim::Protected), ("unless", Prim::Unless),
             ("long", Prim::Long), ("outer", Prim::Outer), ("immediate", Prim::Immediate), ("write", Prim::Write), ("message", Prim::Message),
-            ("errmessage", Prim::Message),
+            ("errmessage", Prim::Message), ("patterns", Prim::Hifenizacao), ("hyphenation", Prim::Hifenizacao), ("lccode", Prim::Lccode), ("uccode", Prim::Uccode), ("sfcode", Prim::Sfcode),
+            ("mathcode", Prim::Mathcode), ("delcode", Prim::Delcode), ("font", Prim::Font), ("textfont", Prim::FonteDaFamilia),
+            ("scriptfont", Prim::FonteDaFamilia), ("scriptscriptfont", Prim::FonteDaFamilia), ("hyphenchar", Prim::NumeroDaFonte),
+            ("skewchar", Prim::NumeroDaFonte), ("fontdimen", Prim::Fontdimen), ("hskip", Prim::Espacar(Tipo::Espaco)),
+            ("vskip", Prim::Espacar(Tipo::Espaco)), ("mskip", Prim::Espacar(Tipo::Espaco)), ("kern", Prim::Espacar(Tipo::Medida)),
+            ("mkern", Prim::Espacar(Tipo::Medida)), ("penalty", Prim::Espacar(Tipo::Contador)),
             ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)), ("ifdim", Prim::Se(Teste::Dim)),
             ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
             ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
@@ -184,7 +228,9 @@ impl Motor {
         for (n, p) in prims {
             sig.insert(n.into(), Sig::Prim(p));
         }
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros: HashMap::new(), listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
+        let mut numeros = HashMap::new();
+        crate::parametros::registrar(&mut sig, &mut numeros);
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -308,9 +354,8 @@ impl Motor {
             Prim::Csname => self.csname(),
             Prim::String => {
                 if let Some(t) = self.token() {
-                    let texto = crate::token::como_texto(std::slice::from_ref(&t));
-                    let texto = texto.strip_suffix(' ').filter(|_| matches!(t, Token::Cs(_))).unwrap_or(&texto).to_string();
-                    self.devolver(texto.chars().map(|c| Token::Car(c, if c == ' ' { Cat::Espaco } else { Cat::Outro })).collect());
+                    let v = self.como_caracteres(std::slice::from_ref(&t), false);
+                    self.devolver(v);
                 }
             }
             Prim::Number | Prim::Romannumeral | Prim::The => self.valor(p),
@@ -319,8 +364,9 @@ impl Motor {
             Prim::Fi => {}
             Prim::Input => self.input(),
             Prim::Detokenize => {
-                let texto = crate::token::como_texto(&self.texto_geral());
-                self.devolver(texto.chars().map(|c| Token::Car(c, if c == ' ' { Cat::Espaco } else { Cat::Outro })).collect());
+                let v = self.texto_geral();
+                let v = self.como_caracteres(&v, true);
+                self.devolver(v);
             }
             // Fora do `\edef`, os tokens seguem como se o `\unexpanded` não estivesse lá.
             Prim::Unexpanded => {
@@ -338,6 +384,74 @@ impl Motor {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Os tokens escritos como caracteres (o `\string`, o `\detokenize`), com o `\escapechar` antes do nome
+    /// (nenhum se ele está fora dos caracteres); `espaco`: o espaço depois de uma palavra de controle.
+    fn como_caracteres(&self, tokens: &[Token], espaco: bool) -> Vec<Token> {
+        let (tipo, n) = crate::parametros::inteiro("escapechar");
+        let escape = u32::try_from(self.numero_de(tipo, n)).ok().and_then(char::from_u32);
+        let mut texto = String::new();
+        for t in tokens {
+            match t {
+                Token::Car(c, _) => texto.push(*c),
+                Token::Cs(n) if n.starts_with('\0') => texto.push_str(&n[1..]),
+                Token::Cs(n) => {
+                    texto.extend(escape);
+                    texto.push_str(n);
+                    if espaco && n.chars().next().is_some_and(|c| self.categoria(c) == Cat::Letra) {
+                        texto.push(' ');
+                    }
+                }
+            }
+        }
+        texto.chars().map(|c| Token::Car(c, if c == ' ' { Cat::Espaco } else { Cat::Outro })).collect()
+    }
+
+    /// `\font\x=nome [at medida | scaled n]`, e o que se lê de uma fonte: `\textfont n=\x`,
+    /// `\hyphenchar\x=n`, `\fontdimen n\x=medida` (lidos e descartados: o documento não compõe com eles).
+    fn fonte(&mut self, p: Prim) {
+        let global = std::mem::take(&mut self.global);
+        match p {
+            Prim::Font => {
+                let Some(Token::Cs(nome)) = self.token() else { return };
+                self.igual_opcional();
+                let mut arquivo = String::new();
+                while let Some(t) = self.token_x() {
+                    match t {
+                        Token::Car(c, k) if k != Cat::Espaco => arquivo.push(c),
+                        Token::Car(..) => break,
+                        t => {
+                            self.devolver(vec![t]);
+                            break;
+                        }
+                    }
+                }
+                if self.palavra_chave("at") {
+                    let _ = self.medida();
+                } else if self.palavra_chave("scaled") {
+                    let _ = self.inteiro();
+                }
+                self.global = global;
+                self.definir(nome, Sig::Fonte(arquivo.into()));
+            }
+            Prim::FonteDaFamilia => {
+                let _ = self.inteiro();
+                self.igual_opcional();
+                let _ = self.token_x();
+            }
+            Prim::NumeroDaFonte => {
+                let _ = self.token_x();
+                self.igual_opcional();
+                let _ = self.inteiro();
+            }
+            _ => {
+                let _ = self.inteiro();
+                let _ = self.token_x();
+                self.igual_opcional();
+                let _ = self.medida();
+            }
         }
     }
 
@@ -376,6 +490,7 @@ impl Motor {
             Some(Sig::Prim(p)) => self.primitiva(p, t),
             Some(Sig::Registro(tipo, n)) => self.atribuir_registro(tipo, n),
             Some(Sig::Car(c, k)) => self.saida_de(Token::Car(c, k)),
+            Some(Sig::Fonte(_)) => self.saida_de(t),
             Some(Sig::Constante(Prim::Chardef, v)) => self.saida_de(Token::Car(char::from_u32(u32::try_from(v).unwrap_or(0)).unwrap_or('\0'), Cat::Outro)),
             _ => self.saida_de(t),
         }
@@ -404,14 +519,24 @@ impl Motor {
             // Os prefixos que não mudam o que o motor faz.
             Prim::Long | Prim::Outer | Prim::Immediate => {}
             // O texto vai para o terminal ou para um arquivo: aqui, fora.
-            Prim::Write | Prim::Message => {
+            Prim::Write | Prim::Message | Prim::Hifenizacao => {
                 if p == Prim::Write {
                     let _ = self.inteiro();
                 }
                 let _ = self.texto_geral();
             }
             Prim::Relax | Prim::Endcsname => {}
-            Prim::Count | Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimen | Prim::Dimendef | Prim::Skip | Prim::Skipdef | Prim::Toks | Prim::Toksdef => self.atribuicao_numerica(p),
+            Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimendef | Prim::Skipdef | Prim::Toksdef => self.atribuicao_numerica(p),
+            _ if p.tabela().is_some() => self.atribuicao_numerica(p),
+            Prim::Font | Prim::FonteDaFamilia | Prim::NumeroDaFonte | Prim::Fontdimen => self.fonte(p),
+            Prim::Espacar(tipo) => {
+                let _ = match tipo {
+                    Tipo::Espaco => self.espacamento(),
+                    Tipo::Medida => self.medida(),
+                    _ => self.inteiro(),
+                };
+                self.saida_de(t);
+            }
             Prim::Uppercase | Prim::Lowercase => self.caixa(p == Prim::Uppercase),
             Prim::Begingroup => self.salvos.push((Vec::new(), Vec::new())),
             Prim::Endgroup => self.fechar_grupo(),
@@ -493,7 +618,7 @@ impl Motor {
             Chave::Sig(n) => Valor::Sig(self.sig.get(n).cloned()),
             Chave::Cat(c) => Valor::Cat(self.cats.get(c).copied()),
             Chave::Reg(Tipo::Tokens, n) => Valor::Toks(self.listas.get(n).cloned().unwrap_or_default()),
-            Chave::Reg(t, n) => Valor::Num(self.numeros.get(&(*t, *n)).copied().unwrap_or(0)),
+            Chave::Reg(t, n) => Valor::Num(self.numero_de(*t, *n)),
         }
     }
 
@@ -573,11 +698,15 @@ impl Motor {
             return;
         }
         let grupo = self.grupo_ate_fechar();
-        let trocar = |c: char| if maiusculas { c.to_uppercase().next().unwrap_or(c) } else { c.to_lowercase().next().unwrap_or(c) };
-        self.devolver(grupo.into_iter().map(|t| match t {
+        // O `\lccode`/`\uccode` do caractere; zero: fica como está. Os ativos também trocam (o `\lowercase{~}`).
+        let tabela = if maiusculas { Tipo::Uccode } else { Tipo::Lccode };
+        let trocar = |c: char| u32::try_from(self.numero_de(tabela, u32::from(c))).ok().filter(|&n| n != 0).and_then(char::from_u32).unwrap_or(c);
+        let v = grupo.into_iter().map(|t| match t {
             Token::Car(c, k) => Token::Car(trocar(c), k),
+            Token::Cs(n) if n.starts_with('\0') => Token::ativo(n[1..].chars().next().map_or('\0', trocar)),
             t => t,
-        }).collect());
+        }).collect();
+        self.devolver(v);
     }
 
     pub(crate) fn definir(&mut self, nome: Rc<str>, s: Sig) {

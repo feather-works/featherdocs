@@ -7,6 +7,7 @@ mod leitor;
 mod macros;
 mod motor;
 mod numeros;
+mod parametros;
 pub mod token;
 
 pub use motor::Motor;

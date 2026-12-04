@@ -47,20 +47,17 @@ impl Motor {
     }
 
     /// O registrador que o token seguinte nomeia (`\x` do `\countdef`, ou `\count5`), sem consumir outra coisa.
-    fn registro(&mut self, t: &Token) -> Option<(Tipo, u16)> {
+    fn registro(&mut self, t: &Token) -> Option<(Tipo, u32)> {
         let tipo = match self.significado(t)? {
             Sig::Registro(tipo, n) => return Some((tipo, n)),
-            Sig::Prim(Prim::Count) => Tipo::Contador,
-            Sig::Prim(Prim::Dimen) => Tipo::Medida,
-            Sig::Prim(Prim::Skip) => Tipo::Espaco,
-            Sig::Prim(Prim::Toks) => Tipo::Tokens,
+            Sig::Prim(p) => p.tabela()?,
             _ => return None,
         };
-        Some((tipo, u16::try_from(self.inteiro()).unwrap_or(0)))
+        Some((tipo, u32::try_from(self.inteiro()).unwrap_or(0)))
     }
 
-    fn numero_de(&self, tipo: Tipo, n: u16) -> i64 {
-        self.numeros.get(&(tipo, n)).copied().unwrap_or(0)
+    pub(crate) fn numero_de(&self, tipo: Tipo, n: u32) -> i64 {
+        self.numeros.get(&(tipo, n)).copied().unwrap_or_else(|| crate::parametros::codigo_inicial(tipo, n))
     }
 
     /// Um inteiro do TeX: sinais, e dígitos (um espaço depois é engolido), `` `c `` ou um registrador.
@@ -196,9 +193,11 @@ impl Motor {
             return inteira;
         }
         // `em` e `ex` são da fonte: os da Computer Modern de 10 pt.
-        const UNIDADES: [(&str, i64, i64); 10] = [
+        const UNIDADES: [(&str, i64, i64); 11] = [
             ("pt", 1, 1), ("in", 7227, 100), ("cm", 7227, 254), ("mm", 7227, 2540), ("bp", 7227, 7200), ("pc", 12, 1),
             ("dd", 1238, 1157), ("cc", 14856, 1157), ("em", 10, 1), ("ex", 43, 10),
+            // shortcut: `mu` (da matemática) vale como `pt`; trocar quando a camada do documento compuser fórmulas.
+            ("mu", 1, 1),
         ];
         let (mut i, mut f) = (inteira, fracao);
         for (u, num, den) in UNIDADES {
@@ -245,9 +244,9 @@ impl Motor {
             _ => {}
         }
         match self.registro(&t) {
-            Some((Tipo::Contador, n)) => texto(&self.numero_de(Tipo::Contador, n).to_string()),
             Some((tipo @ (Tipo::Medida | Tipo::Espaco), n)) => texto(&format!("{}pt", pontos(self.numero_de(tipo, n)))),
             Some((Tipo::Tokens, n)) => self.listas.get(&n).cloned().unwrap_or_default(),
+            Some((tipo, n)) => texto(&self.numero_de(tipo, n).to_string()),
             None => Vec::new(),
         }
     }
@@ -263,14 +262,14 @@ impl Motor {
     }
 
     /// Depois de `\x` (um registrador): `= valor`.
-    pub(crate) fn atribuir_registro(&mut self, tipo: Tipo, n: u16) {
+    pub(crate) fn atribuir_registro(&mut self, tipo: Tipo, n: u32) {
         let global = std::mem::take(&mut self.global);
         self.igual_opcional();
         let valor = match tipo {
-            Tipo::Contador => Valor::Num(self.inteiro()),
             Tipo::Medida => Valor::Num(self.medida()),
             Tipo::Espaco => Valor::Num(self.espacamento()),
             Tipo::Tokens => Valor::Toks(self.lista_de_tokens()),
+            _ => Valor::Num(self.inteiro()),
         };
         self.global = global;
         self.atribuir(Chave::Reg(tipo, n), valor);
@@ -302,23 +301,17 @@ impl Motor {
             Prim::Toksdef => Some(Tipo::Tokens),
             _ => None,
         };
-        let direto = match p {
-            Prim::Count => Some(Tipo::Contador),
-            Prim::Dimen => Some(Tipo::Medida),
-            Prim::Skip => Some(Tipo::Espaco),
-            Prim::Toks => Some(Tipo::Tokens),
-            _ => None,
-        };
+        let direto = p.tabela();
         if let Some(tipo) = def {
             let global = std::mem::take(&mut self.global);
             let Some(Token::Cs(nome)) = self.token() else { return };
             self.igual_opcional();
-            let n = u16::try_from(self.inteiro()).unwrap_or(0);
+            let n = u32::try_from(self.inteiro()).unwrap_or(0);
             self.global = global;
             self.definir(nome, Sig::Registro(tipo, n));
         } else if let Some(tipo) = direto {
             let global = std::mem::take(&mut self.global);
-            let n = u16::try_from(self.inteiro()).unwrap_or(0);
+            let n = u32::try_from(self.inteiro()).unwrap_or(0);
             self.global = global;
             self.atribuir_registro(tipo, n);
         } else if p == Prim::Catcode {

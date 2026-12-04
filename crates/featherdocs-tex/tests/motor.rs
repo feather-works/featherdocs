@@ -133,3 +133,16 @@ fn primitivas_do_etex() {
     assert_eq!(rodar(r"\def\a{A}\protected\def\p{P\a}\edef\b{\a\p}\def\a{X}\b"), "APX");
     assert_eq!(rodar(r"\unless\ifx ab sim\else nao\fi"), " sim");
 }
+
+#[test]
+fn parametros_tabelas_e_fontes() {
+    assert_eq!(rodar(r"\tolerance=200 {\tolerance 9 }\the\tolerance,\the\escapechar,\the\parindent"), "{}200,92,0.0pt");
+    assert_eq!(rodar(r"\baselineskip=12pt plus 1pt\advance\baselineskip by 2pt\relax\the\baselineskip"), "14.0pt");
+    // As tabelas começam como no INITEX e mudam o \uppercase/\lowercase.
+    assert_eq!(rodar(r"\the\lccode`A,\the\sfcode`A,\the\mathcode`1,\the\delcode`."), "97,999,28721,0");
+    assert_eq!(rodar(r"\lccode`\~=`\x \lowercase{\def~}{X}\uccode`a=`b \uppercase{ab}\catcode`\x=13 x"), "bBX");
+    // O \escapechar muda o \string (o truque do \newif).
+    assert_eq!(rodar(r"{\escapechar=-1 \xdef\n{\string\iffoo}}\n|\string\x"), "{}iffoo|\\x");
+    assert_eq!(rodar(r"\font\tenrm=cmr10 scaled 1200 \textfont0=\tenrm \hyphenchar\tenrm=-1 A\tenrm B"), "A\\tenrm B");
+    assert_eq!(rodar(r"\hskip 3pt plus 1fil\penalty-100 \kern2pt x"), "\\hskip \\penalty \\kern x");
+}
