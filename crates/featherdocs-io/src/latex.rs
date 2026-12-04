@@ -1924,6 +1924,104 @@ fn ambientes_do_comment(macros: &mut HashMap<String, MacroDef>, texto: &str) {
     }
 }
 
+/// As árvores de pastas e de nós (`\dirtree{…}`, o `forest`): listas aninhadas.
+fn arvore(nome: &str, depois: &str) -> Option<Passo> {
+    let nos = match nome {
+        "dirtree" => nos_do_dirtree(grupo(depois)?.0),
+        "featherforest" => nos_do_forest(grupo(depois)?.0),
+        _ => return None,
+    };
+    Some(Passo::Trocar(lista_aninhada(&nos), grupo(depois)?.1))
+}
+
+/// `\dirtree{.1 raiz. .2 a. .3 b.}`: (nível, texto) de cada linha.
+fn nos_do_dirtree(g: &str) -> Vec<(usize, String)> {
+    let mut nos = Vec::new();
+    let mut resto = g.trim_start();
+    while let Some(r) = resto.strip_prefix('.') {
+        let n = r.find(|c: char| !c.is_ascii_digit()).unwrap_or(r.len());
+        let Ok(nivel) = r[..n].parse::<usize>() else { break };
+        let r = &r[n..];
+        // O texto vai até o `.` que vem antes do próximo `.n ` (ou do fim).
+        let mut fim = r.len();
+        let mut i = 0;
+        while let Some(p) = r[i..].find('.') {
+            let j = i + p;
+            let depois = r[j + 1..].trim_start();
+            if depois.is_empty() || (depois.starts_with('.') && depois[1..].starts_with(|c: char| c.is_ascii_digit())) {
+                fim = j;
+                break;
+            }
+            i = j + 1;
+        }
+        nos.push((nivel.saturating_sub(1), r[..fim].trim().to_string()));
+        resto = r.get(fim + 1..).unwrap_or("").trim_start();
+    }
+    nos
+}
+
+/// `forest`: `[A [B] [C [D]]]` (as opções do nó, depois da vírgula, e o `for tree={…}` de antes ficam de fora).
+fn nos_do_forest(g: &str) -> Vec<(usize, String)> {
+    let mut nos = Vec::new();
+    let mut nivel = 0usize;
+    let mut texto = String::new();
+    let mut chaves = 0usize;
+    let mut aberto = false;
+    let fechar = |texto: &mut String, nos: &mut Vec<(usize, String)>, nivel: usize| {
+        let t = texto.split(',').next().unwrap_or("").trim().trim_matches(|c| c == '{' || c == '}').trim().to_string();
+        if !t.is_empty() {
+            nos.push((nivel.saturating_sub(1), t));
+        }
+        texto.clear();
+    };
+    for c in g.chars() {
+        match c {
+            '{' => chaves += 1,
+            '}' => chaves = chaves.saturating_sub(1),
+            _ => {}
+        }
+        match c {
+            '[' if chaves == 0 => {
+                if aberto {
+                    fechar(&mut texto, &mut nos, nivel);
+                }
+                nivel += 1;
+                aberto = true;
+            }
+            ']' if chaves == 0 => {
+                if aberto {
+                    fechar(&mut texto, &mut nos, nivel);
+                }
+                aberto = false;
+                nivel = nivel.saturating_sub(1);
+            }
+            _ if aberto => texto.push(c),
+            _ => {}
+        }
+    }
+    nos
+}
+
+/// Os nós de uma árvore como `itemize` aninhados.
+fn lista_aninhada(nos: &[(usize, String)]) -> String {
+    let mut s = String::new();
+    let mut abertos = 0usize;
+    for (nivel, texto) in nos {
+        let nivel = (*nivel).min(abertos);
+        while abertos <= nivel {
+            s.push_str("\\begin{itemize}");
+            abertos += 1;
+        }
+        while abertos > nivel + 1 {
+            s.push_str("\\end{itemize}");
+            abertos -= 1;
+        }
+        s.push_str(&format!("\\item {texto} "));
+    }
+    s.push_str(&"\\end{itemize}".repeat(abertos));
+    s
+}
+
 /// Caixas e marcas de pacotes pequenos (`boxedminipage`, `\tcbox`, `draftwatermark`) e os `\babeltags`.
 fn caixas_e_idiomas(macros: &mut HashMap<String, MacroDef>, texto: &str) {
     // `boxedminipage{largura}`: a moldura (a largura é a do texto); `\tcbox[opções]{texto}` em linha: o texto.
@@ -1954,6 +2052,7 @@ fn caixas_e_idiomas(macros: &mut HashMap<String, MacroDef>, texto: &str) {
     // `\adjustbox{opções}{texto}` e o `\task` do `tasks` (um item).
     macros.entry("adjustbox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), ..MacroDef::default() });
     macros.entry("task".into()).or_insert_with(|| MacroDef { corpo: "\\item ".into(), ..MacroDef::default() });
+    macros.entry(chave_de_ambiente("forest")).or_insert_with(|| MacroDef { corpo: "\\featherforest{".into(), fim: Some("}".into()), ..MacroDef::default() });
     macros.entry("tcblower".into()).or_insert_with(|| MacroDef { corpo: "\\par \\hrule\\par ".into(), ..MacroDef::default() });
     macros.entry(chave_de_ambiente("tcblisting")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{verbatim}".into(), fim: Some("\\end{verbatim}".into()), ..MacroDef::default() });
     // A marca-d'água do `draftwatermark` não sai (o texto dela não é do documento).
@@ -2179,7 +2278,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| testes_do_kernel(nome, &texto[i + n..], &macros, &preambulo, decidir)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| testes_do_kernel(nome, &texto[i + n..], &macros, &preambulo, decidir)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)).or_else(|| arvore(nome, &texto[i + n..])) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -8565,5 +8664,24 @@ a\todo{fazer} b
         assert_eq!(t, "a\u{fffc} ™®¶†‡ LaTeX2ε BibTeX ls x[0] y", "{texto:?}");
         assert!(texto.iter().any(|t| matches!(t.marca.as_deref(), Some(Marca::Nota { .. }))));
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn dirtree_e_forest_viram_listas_aninhadas() {
+        let l = ler_com_avisos(r"\documentclass{article}\usepackage{dirtree,forest}\begin{document}\dirtree{%
+.1 raiz.
+.2 src/main.rs.
+.2 docs.
+.3 guia.md.
+}
+
+\begin{forest} for tree={draw}
+[A [B, fill=red] [C [D]]]
+\end{forest}
+\end{document}");
+        let itens: Vec<(u8, String)> = l.documento.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Item { nivel, texto, .. } => Some((*nivel, texto.iter().map(|t| t.texto.as_str()).collect::<String>().trim().to_string())), _ => None }).collect();
+        let esperado = [(0, "raiz"), (1, "src/main.rs"), (1, "docs"), (2, "guia.md"), (0, "A"), (1, "B"), (1, "C"), (2, "D")];
+        assert_eq!(itens, esperado.map(|(n, t)| (n, t.to_string())), "{itens:?}");
+        assert!(l.avisos.iter().all(|a| !matches!(a.nome.as_str(), "forest" | "\\dirtree")), "{:?}", l.avisos);
     }
 }
