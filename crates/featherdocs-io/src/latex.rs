@@ -7919,5 +7919,12 @@ Texto.
         let d = ler(&format!("\\begin{{document}}{f}\\end{{document}}"));
         assert!(t0.elapsed() < std::time::Duration::from_secs(5), "{:?}", t0.elapsed());
         assert_eq!(d.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Imagem { .. })).count(), 20_000);
+        // E a exportação contava as linhas do texto inteiro a cada bloco (o mapa do modo dividido).
+        let t0 = std::time::Instant::now();
+        let (tex, md) = (crate::exportar::latex_com_mapa(&d), crate::exportar::markdown_com_mapa(&d));
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "{:?}", t0.elapsed());
+        assert_eq!((tex.blocos.len(), md.blocos.len()), (20_000, 20_000));
+        let linhas: Vec<&str> = md.texto.lines().collect();
+        assert!([0, 1, 19_999].iter().all(|&k| linhas[md.blocos[k].de].contains("a.png")), "{:?}", &md.blocos[..2]);
     }
 }

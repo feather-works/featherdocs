@@ -73,7 +73,10 @@ pub fn avisos(bytes: &[u8], doc: &Documento) -> Vec<String> {
 /// Lê os bytes de um `.docx`.
 pub fn ler(bytes: &[u8]) -> Result<Documento, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("Isto não é um .docx válido (o .doc antigo não é suportado): {e}"))?;
-    let corpo = parte(&mut zip, "word/document.xml").ok_or("O .docx está incompleto: falta word/document.xml.")?;
+    let corpo = match zip.by_name("word/document.xml") {
+        Ok(f) => crate::ler_limitado(f).map_err(|e| format!("O .docx é grande demais: o texto (word/document.xml) {e}."))?,
+        Err(_) => return Err("O .docx está incompleto: falta word/document.xml.".into()),
+    };
     let mut numeracao = parte(&mut zip, "word/numbering.xml").map(|x| numeracao(&x)).unwrap_or_default();
     let tema = parte(&mut zip, "word/theme/theme1.xml").map(|x| String::from_utf8_lossy(&x).into_owned()).unwrap_or_default();
     let estilos = estilos_do_word(parte(&mut zip, "word/styles.xml").as_deref(), tema, &mut numeracao);

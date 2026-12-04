@@ -20,19 +20,24 @@ pub struct Mapa {
     pub blocos: Vec<LinhasDoBloco>,
 }
 
-impl Mapa {
-    fn linhas(&self) -> usize {
-        self.texto.matches('\n').count()
-    }
+/// O `Mapa` sendo escrito, com as linhas contadas até aqui (contar o texto todo a cada bloco
+/// deixava a exportação quadrática).
+#[derive(Default)]
+struct Escrita {
+    m: Mapa,
+    linhas: usize,
+}
 
+impl Escrita {
     fn solto(&mut self, s: &str) {
-        self.texto.push_str(s);
+        self.m.texto.push_str(s);
+        self.linhas += s.matches('\n').count();
     }
 
     fn bloco(&mut self, id: u64, s: &str) {
-        let de = self.linhas();
-        self.texto.push_str(s);
-        self.blocos.push(LinhasDoBloco { id, de, ate: de + s.matches('\n').count() + 1 });
+        let de = self.linhas;
+        self.solto(s);
+        self.m.blocos.push(LinhasDoBloco { id, de, ate: de + s.matches('\n').count() + 1 });
     }
 }
 
@@ -104,11 +109,11 @@ fn sem_sugestoes(doc: &Documento) -> std::borrow::Cow<'_, Documento> {
 /// Como `markdown`, com as linhas de cada bloco.
 pub fn markdown_com_mapa(doc: &Documento) -> Mapa {
     let doc = &com_notas_numeradas(&sem_sugestoes(doc));
-    let mut m = Mapa::default();
+    let mut m = Escrita::default();
     let mut anterior_item = false;
     for b in &doc.blocos {
         let item = matches!(b.conteudo, Conteudo::Item { .. });
-        if !m.texto.is_empty() && !(item && anterior_item) {
+        if !m.m.texto.is_empty() && !(item && anterior_item) {
             m.solto("\n");
         }
         anterior_item = item;
@@ -142,7 +147,7 @@ pub fn markdown_com_mapa(doc: &Documento) -> Mapa {
         m.solto("\n");
         m.solto(&fontes);
     }
-    m
+    m.m
 }
 
 /// A linha `| --- |` da tabela com o alinhamento das colunas em que todas as células estão centradas
@@ -891,7 +896,8 @@ pub fn latex_com_mapa(doc: &Documento) -> Mapa {
     // é o parágrafo de título que a pessoa escreveu, e ele sai como os outros).
     s.push_str("\\begin{document}\n");
     s.push_str(&inicio_do_corpo(doc));
-    let mut m = Mapa { texto: s, blocos: Vec::new() };
+    let linhas = s.matches('\n').count();
+    let mut m = Escrita { m: Mapa { texto: s, blocos: Vec::new() }, linhas };
     // As listas abertas, de fora para dentro: (ambiente, opções do `enumitem`).
     let mut abertas: Vec<(&str, String)> = Vec::new();
     let destinos = destinos_dos_links(doc);
@@ -934,9 +940,9 @@ pub fn latex_com_mapa(doc: &Documento) -> Mapa {
     }
     m.solto("\\end{document}\n");
     for (de, para) in trocas {
-        m.texto = m.texto.replace(&format!("\\hyperref[{de}]"), &format!("\\hyperref[{para}]"));
+        m.m.texto = m.m.texto.replace(&format!("\\hyperref[{de}]"), &format!("\\hyperref[{para}]"));
     }
-    m
+    m.m
 }
 
 /// O texto até a `}` que fecha o `\label{…`.
