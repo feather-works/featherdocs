@@ -271,6 +271,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         fontes: std::rc::Rc::new(fontes),
         rotulos: std::rc::Rc::new(rotulos),
         nomes_rotulos: std::rc::Rc::new(nomes_dos_rotulos(&estrutura)),
+        siglas: std::rc::Rc::new(pacotes::siglas(&limpo)),
         teoremas: std::rc::Rc::new(teoremas),
         numeros_teoremas: std::rc::Rc::new(std::cell::RefCell::new(numeros_teoremas)),
         caixas: std::rc::Rc::new(pacotes::caixas_do_preambulo(preambulo)),
@@ -279,11 +280,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         estilos_lst: std::rc::Rc::new(estilos_lst(preambulo)),
         tikz: std::rc::Rc::new(tikz::definicoes(preambulo)),
         tipos_de_coluna: std::rc::Rc::new(tipos_de_coluna(preambulo)),
-        rotulos_do_preambulo: preambulo.contains("\\labelitem") || preambulo.contains("\\labelenum") || preambulo.match_indices("\\setlist").any(|(i, _)| {
-            let r = &preambulo[i + 8..];
-            let (alvo, k) = opcional(r).unwrap_or(("", 0));
-            (alvo.is_empty() || alvo.contains("itemize") || alvo.contains("enumerate")) && grupo(&r[k..]).is_some_and(|(g, _)| g.contains("label"))
-        }),
+        rotulos_do_preambulo: rotulos_do_preambulo(preambulo),
         estilo_url: preambulo.rfind("\\urlstyle").and_then(|i| grupo(&preambulo[i + 9..])).map_or(String::new(), |(g, _)| g.trim().to_string()),
         listings_utf8: ["literate", "inputencoding", "listingsutf8", "fontspec"].iter().any(|c| preambulo.contains(c)),
         tabulacao: preambulo.find("tabsize=").and_then(|p| preambulo[p + 8..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).filter(|t| *t > 0).unwrap_or(8),
@@ -348,6 +345,15 @@ fn secoes_sem_faixas(doc: &mut Documento) {
     for b in doc.blocos.iter_mut().filter(|b| matches!(b.conteudo, Conteudo::QuebraDeSecao { .. }) && b.secao.is_none()) {
         b.secao = Some(Box::new(featherdocs_core::modelo::Secao { pagina, ..Default::default() }));
     }
+}
+
+/// O preâmbulo troca o marcador ou o número das listas (`\\labelitemi`, `\\setlist{label=…}`)?
+fn rotulos_do_preambulo(preambulo: &str) -> bool {
+    preambulo.contains("\\labelitem") || preambulo.contains("\\labelenum") || preambulo.match_indices("\\setlist").any(|(i, _)| {
+        let r = &preambulo[i + 8..];
+        let (alvo, k) = opcional(r).unwrap_or(("", 0));
+        (alvo.is_empty() || alvo.contains("itemize") || alvo.contains("enumerate")) && grupo(&r[k..]).is_some_and(|(g, _)| g.contains("label"))
+    })
 }
 
 /// Os blocos entram no documento com o id de verdade. O bloco com `\label` chega com um id
@@ -2999,6 +3005,10 @@ impl Inline<'_> {
             "l" => "ł",
             "L" => "Ł",
             "textbar" => "|",
+            "glsresetall" | "acresetall" => {
+                self.ctx.siglas_usadas.borrow_mut().clear();
+                ""
+            }
             "textendash" => "–",
             "textemdash" => "—",
             "quad" | "qquad" | " " | "," | ";" | "!" | ":" | "enspace" | "thinspace" => " ",
@@ -3110,7 +3120,7 @@ impl Inline<'_> {
             // O alvo prende o nome ao parágrafo (em `paragrafo`); aqui só o texto aparece.
             "hypertarget" => self.grupo(grupo(depois).map_or("", |g| g.0)),
             "hyperlink" => self.com_link(&format!("#rotulo:{}", arg.trim()), grupo(depois).map_or("", |g| g.0)),
-            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" => return self.referencia(nome, arg),
+            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" | "gls" | "Gls" | "glspl" | "Glspl" | "ac" | "Ac" | "acp" | "Acp" | "acs" | "acsp" | "acl" | "Acl" | "aclp" | "acf" | "Acf" | "acfp" | "acrshort" | "acrlong" | "Acrlong" | "acrfull" | "Acrfull" => return self.referencia(nome, arg),
             "citeauthor" | "citeyear" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => {
                 let partes: Vec<String> = arg.split(',').map(|k| {
                     let (autores, ano) = &self.ctx.fontes[k.trim()];
@@ -3219,9 +3229,32 @@ impl Inline<'_> {
                 self.ctx.avisos.anotar(TipoDeAviso::Comando, &format!("\\{nome}{{{}}}", arg.trim()));
                 self.texto("??", NEGRITO);
             }
+            _ if self.ctx.siglas.contains_key(arg.trim()) => self.sigla(nome, arg.trim()),
             _ => return false,
         }
         true
+    }
+
+    /// `\gls`/`\ac` (a primeira vez "longa (curta)", depois a curta), `\acs`/`\acrshort`, `\acl`/`\acrlong`,
+    /// `\acf`/`\acrfull`; com `p`/`pl` no plural e com maiúscula no começo (`\Gls`, `\Ac`).
+    fn sigla(&mut self, nome: &str, chave: &str) {
+        let (curta, longa) = &self.ctx.siglas[chave];
+        let plural = if nome.ends_with('p') || nome.ends_with("pl") { "s" } else { "" };
+        let base = nome.to_ascii_lowercase();
+        // Só o `\gls`/`\ac` e o `\acf` contam como uso (o `\acs` e o `\acrfull` não gastam a primeira vez).
+        let conta = !matches!(base.as_str(), "acs" | "acsp" | "acrshort" | "acl" | "aclp" | "acrlong" | "acrfull");
+        let primeira = conta && self.ctx.siglas_usadas.borrow_mut().insert(chave.to_string());
+        let mut texto = match base.as_str() {
+            "acs" | "acsp" | "acrshort" => format!("{curta}{plural}"),
+            "acl" | "aclp" | "acrlong" => format!("{longa}{plural}"),
+            "acf" | "acfp" | "acrfull" => format!("{longa}{plural} ({curta}{plural})"),
+            _ if primeira => format!("{longa}{plural} ({curta}{plural})"),
+            _ => format!("{curta}{plural}"),
+        };
+        if nome.starts_with(char::is_uppercase) {
+            texto = maiuscula_inicial(&texto);
+        }
+        self.grupo(&texto);
     }
 
     /// `\MakeUppercase{…}`: o argumento é lido normalmente (comandos e tudo) e só o texto que ele
@@ -3437,6 +3470,10 @@ struct Ctx {
     rotulos: std::rc::Rc<HashMap<String, (String, String)>>,
     /// O título que cada rótulo nomeia, em LaTeX (o `\nameref`).
     nomes_rotulos: std::rc::Rc<HashMap<String, String>>,
+    /// Sigla (`\newacronym`, `\DeclareAcronym`, `\acro`) → (curta, longa), e as já usadas: o `\gls`
+    /// da primeira vez sai por extenso.
+    siglas: std::rc::Rc<HashMap<String, (String, String)>>,
+    siglas_usadas: std::rc::Rc<std::cell::RefCell<std::collections::HashSet<String>>>,
     /// A largura do texto em pontos (o `\linewidth` das imagens).
     largura_util: f32,
     /// `\captionsetup{font=bf}`: a legenda inteira ("Figura 1 – …") em negrito.
@@ -6574,6 +6611,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t, "①❶✓✗➘");
         assert!(l.avisos.iter().any(|a| a.nome.contains("999")), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn siglas_por_extenso_na_primeira_vez() {
+        let tex = "\\documentclass{article}\n\\usepackage{glossaries}\n\\newacronym{abnt}{ABNT}{Associação Brasileira de Normas Técnicas}\n\\DeclareAcronym{ia}{short = IA, long = inteligência artificial}\n\\begin{document}\nA \\gls{abnt} e a \\gls{abnt}; \\acs{ia}, \\ac{ia}, \\ac{ia}, \\acp{ia}. \\Gls{ia}? \\glsresetall \\gls{abnt}.\n\\end{document}\n";
+        let d = ler(tex);
+        let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t, "A Associação Brasileira de Normas Técnicas (ABNT) e a ABNT; IA, inteligência artificial (IA), IA, IAs. IA? Associação Brasileira de Normas Técnicas (ABNT).");
     }
 
     #[test]

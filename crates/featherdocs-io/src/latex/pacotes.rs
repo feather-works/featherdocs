@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use featherdocs_core::modelo::{Bloco, Conteudo, Trecho, ITALICO, NEGRITO};
 
 use super::avisos::{self, Coletor, TipoDeAviso};
-use super::{comando, grupo, opcional, Analisador};
+use super::{comando, grupo, opcional, opcoes_chave_valor, Analisador};
 
 /// A classe e os pacotes que o leitor não conhece entram no aviso.
 pub(super) fn avisar_preambulo(preambulo: &str, coletor: &Coletor) {
@@ -496,4 +496,43 @@ pub fn fonte_tikz(origem: &str) -> Option<String> {
     let ini = svg.find("<desc id=\"tikz\">")? + "<desc id=\"tikz\">".len();
     let fim = ini + svg[ini..].find("</desc>")?;
     String::from_utf8(crate::base64::decodificar(&svg[ini..fim])?).ok()
+}
+
+/// O `[…]` só se vier logo ali (não o colchete do texto mais adiante).
+fn opcional_aqui(r: &str) -> Option<(&str, usize)> {
+    if r.trim_start().starts_with('[') { opcional(r) } else { None }
+}
+
+/// As siglas do documento: chave → (curta, longa). `glossaries` (`\\newacronym[…]{chave}{curta}{longa}`),
+/// `acro` (`\\DeclareAcronym{chave}{short=…, long=…}`) e `acronym` (`\\acro{chave}[curta]{longa}`).
+pub(super) fn siglas(texto: &str) -> HashMap<String, (String, String)> {
+    let mut siglas = HashMap::new();
+    for (nome, i) in ["\\newacronym", "\\DeclareAcronym", "\\acrodef", "\\acro"].iter().flat_map(|n| texto.match_indices(n).map(move |(i, _)| (*n, i))) {
+        let mut r = &texto[i + nome.len()..];
+        if r.starts_with(char::is_alphabetic) {
+            continue;
+        }
+        if nome == "\\newacronym" {
+            r = &r[opcional_aqui(r).map_or(0, |o| o.1)..];
+        }
+        let Some((chave, k)) = grupo(r) else { continue };
+        r = &r[k..];
+        let par = if nome == "\\DeclareAcronym" {
+            grupo(r).map(|(g, _)| {
+                let o = opcoes_chave_valor(g);
+                let valor = |c: &str| o.iter().find(|(k, _)| k == c).map(|(_, v)| v.trim_matches(['{', '}']).to_string());
+                (valor("short").unwrap_or_else(|| chave.to_string()), valor("long").unwrap_or_default())
+            })
+        } else if nome == "\\newacronym" {
+            grupo(r).and_then(|(curta, k)| grupo(&r[k..]).map(|(longa, _)| (curta.to_string(), longa.to_string())))
+        } else {
+            // `\\acro{chave}[curta]{longa}`: sem a curta, a chave é a sigla.
+            let (curta, k) = opcional_aqui(r).unwrap_or((chave, 0));
+            grupo(&r[k..]).map(|(longa, _)| (curta.to_string(), longa.to_string()))
+        };
+        if let Some((curta, longa)) = par {
+            siglas.entry(chave.trim().to_string()).or_insert((curta.trim().to_string(), longa.trim().to_string()));
+        }
+    }
+    siglas
 }

@@ -214,13 +214,13 @@
 - [x] `\printindex[nome]` (`imakeidx`, vários índices)
 - [~] `\indexspace` `\indexentry` `\see` `\seealso`
 - [~] `\makeglossaries` + `\newglossaryentry{}{name,description}`
-- [ ] `\gls{}` `\Gls{}` `\glspl{}` `\glsdesc{}` `\glssymbol{}`
+- [~] `\gls{}` `\Gls{}` `\glspl{}` `\glsdesc{}` `\glssymbol{}` (falta `\glsdesc` e `\glssymbol`)
 - [x] `\printglossary` / `\printglossaries`
-- [ ] `\newacronym{}{}{}` + `\gls` (primeira vez por extenso)
-- [ ] `\glsresetall` `\glsunset` `\acrshort` `\acrlong` `\acrfull`
-- [ ] `acro`: `\DeclareAcronym{}{short=,long=}` + `\ac{}`
-- [ ] `\printacronyms` / `\acs` `\acl` `\acf` `\acp`
-- [x] `acronym`: `\acro{}[]{}` `\ac{}` `\acf{}` + ambiente `acronym`
+- [x] `\newacronym{}{}{}` + `\gls` (primeira vez por extenso)
+- [~] `\glsresetall` `\glsunset` `\acrshort` `\acrlong` `\acrfull` (falta `\glsunset`)
+- [x] `acro`: `\DeclareAcronym{}{short=,long=}` + `\ac{}`
+- [~] `\printacronyms` / `\acs` `\acl` `\acf` `\acp` (falta `\printacronyms`)
+- [~] `acronym`: `\acro{}[]{}` `\ac{}` `\acf{}` + ambiente `acronym` (o ambiente `acronym` ainda não vira a lista)
 - [ ] `\nomenclature{}{}` + `\printnomenclature`
 - [ ] `\listofalgorithms` / `\listoflistings` (lista de códigos)
 - [x] `\tableofcontents*` (sem entrada de si mesmo)
