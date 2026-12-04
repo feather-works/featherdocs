@@ -786,8 +786,8 @@
 - [ ] Macro que chama macro (recursão limitada, `#` duplo `##`)
 - [~] Macro com `\xspace` (`xspace`)
 - [x] `\NewDocumentCommand{\cmd}{m o}{…}` (xparse)
-- [~] `\NewDocumentEnvironment` · `\RenewDocumentCommand` · `\ProvideDocumentCommand` · `\DeclareDocumentCommand` · tipos `s m o O{} d<> v` (tipos `m o O{}`; com `s`, `d`, `v` a macro não é definida)
-- [~] `\NewExpandableDocumentCommand` · `\IfBooleanTF` · `\IfValueTF` · `\IfNoValueTF` · `\IfBlankTF` (`\IfValueTF` `\IfNoValueTF` `\IfBlankTF` e formas T/F; falta `\IfBooleanTF`)
+- [~] `\NewDocumentEnvironment` · `\RenewDocumentCommand` · `\ProvideDocumentCommand` · `\DeclareDocumentCommand` · tipos `s m o O{} d<> v` (tipos `m o O{}` e `s` no começo; com `d`, `v` a macro não é definida)
+- [x] `\NewExpandableDocumentCommand` · `\IfBooleanTF` · `\IfValueTF` · `\IfNoValueTF` · `\IfBlankTF`
 - [~] `\newrobustcmd` (etoolbox) · `\robustify` · `\preto` `\apptocmd` `\patchcmd` `\pretocmd` `\csdef` `\csuse` `\ifdef` `\ifundef` `\ifstrequal` `\ifblank`
 - [ ] `\ifthenelse{cond}{sim}{não}` (ifthen)
 - [ ] `\ifthenelse` com `\equal{}{}` `\isodd{}` `\lengthtest{}` `\boolean{}` `\and` `\or` `\not`

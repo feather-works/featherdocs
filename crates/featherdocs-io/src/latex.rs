@@ -39,7 +39,7 @@ fn definicao_latex(r: &str) -> Option<(String, MacroDef, usize)> {
     let xparse = cmd.contains("Document");
     let ambiente = match cmd.trim_end_matches('x') {
         "newcommand" | "renewcommand" | "providecommand" | "DeclareRobustCommand" => false,
-        "NewDocumentCommand" | "RenewDocumentCommand" | "ProvideDocumentCommand" | "DeclareDocumentCommand" => false,
+        "NewDocumentCommand" | "NewExpandableDocumentCommand" | "RenewDocumentCommand" | "ProvideDocumentCommand" | "DeclareDocumentCommand" => false,
         "newenvironment" | "renewenvironment" | "NewDocumentEnvironment" | "RenewDocumentEnvironment" => true,
         _ => return None,
     };
@@ -102,6 +102,9 @@ fn definicao_latex(r: &str) -> Option<(String, MacroDef, usize)> {
     Some((chave, MacroDef { args, corpo: corpo.to_string(), padroes, fim }, p))
 }
 
+/// O padrão que marca o argumento `s` (estrela) do `xparse`: vira `\\BooleanTrue`/`\\BooleanFalse`.
+const ESTRELA: &str = "\u{E001}estrela";
+
 /// A especificação do `xparse` (`{m O{azul} m}`): `m` obrigatório, `o` opcional (vazio sem ele), `O{…}`
 /// opcional com padrão. `None` com outro tipo (`s`, `t`, `r`, `d`, `v`…): a macro não é definida.
 fn especificacao_xparse(spec: &str) -> Option<(usize, Vec<Option<String>>)> {
@@ -111,6 +114,8 @@ fn especificacao_xparse(spec: &str) -> Option<(usize, Vec<Option<String>>)> {
         r = &r[c.len_utf8()..];
         match c {
             'm' => padroes.push(None),
+            // A estrela só no começo (`\\cmd*`), que é como se usa.
+            's' if padroes.is_empty() => padroes.push(Some(ESTRELA.to_string())),
             'o' => padroes.push(Some(String::new())),
             'O' => {
                 let (g, k) = grupo(r)?;
@@ -165,6 +170,11 @@ fn argumentos_do_uso(m: &MacroDef, texto: &str) -> Option<(Vec<String>, usize)> 
     let mut args = Vec::with_capacity(m.args);
     for i in 0..m.args {
         match m.padroes.get(i).cloned().flatten() {
+            Some(padrao) if padrao == ESTRELA => {
+                let tem = texto[pos..].starts_with('*');
+                args.push(if tem { "\\BooleanTrue" } else { "\\BooleanFalse" }.to_string());
+                pos += usize::from(tem);
+            }
             Some(padrao) => match opcional(&texto[pos..]) {
                 Some((o, k)) => {
                     args.push(o.to_string());
@@ -2002,7 +2012,9 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 }
                 let aberto = ambiente_novo(nome, &texto[i + n..], &macros).map(|(t, k)| (t, k, nome == "end", nome == "begin")).or_else(|| {
                     let m = macros.get(nome).filter(|m| m.fim.is_none())?;
-                    argumentos_do_uso(m, &texto[i + n..]).map(|(args, k)| (substituir_argumentos(&m.corpo, &args), k, false, false))
+                    // O `*` do `s` do xparse: o nome já o comeu; os argumentos são lidos a partir dele.
+                    let estrela = usize::from(m.padroes.first().is_some_and(|p| p.as_deref() == Some(ESTRELA)) && texto[i..i + n].ends_with('*'));
+                    argumentos_do_uso(m, &texto[i + n - estrela..]).map(|(args, k)| (substituir_argumentos(&m.corpo, &args), k - estrela, false, false))
                 });
                 if let Some((novo, k, fim, comeco)) = aberto {
                     mudou = true;
@@ -2328,7 +2340,7 @@ fn lipsum(n: usize) -> String {
 /// `xparse`. O `o` sem valor chega vazio (ver `especificacao_xparse`): vazio = sem valor.
 fn condicional_xparse(nome: &str, depois: &str) -> Option<Passo> {
     let resto = nome.strip_prefix("If")?;
-    let (teste, ramos) = ["NoValue", "Value", "Blank"].iter().find_map(|t| resto.strip_prefix(t).map(|r| (*t, r)))?;
+    let (teste, ramos) = ["NoValue", "Value", "Blank", "Boolean"].iter().find_map(|t| resto.strip_prefix(t).map(|r| (*t, r)))?;
     if !matches!(ramos, "TF" | "T" | "F") {
         return None;
     }
@@ -2338,7 +2350,11 @@ fn condicional_xparse(nome: &str, depois: &str) -> Option<Passo> {
     let (nao, b) = if ramos.contains('F') { grupo(&depois[k..])? } else { ("", 0) };
     k += b;
     let vazio = arg.trim().is_empty();
-    let verdade = if teste == "Value" { !vazio } else { vazio };
+    let verdade = match teste {
+        "Value" => !vazio,
+        "Boolean" => arg.trim() == "\\BooleanTrue",
+        _ => vazio,
+    };
     Some(Passo::Trocar(if verdade { sim } else { nao }.to_string(), k))
 }
 
@@ -6770,6 +6786,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler(tex);
         let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t, "A sem!. B (x).");
+    }
+
+    #[test]
+    fn estrela_do_xparse_e_iftbooleantf() {
+        let tex = "\\documentclass{article}\n\\NewExpandableDocumentCommand{\\nome}{s m}{\\IfBooleanTF{#1}{#2*}{#2}}\n\\begin{document}\n\\nome{Ana} e \\nome*{Bia}\n\\end{document}\n";
+        let d = ler(tex);
+        let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t, "Ana e Bia*");
     }
 
     #[test]
