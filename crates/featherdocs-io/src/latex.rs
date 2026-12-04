@@ -3027,6 +3027,12 @@ impl Inline<'_> {
         if nome == "hangpara" {
             return n + grupos(depois, 2).map_or(0, |g| g.1);
         }
+        if nome == "char" {
+            if let Some((c, k)) = codigo_tex(depois) {
+                self.texto(&c.to_string(), 0);
+                return n + k;
+            }
+        }
         if let Some(r) = self.simbolo(nome, depois) {
             return n + r;
         }
@@ -3244,6 +3250,13 @@ impl Inline<'_> {
 
     /// `\\textcircled{a}` e `\\ding{n}`: um caractere só (o `\\ding` desconhecido vai para o aviso).
     fn caractere_de(&mut self, nome: &str, arg: &str) {
+        if nome != "ding" && nome != "textcircled" {
+            // `\symbol{65}`, `\unichar{"263A}`: o caractere pelo código.
+            return match codigo_tex(arg) {
+                Some((c, _)) => self.texto(&c.to_string(), 0),
+                None => self.ctx.avisos.anotar(TipoDeAviso::SemEfeito, &format!("\\{nome}{{{arg}}}")),
+            };
+        }
         if nome == "textcircled" {
             return self.texto(&circulado(arg), 0);
         }
@@ -3262,7 +3275,7 @@ impl Inline<'_> {
             "sout" | "st" | "xout" => self.com_estilo(TACHADO, arg),
             // O primeiro argumento é o que aparece no texto; o segundo é só para o marcador do PDF.
             "texorpdfstring" => self.grupo(arg),
-            "textcircled" | "ding" => self.caractere_de(nome, arg.trim()),
+            "textcircled" | "ding" | "symbol" | "unichar" | "textunicode" => self.caractere_de(nome, arg.trim()),
             "textsc" => self.versalete(arg),
             // `\rule{largura}{altura}` no meio do texto: o traço para preencher ("Nome: ____").
             // `\\rule{largura}{altura}`: o traço desenhado, na linha de base.
@@ -3584,7 +3597,26 @@ const SIMBOLOS_DE_TEXTO: &[(&str, &str)] = &[
     ("textless", "<"), ("textgreater", ">"), ("textleftarrow", "←"), ("textrightarrow", "→"), ("textuparrow", "↑"), ("textdownarrow", "↓"),
     ("textlnot", "¬"), ("textbrokenbar", "¦"), ("textlozenge", "◊"), ("textinterrobang", "‽"), ("textborn", "*"), ("textdied", "†"), ("texttildelow", "˜"), ("textbardbl", "‖"),
     ("checkmark", "✓"), ("cmark", "✓"), ("xmark", "✗"),
+    ("i", "ı"), ("j", "ȷ"), ("SS", "SS"), ("dh", "ð"), ("DH", "Ð"), ("th", "þ"), ("TH", "Þ"), ("ng", "ŋ"), ("NG", "Ŋ"), ("dj", "đ"), ("DJ", "Đ"), ("slash", "/"),
 ];
+
+/// Um código de caractere do TeX: `65`, `"41` (hexa), `'101` (octal) ou `` `A ``. Devolve o caractere e os bytes lidos.
+fn codigo_tex(s: &str) -> Option<(char, usize)> {
+    let t = s.trim_start();
+    let pulado = s.len() - t.len();
+    let (base, resto) = match t.chars().next()? {
+        '"' => (16, &t[1..]),
+        '\'' => (8, &t[1..]),
+        '`' => {
+            let c = t[1..].trim_start_matches('\\').chars().next()?;
+            return Some((c, pulado + t.len() - t[1..].trim_start_matches('\\').len() + c.len_utf8()));
+        }
+        _ => (10, t),
+    };
+    let fim = resto.find(|c: char| !c.is_digit(base)).unwrap_or(resto.len());
+    let c = char::from_u32(u32::from_str_radix(&resto[..fim], base).ok()?)?;
+    Some((c, pulado + t.len() - resto.len() + fim + usize::from(resto[fim..].starts_with(' '))))
+}
 
 /// `\href{url}{texto}` consome o segundo grupo também.
 fn extra_depois(nome: &str, depois: &str) -> usize {
@@ -3604,6 +3636,11 @@ fn acento(nome: &str, depois: &str) -> Option<(String, usize)> {
         "\"" => '\u{308}',
         "~" => '\u{303}',
         "c" => '\u{327}',
+        "u" => '\u{306}',
+        "v" => '\u{30C}',
+        "H" => '\u{30B}',
+        "r" => '\u{30A}',
+        "k" => '\u{328}',
         _ => return None,
     };
     // `\'{\i}` e `\'\i`: o "i sem pingo" leva o acento (í).
@@ -3646,6 +3683,19 @@ fn compor(base: char, marca: char) -> String {
             'C' => "Ç".into(),
             _ => base.to_string(),
         };
+    }
+    // Breve, caron, trema húngaro, anel e ogonek: a forma pronta das línguas que os usam; sem ela, a marca combinante.
+    let pares = match marca {
+        '\u{30C}' => "cčsšzžrřeěnňdďtťCČSŠZŽRŘEĚNŇDĎTŤ",
+        '\u{306}' => "aăgğuŭAĂGĞUŬ",
+        '\u{328}' => "aąeęAĄEĘ",
+        '\u{30A}' => "aåuůAÅUŮ",
+        '\u{30B}' => "oőuűOŐUŰ",
+        _ => "",
+    };
+    if !pares.is_empty() {
+        let v: Vec<char> = pares.chars().collect();
+        return v.chunks(2).find(|p| p[0] == base).map_or_else(|| format!("{base}{marca}"), |p| p[1].to_string());
     }
     if marca == '\u{303}' && (base == 'n' || base == 'N') {
         return if base == 'n' { "ñ".into() } else { "Ñ".into() };
@@ -7110,6 +7160,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
     }
 
     #[test]
+    fn acentos_letras_e_codigos_de_caractere() {
+        let corpo = r#"A\u{a}\v{c}\H{o}\r{a}\k{e}\v z B\i\j\SS\dh\th\ng\DJ C\slash D\char"41 \char65\char'101 E\symbol{66}\unichar{"263A}F"#;
+        let l = ler_com_avisos(&format!("\\documentclass{{article}}\n\\begin{{document}}\n{corpo}\n\\end{{document}}\n"));
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.trim(), "Aăčőåęž BıȷSSðþŋĐC/DAAAEB☺F");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
     fn medidas_da_pagina_no_texto_nao_vazam() {
         let corpo = "A\\topmargin=0pt B\\setlength{\\columnsep}{1cm}C\\pdfpagewidth=210mm D\\hoffset=0pt E\\raggedcolumns F\\evensidemargin 0pt G\\columnseprule=0.4pt H\\setlength\\tabcolsep{4pt}I";
         let l = ler_com_avisos(&format!("\\documentclass{{article}}\n\\begin{{document}}\n{corpo}\n\\end{{document}}\n"));
@@ -7401,3 +7460,4 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
+

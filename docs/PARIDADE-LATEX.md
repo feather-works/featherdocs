@@ -325,13 +325,13 @@
 
 ### Acentos e letras especiais
 - [~] `\'` `\`` `\^` `\"` `\~` `\=` `\.` (acentos agudo, grave, circunflexo, trema, til, macro, ponto)
-- [ ] `\u{}` `\v{}` `\H{}` `\r{}` `\k{}` (breve, caron, trema húngaro, anel, ogonek)
+- [x] `\u{}` `\v{}` `\H{}` `\r{}` `\k{}` (breve, caron, trema húngaro, anel, ogonek) — forma pronta (ă č ő å ę…); sem ela, a marca combinante
 - [x] `\c{}` (cedilha) `\d{}` `\b{}` `\t{}` (ponto embaixo, barra, tie)
-- [ ] `\'{a}` com chaves e `\'\i` (i sem ponto)
-- [ ] `\i` `\j` (i e j sem ponto)
+- [x] `\'{a}` com chaves e `\'\i` (i sem ponto)
+- [x] `\i` `\j` (i e j sem ponto)
 - [~] `\ae` `\AE` `\oe` `\OE` `\aa` `\AA`
-- [ ] `\o` `\O` `\l` `\L` `\ss` `\SS`
-- [ ] `\dh` `\DH` `\th` `\TH` `\ng` `\NG` `\dj` `\DJ` (T1)
+- [x] `\o` `\O` `\l` `\L` `\ss` `\SS`
+- [x] `\dh` `\DH` `\th` `\TH` `\ng` `\NG` `\dj` `\DJ` (T1)
 - [~] `\~{n}` ñ e `\"{u}` ü (compostos)
 - [x] Letras acentuadas em UTF-8 direto (`ção`, `é`, `ü`)
 
@@ -353,7 +353,7 @@
 ### Caracteres reservados
 - [x] `\%` `\$` `\&` `\#` `\_` `\{` `\}` (escapados)
 - [~] `\textbackslash` `\textasciitilde` `\textasciicircum` `\textbar` `\textless` `\textgreater`
-- [ ] `\slash` (barra que permite quebra)
+- [~] `\slash` (barra que permite quebra) — vira "/" (a quebra fica por conta da linha)
 - [~] `~` (espaço que não quebra)
 - [x] `\ ` (espaço depois de comando) e `\@` (fim de frase)
 - [x] `\frenchspacing` / `\nonfrenchspacing`
@@ -374,8 +374,8 @@
 - [x] `\checkmark` `\ding{}` (`pifont`) `\cmark` `\xmark`
 - [x] `\ldots` em modo texto e `\textellipsis`
 - [~] `\ensuremath{}` (símbolo que funciona em texto e fórmula)
-- [ ] `\ss{}` `\i{}` e outros "com chaves vazias" para colar texto
-- [ ] `\char"41` `\symbol{65}` `\textunicode`/`\unichar` (código de caractere)
+- [x] `\ss{}` `\i{}` e outros "com chaves vazias" para colar texto
+- [x] `\char"41` `\symbol{65}` `\textunicode`/`\unichar` (código de caractere)
 - [~] `\today` com `babel` (data por extenso pt-BR)
 - [x] `\selectlanguage{}` `\foreignlanguage{}{}` (babel)
 - [x] `\datebrazil` `\dateenglish` (babel) (aceitos; o idioma das datas vem do preâmbulo)
