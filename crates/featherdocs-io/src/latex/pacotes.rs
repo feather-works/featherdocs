@@ -536,3 +536,33 @@ pub(super) fn siglas(texto: &str) -> HashMap<String, (String, String)> {
     }
     siglas
 }
+
+/// O ambiente `acronym` (do pacote `acronym`) e o `\\printacronyms` (do `acro`) viram a lista de siglas:
+/// uma `description` com a sigla e o nome por extenso, na ordem do ambiente ou em ordem alfabética.
+pub(super) fn lista_de_siglas(corpo: &str, texto_todo: &str) -> String {
+    if !corpo.contains("\\begin{acronym}") && !corpo.contains("\\printacronyms") {
+        return corpo.to_string();
+    }
+    let lista = |chaves: &[(String, (String, String))]| {
+        let itens: String = chaves.iter().map(|(_, (curta, longa))| format!("\\item[{curta}] {longa}\n")).collect();
+        format!("\\begin{{description}}\n{itens}\\end{{description}}")
+    };
+    let mut saida = corpo.to_string();
+    while let Some(i) = saida.find("\\begin{acronym}") {
+        let dentro = i + "\\begin{acronym}".len();
+        let inicio = dentro + opcional_aqui(&saida[dentro..]).map_or(0, |o| o.1);
+        let Some(f) = saida[inicio..].find("\\end{acronym}").map(|f| inicio + f) else { break };
+        let corpo_amb = &saida[inicio..f];
+        let mut chaves: Vec<_> = siglas(corpo_amb).into_iter().collect();
+        chaves.sort_by_key(|(k, _)| corpo_amb.find(&format!("{{{k}}}")).unwrap_or(usize::MAX));
+        saida.replace_range(i..f + "\\end{acronym}".len(), &lista(&chaves));
+    }
+    if let Some(i) = saida.find("\\printacronyms") {
+        let depois = i + "\\printacronyms".len();
+        let fim = depois + opcional_aqui(&saida[depois..]).map_or(0, |o| o.1);
+        let mut chaves: Vec<_> = siglas(texto_todo).into_iter().collect();
+        chaves.sort_by_key(|a| a.1 .0.to_lowercase());
+        saida.replace_range(i..fim, &format!("\\section*{{Siglas}}\n{}", lista(&chaves)));
+    }
+    saida
+}

@@ -227,7 +227,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo));
+    let corpo_expandido = pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo);
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -6619,6 +6619,19 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler(tex);
         let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t, "A Associação Brasileira de Normas Técnicas (ABNT) e a ABNT; IA, inteligência artificial (IA), IA, IAs. IA? Associação Brasileira de Normas Técnicas (ABNT).");
+    }
+
+    #[test]
+    fn ambiente_acronym_e_printacronyms_viram_a_lista() {
+        let tex = "\\documentclass{article}\n\\usepackage{acronym}\n\\begin{document}\n\\begin{acronym}[ABNT]\n\\acro{ONU}{Organização das Nações Unidas}\n\\acro{abnt}[ABNT]{Associação Brasileira de Normas Técnicas}\n\\end{acronym}\nA \\ac{ONU}.\n\\printacronyms\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        let onu = textos.iter().position(|t| t.contains("ONU") && t.contains("Nações")).unwrap();
+        assert!(textos[onu + 1].contains("ABNT"), "{textos:?}");
+        assert!(textos.iter().any(|t| t == "A Organização das Nações Unidas (ONU)."), "{textos:?}");
+        // O `\\printacronyms`: o título e as duas em ordem alfabética.
+        let titulo = textos.iter().position(|t| t == "Siglas").unwrap();
+        assert!(textos[titulo + 1].starts_with("ABNT") && textos[titulo + 2].starts_with("ONU"), "{textos:?}");
     }
 
     #[test]

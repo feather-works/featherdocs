@@ -219,8 +219,8 @@
 - [x] `\newacronym{}{}{}` + `\gls` (primeira vez por extenso)
 - [~] `\glsresetall` `\glsunset` `\acrshort` `\acrlong` `\acrfull` (falta `\glsunset`)
 - [x] `acro`: `\DeclareAcronym{}{short=,long=}` + `\ac{}`
-- [~] `\printacronyms` / `\acs` `\acl` `\acf` `\acp` (falta `\printacronyms`)
-- [~] `acronym`: `\acro{}[]{}` `\ac{}` `\acf{}` + ambiente `acronym` (o ambiente `acronym` ainda não vira a lista)
+- [x] `\printacronyms` / `\acs` `\acl` `\acf` `\acp`
+- [x] `acronym`: `\acro{}[]{}` `\ac{}` `\acf{}` + ambiente `acronym`
 - [ ] `\nomenclature{}{}` + `\printnomenclature`
 - [ ] `\listofalgorithms` / `\listoflistings` (lista de códigos)
 - [x] `\tableofcontents*` (sem entrada de si mesmo)
