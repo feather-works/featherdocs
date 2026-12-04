@@ -5,7 +5,7 @@
 //! `every node/.style` e estilos com nome (`estilo/.style`).
 //! Do preâmbulo: os estilos do `\tikzset` (também com parâmetro, `quadrado=#1`), os `pics` e as
 //! variáveis do `\tikzmath`; coordenadas com conta (`(\col+\dist*2,\lin)`).
-//! shortcut: sem `\foreach`, curvas (`to[bend]`, `..controls..`) e `\coordinate`; o que não for lido
+//! shortcut: sem curvas (`to[bend]`, `..controls..`) e `\coordinate`; o que não for lido
 //! vai para o aviso pelo chamador.
 
 use std::collections::HashMap;

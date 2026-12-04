@@ -2034,7 +2034,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..])).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -2661,6 +2661,68 @@ fn xstring(nome: &str, depois: &str) -> Option<Passo> {
         "StrCount" => if g[1].is_empty() { 0 } else { g[0].matches(g[1]).count() }.to_string(),
         _ => g[0].trim().replace(g[1], g[2]),
     };
+    Some(Passo::Trocar(saida, k))
+}
+
+/// `\foreach \x in {1,2,3}{…}` (`pgffor`, também o `1,...,5`) e `\forcsvlist{\cmd}{a,b}` (`etoolbox`):
+/// o corpo repetido para cada item.
+fn laco(nome: &str, depois: &str) -> Option<Passo> {
+    if nome == "forcsvlist" {
+        let (g, k) = grupos(depois, 2)?;
+        let saida: String = g[1].split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| format!("{}{{{x}}}", g[0].trim())).collect();
+        return Some(Passo::Trocar(saida, k));
+    }
+    if nome != "foreach" {
+        return None;
+    }
+    let t = depois.trim_start();
+    let ini = depois.len() - t.len();
+    let (var, a) = t.starts_with('\\').then(|| comando(t))?;
+    let r = t[a..].trim_start();
+    let r = r.strip_prefix("in")?;
+    let mut k = ini + t.len() - r.len();
+    let (lista, b) = grupo(r)?;
+    k += b;
+    let resto = &depois[k..];
+    let sp = resto.len() - resto.trim_start().len();
+    let (corpo, c) = match grupo(&resto[sp..]) {
+        Some((g, c)) => (g, c),
+        None => {
+            let f = resto.find(';')? + 1;
+            (&resto[sp..f], f - sp)
+        }
+    };
+    k += sp + c;
+    let mut itens: Vec<String> = Vec::new();
+    for x in lista.split(',').map(str::trim) {
+        if x == "..." || x == "\\ldots" {
+            itens.push("...".into());
+        } else if itens.last().is_some_and(|u| u == "...") {
+            // `a,b,...,z`: o passo vem dos dois primeiros (ou 1).
+            itens.pop();
+            let (Some(Ok(u)), Ok(fim)) = (itens.last().map(|u| u.parse::<i64>()), x.parse::<i64>()) else { return None };
+            let passo = itens.len().checked_sub(2).and_then(|i| itens[i].parse::<i64>().ok()).map_or(1, |p| u - p).max(1);
+            itens.extend((1..=(fim - u) / passo).map(|j| (u + j * passo).to_string()).take(1000));
+        } else if !x.is_empty() {
+            itens.push(x.to_string());
+        }
+    }
+    let marca = format!("\\{var}");
+    let saida: String = itens.iter().map(|item| {
+        let mut o = String::new();
+        let mut resto = corpo;
+        while let Some(p) = resto.find(&marca) {
+            let depois_da_marca = &resto[p + marca.len()..];
+            o.push_str(&resto[..p]);
+            if depois_da_marca.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                o.push_str(&marca);
+            } else {
+                o.push_str(item);
+            }
+            resto = depois_da_marca;
+        }
+        o + resto
+    }).collect();
     Some(Passo::Trocar(saida, k))
 }
 
@@ -7368,6 +7430,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(tex);
         let t: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>().trim().to_string()).filter(|t| !t.is_empty()).collect();
         assert_eq!(t, ["AfGhIjK", "y"]);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn foreach_e_forcsvlist_repetem_o_corpo() {
+        let tex = "\\documentclass{article}\n\\usepackage{pgffor,etoolbox}\n\\begin{document}\nA\\foreach \\x in {1,2,3}{[\\x]}B\\foreach \\n in {2,4,...,8}{\\n.}C\\forcsvlist{\\textbf}{x,y}D\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.trim(), "A[1][2][3]B2.4.6.8.CxyD");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
