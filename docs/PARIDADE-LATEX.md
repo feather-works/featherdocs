@@ -189,7 +189,7 @@
 ### Notas
 - [x] `\footnote{}` — nota de rodapé numerada
 - [~] `\footnote[n]{}` — número forçado
-- [ ] `\footnotemark` + `\footnotetext{}`
+- [x] `\footnotemark` + `\footnotetext{}` (a nota vai para o lugar da marca; o número entre colchetes não é seguido)
 - [ ] `\thanks{}` fora do título
 - [x] `\footnote` dentro de tabela, `minipage`, título (`\protect`)
 - [x] `\footnote` dentro de `\caption` / `\fbox`

@@ -227,7 +227,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = bibliografia_manual(&corpo_expandido, preambulo);
+    let corpo_expandido = notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo));
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -453,6 +453,50 @@ fn chaves_no_codigo(corpo: &str) -> std::collections::HashSet<String> {
 /// A bibliografia escrita à mão (`\\begin{thebibliography}{9}` com `\\bibitem{chave}`): o título e a lista
 /// numerada [1], [2]…, como o LaTeX compõe; o `\\cite{chave}` dessas chaves vira o número entre colchetes.
 /// shortcut: o texto de cada item fica como o autor escreveu (não vira fonte da bibliografia do documento).
+/// `\footnotemark` … `\footnotetext{…}` (a nota dentro da tabela ou do título, com o texto depois):
+/// cada `\footnotetext` vira a nota no lugar do `\footnotemark` mais antigo ainda sem texto.
+/// shortcut: o número dado (`\footnotemark[3]`) não é seguido; a nota continua a contagem.
+fn notas_separadas(corpo: &str) -> String {
+    let achar = |nome: &str| -> Vec<(usize, usize, Option<String>)> {
+        corpo.match_indices(nome).filter(|(p, _)| !corpo[p + nome.len()..].starts_with(char::is_alphabetic)).map(|(p, _)| {
+            let mut fim = p + nome.len();
+            if corpo[fim..].starts_with('[') {
+                fim += opcional(&corpo[fim..]).map_or(0, |o| o.1);
+            }
+            let texto = (nome == "\\footnotetext").then(|| grupo(&corpo[fim..]).map(|(g, k)| (g.to_string(), k))).flatten();
+            let k = texto.as_ref().map_or(0, |t| t.1);
+            (p, fim + k, texto.map(|t| t.0))
+        }).collect()
+    };
+    let marcas = achar("\\footnotemark");
+    let mut trocas: Vec<(usize, usize, String)> = Vec::new();
+    let mut livres = marcas.iter().peekable();
+    let mut pendentes = std::collections::VecDeque::new();
+    for (p, fim, texto) in achar("\\footnotetext") {
+        let Some(texto) = texto else { continue };
+        while let Some(m) = livres.next_if(|m| m.0 < p) {
+            pendentes.push_back(m);
+        }
+        if let Some(m) = pendentes.pop_front() {
+            trocas.push((m.0, m.1, format!("\\footnote{{{texto}}}")));
+            trocas.push((p, fim, String::new()));
+        }
+    }
+    if trocas.is_empty() {
+        return corpo.to_string();
+    }
+    trocas.sort_by_key(|t| t.0);
+    let mut saida = String::with_capacity(corpo.len());
+    let mut i = 0;
+    for (p, fim, novo) in trocas {
+        saida.push_str(&corpo[i..p]);
+        saida.push_str(&novo);
+        i = fim;
+    }
+    saida.push_str(&corpo[i..]);
+    saida
+}
+
 fn bibliografia_manual(corpo: &str, preambulo: &str) -> String {
     let Some(ini) = corpo.find("\\begin{thebibliography}") else { return corpo.to_string() };
     let Some(fim) = corpo[ini..].find("\\end{thebibliography}").map(|f| ini + f) else { return corpo.to_string() };
@@ -6419,6 +6463,18 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let links: Vec<_> = d.blocos[0].conteudo.textos()[0].iter().filter_map(|t| t.link.clone()).collect();
         // O `\hyperlink` e o `\pageref` levam ao parágrafo do `\hypertarget` e do `\label`.
         assert_eq!(links, vec![format!("#bloco:{alvo}"), format!("#ref:{alvo}:pagina")]);
+    }
+
+    #[test]
+    fn footnotemark_e_footnotetext_viram_uma_nota() {
+        let tex = "\\documentclass{article}\n\\begin{document}\nA\\footnotemark{} e B\\footnotemark.\n\\footnotetext{Primeira.}\n\\footnotetext[9]{Segunda.}\nFim.\n\\end{document}\n";
+        let d = ler(tex);
+        let notas: Vec<_> = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().filter_map(|t| match t.marca.as_deref() {
+            Some(Marca::Nota { texto, .. }) => Some(texto.iter().map(|t| t.texto.as_str()).collect::<String>()),
+            _ => None,
+        }).collect();
+        assert_eq!(notas, ["Primeira.", "Segunda."]);
+        assert!(!d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().any(|t| t.texto.contains("footnote")));
     }
 
     #[test]
