@@ -1408,7 +1408,10 @@ fn fonte_do_argumento<'a>(src: &'a str, comando: &str) -> Option<&'a str> {
     while let Some(p) = src[i..].find(comando) {
         i += p + comando.len();
         if !src[i..].starts_with(|c: char| c.is_ascii_alphabetic()) {
-            return grupo(&src[i..]).map(|(g, _)| g);
+            // `\title[curto]{longo}` (beamer, memoir, KOMA): o longo.
+            let r = &src[i..];
+            let r = opcional(r).filter(|_| r.trim_start().starts_with('[')).map_or(r, |(_, k)| &r[k..]);
+            return grupo(r).map(|(g, _)| g);
         }
     }
     None
@@ -2553,10 +2556,13 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
         "PackageWarning" | "ClassWarning" | "PackageInfo" | "ClassInfo" | "PackageWarningNoLine" => Passo::Pular(grupos(depois, 2)?.1),
         // O `\date{…}` redefine o `\@date` dali em diante (a classe que fez `\def\@date{\today}` antes perde).
         "date" | "title" | "author" => {
-            let (g, k) = grupo(depois)?;
+            let o = opcional(depois).filter(|_| depois.trim_start().starts_with('[')).map_or(0, |o| o.1);
+            let (g, k) = grupo(&depois[o..])?;
             macros.insert(format!("Arroba{nome}"), MacroDef { corpo: g.to_string(), ..MacroDef::default() });
-            Passo::Pular(k)
+            Passo::Pular(o + k)
         }
+        // A capa do `beamer` é a do `\maketitle`.
+        "titlepage" => Passo::Trocar("\\maketitle ".into(), 0),
         // Os ganchos do começo valem como escritos ali (depois do `\begin{document}`, rodam na hora).
         "AtBeginDocument" | "AtEndPreamble" | "AfterEndPreamble" => grupo(depois).map(|(g, k)| Passo::Trocar(g.to_string(), k))?,
         // shortcut: o `\AtEndDocument{…}` é descartado; tratar se aparecer conteúdo visível no fim.
@@ -8262,5 +8268,15 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         let tex = crate::exportar::latex(&d);
         assert!(tex.contains("\\item[{\\textbf{Ex 1:}}] T"), "{tex}");
         assert!(tex.contains("\\item[{a)}] u") && tex.contains("\\item v"), "{tex}");
+    }
+
+    #[test]
+    fn titulo_com_opcional_e_titlepage() {
+        // `\\title[curto]{longo}`: perdia o título inteiro (nas propriedades e no `\\maketitle`).
+        let d = ler("\\documentclass{beamer}\\title[Curto]
+{Longo}\\author[A]{Ana}\\date[d]{Hoje}\\begin{document}\\begin{frame}\\titlepage\\end{frame}\\end{document}");
+        assert_eq!(d.meta.titulo, "Longo");
+        let textos: Vec<String> = d.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
+        assert_eq!(textos[..3], ["Longo".to_string(), "Ana".into(), "Hoje".into()], "{textos:?}");
     }
 }
