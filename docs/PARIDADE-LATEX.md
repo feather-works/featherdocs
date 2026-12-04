@@ -378,8 +378,8 @@
 - [ ] `\char"41` `\symbol{65}` `\textunicode`/`\unichar` (código de caractere)
 - [~] `\today` com `babel` (data por extenso pt-BR)
 - [x] `\selectlanguage{}` `\foreignlanguage{}{}` (babel)
-- [ ] `\datebrazil` `\dateenglish` (babel)
-- [ ] `\textgreek{}` `\textcyrillic{}` `\begin{otherlanguage}` (babel)
+- [x] `\datebrazil` `\dateenglish` (babel) (aceitos; o idioma das datas vem do preâmbulo)
+- [x] `\textgreek{}` `\textcyrillic{}` `\begin{otherlanguage}` (babel)
 - [~] `\begin{hyphenrules}{}`, `\babelhyphenation{}`
 - [x] `\selectlanguage{brazil}` e textos fixos ("Sumário", "Figura")
 - [~] `\captionsbrazil` / `\addto\captionsbrazil{\renewcommand{\figurename}{Fig.}}`

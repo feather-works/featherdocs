@@ -1868,6 +1868,14 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     // As notas na margem do `tufte` e do `marginnote` viram notas de rodapé; os `[…]` são número e deslocamento.
     // shortcut: a nota de margem ganha número como a de rodapé; um tipo de nota sem número, se pedirem.
     macros.entry("sidenote".into()).or_insert_with(|| MacroDef { args: 3, corpo: "\\footnote{#3}".into(), padroes: vec![Some(String::new()), Some(String::new())], fim: None });
+    // `babel`: trocar o idioma das datas e dos títulos não muda o texto aqui (o idioma vem do preâmbulo);
+    // o texto em grego ou cirílico já chega nas letras dele.
+    for nome in ["datebrazil", "datebrazilian", "dateportuguese", "dateenglish", "captionsbrazil", "captionsbrazilian", "captionsportuguese", "captionsenglish"] {
+        macros.entry(nome.into()).or_insert_with(|| curta(""));
+    }
+    for nome in ["textgreek", "textcyrillic", "textlatin"] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "#1".into(), ..MacroDef::default() });
+    }
     macros.entry("marginpar".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\footnote{#2}".into(), padroes: vec![Some(String::new())], fim: None });
     for nome in ["reversemarginpar", "normalmarginpar"] {
         macros.entry(nome.into()).or_insert_with(|| curta(""));
@@ -6998,6 +7006,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler(tex);
         let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t, "documento outro igual sim nome site");
+    }
+
+    #[test]
+    fn datas_e_alfabetos_do_babel() {
+        let l = ler_com_avisos("\\documentclass{article}\n\\usepackage[greek,brazil]{babel}\n\\begin{document}\n\\datebrazil\\captionsbrazil Palavra \\textgreek{λόγος}.\n\\end{document}\n");
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.trim(), "Palavra λόγος.");
+        assert!(!l.avisos.iter().any(|a| a.nome.contains("date") || a.nome.contains("textgreek")), "{:?}", l.avisos);
     }
 
     #[test]
