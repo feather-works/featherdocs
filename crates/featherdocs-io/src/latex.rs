@@ -272,7 +272,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = pacotes::hangparas(&pacotes::alltt(&pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo)))))));
+    let corpo_expandido = pacotes::tabulary(&pacotes::hangparas(&pacotes::alltt(&pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo))))))));
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -7014,6 +7014,13 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.trim(), "Palavra λόγος.");
         assert!(!l.avisos.iter().any(|a| a.nome.contains("date") || a.nome.contains("textgreek")), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn tabulary_vira_tabularx() {
+        let d = ler("\\documentclass{article}\n\\usepackage{tabulary}\n\\begin{document}\n\\begin{tabulary}{\\linewidth}{|L|C|R|}\n\\hline\nTexto longo & meio & 10 \\\\\n\\hline\n\\end{tabulary}\n\\end{document}\n");
+        let b = d.blocos.iter().find(|b| matches!(b.conteudo, Conteudo::Tabela { .. })).expect("tabela");
+        assert!(b.latex.starts_with("|X|c|r|"), "{}", b.latex);
     }
 
     #[test]

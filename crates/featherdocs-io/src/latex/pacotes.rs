@@ -747,3 +747,23 @@ pub(super) fn hangparas(corpo: &str) -> String {
     }
     saida
 }
+
+/// `tabulary{largura}{LCRJ}`: vira um `tabularx` da mesma largura; `L` e `J` quebram linha (`X`), `C` e `R`
+/// ficam `c` e `r`.
+/// shortcut: o `tabulary` divide a largura pelo tamanho do texto de cada coluna; aqui as `X` dividem igual.
+pub(super) fn tabulary(corpo: &str) -> String {
+    let abre = "\\begin{tabulary}";
+    let mut saida = corpo.to_string();
+    while let Some(i) = saida.find(abre) {
+        let depois = i + abre.len();
+        let Some(((largura, spec), k)) = grupo(&saida[depois..]).and_then(|(l, a)| grupo(&saida[depois + a..]).map(|(s, b)| ((l.to_string(), s.to_string()), a + b))) else { break };
+        let spec: String = spec.chars().map(|c| match c {
+            'L' | 'J' => 'X',
+            'C' => 'c',
+            'R' => 'r',
+            _ => c,
+        }).collect();
+        saida.replace_range(i..depois + k, &format!("\\begin{{tabularx}}{{{largura}}}{{{spec}}}"));
+    }
+    saida.replace("\\end{tabulary}", "\\end{tabularx}")
+}

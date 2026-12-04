@@ -606,7 +606,7 @@
 - [x] `colortbl`: `\arrayrulecolor{cor}` `\doublerulesep` `\hline` colorida
 - [~] `tabularx`: coluna `X` com largura total
 - [x] `tabularx`: `\raggedright\arraybackslash` na coluna `X` · `\newcolumntype{Y}{>{\centering\arraybackslash}X}`
-- [ ] `tabulary`: colunas `L C R J`
+- [x] `tabulary`: colunas `L C R J` (vira `tabularx`: `L`/`J` quebram linha, a largura é dividida igual)
 - [x] `longtable` (quebra entre páginas)
 - [~] `longtable`: `\endfirsthead` `\endhead` `\endfoot` `\endlastfoot` (cabeçalho repetido)
 - [x] `longtable`: `\caption` e `\label` dentro da tabela · `\caption*`
