@@ -1795,6 +1795,12 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     // `\\rotatebox[origin=c]{90}{…}` e `\\resizebox{larg}{alt}{…}`: o conteúdo no tamanho e na direção dele
     // (uma tabela larga cabe pela largura das colunas; o texto girado fica deitado).
     // shortcut: o giro e a escala não são desenhados; fazer quando o motor tiver caixa girada.
+    // `rotating`: a tabela e a figura deitadas saem em pé, como as comuns.
+    for (amb, como) in [("sidewaystable", "table"), ("sidewaysfigure", "figure")] {
+        macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { corpo: format!("\\begin{{{como}}}"), fim: Some(format!("\\end{{{como}}}")), ..MacroDef::default() });
+    }
+    // `subfig`: o `\\subfloat[legenda]{…}` é uma `subfigure` de meia largura, com a legenda "(a) …" embaixo.
+    macros.entry("subfloat".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{subfigure}{0.48\\textwidth}\\centering #2\\caption{#1}\\end{subfigure}".into(), padroes: vec![Some(String::new())], fim: None });
     macros.entry("rotatebox".into()).or_insert_with(|| MacroDef { args: 3, corpo: "#3".into(), padroes: vec![Some(String::new())], fim: None });
     macros.entry("resizebox".into()).or_insert_with(|| MacroDef { args: 3, corpo: "#3".into(), ..MacroDef::default() });
     macros.entry("epigraph".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{flushright}#1\\par #2\\end{flushright}".into(), ..MacroDef::default() });
@@ -6682,6 +6688,18 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         assert!(d.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Tabela { .. })), "{textos:?}");
         assert!(d.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Imagem { .. })), "{textos:?}");
         assert!(!textos.iter().any(|t| t.contains("textwidth") || t.contains('!')), "{textos:?}");
+    }
+
+    #[test]
+    fn sidewaystable_e_subfloat() {
+        let tex = "\\documentclass{article}\n\\usepackage{rotating,subfig,graphicx}\n\\begin{document}\n\\begin{sidewaystable}\n\\centering\n\\begin{tabular}{cc}\na & b \\\\\nc & d \\\\\n\\end{tabular}\n\\caption{Larga}\n\\end{sidewaystable}\n\\begin{figure}\n\\subfloat[Antes]{\\includegraphics{a.png}}\n\\subfloat[Depois]{\\includegraphics{b.png}}\n\\caption{Duas}\n\\end{figure}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let d = &l.documento;
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        assert!(d.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Tabela { .. })), "{textos:?}");
+        assert_eq!(d.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Imagem { .. })).count(), 2, "{textos:?}");
+        assert!(textos.iter().any(|t| t.contains("(a) Antes")) && textos.iter().any(|t| t.contains("(b) Depois")), "{textos:?}");
+        assert!(!textos.iter().any(|t| t.contains("sideways")), "{textos:?} {:?}", l.avisos);
     }
 
     #[test]

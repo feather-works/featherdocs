@@ -484,7 +484,7 @@
 - [ ] `\pdfpagewidth` `\pdfpageheight` `\pdfminorversion` `\pdfcompresslevel`
 - [ ] `lscape` — `landscape` (ambiente, página girada)
 - [ ] `pdflscape` — página em paisagem no PDF
-- [ ] `rotating` — `sidewaystable` `sidewaysfigure` `\rotatebox` `turn`
+- [~] `rotating` — `sidewaystable` `sidewaysfigure` `\rotatebox` `turn` (saem em pé; falta `turn`)
 - [ ] `\textheight` + `\topmargin` clássicos
 
 ### Colunas
@@ -679,7 +679,7 @@
 - [~] `caption`: `\captionof{}` · `\ContinuedFloat` · `\bothIfFirst` · `\clearcaptionsetup`
 - [x] `subcaption`: `subfigure` + `\caption` + legenda geral (a) (b)
 - [x] `subcaption`: `subtable` · `\subcaptionbox` · `\subref{}`
-- [ ] `subfig`: `\subfloat[legenda]{\includegraphics{}}`
+- [x] `subfig`: `\subfloat[legenda]{\includegraphics{}}`
 - [ ] `subfigure` (antigo): `\subfigure[]{}`
 - [~] `wrapfig`: `\begin{wrapfigure}{r}{5cm}` (texto em volta)
 - [~] `wrapfig`: `wraptable` · `\wrapoverhang` · `\intextsep` · `[l]` `[r]` `[i]` `[o]`
