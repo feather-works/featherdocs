@@ -272,7 +272,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo))));
+    let corpo_expandido = pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo)))));
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -3268,7 +3268,13 @@ impl Inline<'_> {
     /// Versalete: as minúsculas viram maiúsculas menores (80%).
     fn versalete(&mut self, arg: &str) {
         let n = self.saida.len();
+        let ja = self.saida.last().map_or(0, |t| t.texto.len());
         self.corre(arg);
+        // O texto do argumento pode ter sido colado no último trecho de antes ("Ver " + "Souza"): separa.
+        if let Some(t) = n.checked_sub(1).and_then(|i| self.saida.get_mut(i)).filter(|t| t.texto.len() > ja) {
+            let novo = Trecho { texto: t.texto.split_off(ja), ..t.clone() };
+            self.saida.insert(n, novo);
+        }
         let novos: Vec<Trecho> = self.saida.drain(n..).collect();
         for t in novos {
             if t.marca.is_some() || t.estilo & MATEMATICA != 0 {
@@ -5907,7 +5913,8 @@ mod testes {
         let l = ler_na_pasta("\\documentclass{article}\\begin{document}\nUm\\sidenote{lado} dois\\marginnote[-1cm]{margem} \\newthought{Assim} \\Verb|\\x%y| fim.\n\n{\\ABNTEXchapterfont\\large Autor}\n\\end{document}", None);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
         let t = l.documento.blocos[0].conteudo.textos()[0];
-        assert_eq!(texto_puro(t), "Um dois Assim \\x%y fim.");
+        // O `\newthought` é versalete: as minúsculas saem em maiúsculas menores.
+        assert_eq!(texto_puro(t), "Um dois ASSIM \\x%y fim.");
         assert_eq!(t.iter().filter(|x| matches!(x.marca.as_deref(), Some(Marca::Nota { .. }))).count(), 2, "as duas notas de margem");
     }
 
@@ -6848,6 +6855,17 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let t: String = trechos.iter().map(|t| t.texto.as_str()).collect();
         assert!(t.starts_with('E') && t.to_lowercase().starts_with("era uma vez um rei"), "{t}");
         assert!(trechos[0].fmt.tamanho > trechos.last().unwrap().fmt.tamanho, "{trechos:?}");
+    }
+
+    #[test]
+    fn scshape_no_grupo_vira_versalete() {
+        let tex = "\\documentclass{article}\n\\begin{document}\nVer {\\scshape Silva} e \\textsc{Souza}.\n\\end{document}\n";
+        let d = ler(tex);
+        let trechos: Vec<_> = d.blocos[0].conteudo.textos().into_iter().flatten().collect();
+        let tamanho = |texto: &str| trechos.iter().find(|t| t.texto == texto).map(|t| t.fmt.tamanho);
+        // As duas formas dão o mesmo desenho: as minúsculas em maiúsculas menores.
+        assert!(tamanho("ILVA").is_some() && tamanho("ILVA") == tamanho("OUZA"), "{trechos:?}");
+        assert!(!trechos.iter().any(|t| t.texto.contains("scshape")));
     }
 
     #[test]

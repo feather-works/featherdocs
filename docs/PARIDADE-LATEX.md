@@ -252,7 +252,7 @@
 - [x] `\mdseries`
 - [x] `\itshape`
 - [x] `\slshape`
-- [ ] `\scshape` (versalete)
+- [~] `\scshape` (versalete) (dentro de grupo; solto no ambiente fica sem efeito)
 - [x] `\upshape`
 - [x] `\ttfamily`
 - [x] `\sffamily`

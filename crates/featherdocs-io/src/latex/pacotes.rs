@@ -661,3 +661,33 @@ pub(super) fn tabbing(corpo: &str) -> String {
     }
     saida
 }
+
+/// O `\\scshape` (versalete como declaração) vale até o fim do grupo: `{\\scshape texto}` vira
+/// `{\\textsc{texto}}`, que o leitor já desenha.
+/// shortcut: o `\\scshape` fora de grupo (no ambiente inteiro) fica sem efeito.
+pub(super) fn scshape(corpo: &str) -> String {
+    let nome = "\\scshape";
+    let mut saida = corpo.to_string();
+    let mut de = 0;
+    while let Some(p) = saida[de..].find(nome).map(|p| de + p) {
+        let inicio = p + nome.len();
+        if saida[inicio..].starts_with(char::is_alphabetic) {
+            de = inicio;
+            continue;
+        }
+        // O fim do grupo em volta: a `}` que fecha antes de abrir outra.
+        let mut prof = 0i32;
+        let fim = saida[inicio..].char_indices().find_map(|(i, c)| {
+            prof += i32::from(c == '{') - i32::from(c == '}');
+            (prof < 0).then_some(inicio + i)
+        });
+        let Some(fim) = fim else {
+            de = inicio;
+            continue;
+        };
+        let novo = format!("\\textsc{{{}}}", saida[inicio..fim].trim_start());
+        saida.replace_range(p..fim, &novo);
+        de = p + novo.len();
+    }
+    saida
+}
