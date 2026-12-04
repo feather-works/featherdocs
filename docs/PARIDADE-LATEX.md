@@ -278,7 +278,7 @@
 - [~] `\fontseries` `\fontshape` `\fontfamily` `\fontencoding` + `\selectfont`
 - [~] `\relsize{}` / `\larger` `\smaller` (`relsize`) — aceitos sem aviso; o corpo relativo não é aplicado
 - [~] `\resizebox{}{}{}` (texto) (o conteúdo sai no tamanho dele)
-- [ ] `\scalebox{}{}`
+- [~] `\scalebox{}{}` — o texto no tamanho dele (o fator vale para o `\tikz`); `[v]` aceito
 - [~] `\rotatebox{}{}` (o conteúdo sai sem girar)
 - [~] `\mathversion` / `\boldmath` (texto em fórmula)
 
@@ -482,14 +482,14 @@
 - [~] `\setmarginsrb` (`vmargin`)
 - [~] `\paperwidth` / `\setlength{\paperwidth}{…}`
 - [~] `\pdfpagewidth` `\pdfpageheight` `\pdfminorversion` `\pdfcompresslevel` (no meio do texto: aceitos, o valor não sai como texto; não mudam a página)
-- [ ] `lscape` — `landscape` (ambiente, página girada)
+- [~] `lscape` — `landscape` (ambiente, página girada) — o conteúdo sai, sem girar a página
 - [ ] `pdflscape` — página em paisagem no PDF
 - [~] `rotating` — `sidewaystable` `sidewaysfigure` `\rotatebox` `turn` (saem em pé; falta `turn`)
 - [ ] `\textheight` + `\topmargin` clássicos
 
 ### Colunas
 - [ ] `multicols` — `\begin{multicols}{2}`
-- [ ] `multicols*` (balanceamento) · `\columnbreak` · `\columnsep` · `\columnseprule`
+- [~] `multicols*` (balanceamento) · `\columnbreak` · `\columnsep` · `\columnseprule` — aceitos sem aviso; a quebra de coluna não é forçada
 - [~] `\multicolsep` `\premulticols` `\postmulticols` `\raggedcolumns` (no meio do texto: aceitos, o valor não sai como texto; não mudam a página)
 - [~] `\twocolumn` / `\onecolumn` / `\columnwidth`
 - [x] `\begin{multicols}` com título largo `\begin{multicols}{2}[\section{T}]`
@@ -531,7 +531,7 @@
 ### Citações e blocos de texto
 - [x] `quote`
 - [x] `quotation` (com recuo de parágrafo)
-- [ ] `verse` (poema, `\\` e `\\!`)
+- [x] `verse` (poema, `\\` e `\\!`) — vira citação com uma linha por verso
 - [x] `center` / `flushleft` / `flushright`
 - [x] `abstract` (resumo)
 - [ ] `titlepage`
@@ -560,7 +560,7 @@
 - [~] `\lstinline{}` / `\lstinline|…|`
 - [x] `\begin{lstlisting}`
 - [x] `\mintinline{}{}` / `\begin{minted}{linguagem}`
-- [ ] `\texttt{}` com caracteres especiais e `\detokenize`
+- [x] `\texttt{}` com caracteres especiais e `\detokenize`
 - [x] `alltt` (`alltt`)
 - [x] `\begin{lstlisting}[language=Python]` com linguagem
 

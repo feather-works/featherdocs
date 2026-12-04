@@ -67,7 +67,7 @@ impl Inline<'_> {
             }
             // Texto como está (`amsmath`, `\mbox`): o argumento sai no estilo em volta.
             // `\so{…}` (letras espaçadas do `soul`) e `\textlarger{…}` (`relsize`): o texto, sem o efeito.
-            "text" | "mbox" | "textrm" | "textnormal" | "textup" | "makebox" | "so" | "textlarger" | "textsmaller" => {
+            "text" | "mbox" | "textrm" | "textnormal" | "textup" | "makebox" | "so" | "textlarger" | "textsmaller" | "detokenize" => {
                 let (arg, k) = grupo(depois)?;
                 self.grupo(arg);
                 Some(k)

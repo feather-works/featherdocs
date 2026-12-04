@@ -2428,6 +2428,12 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
         "AtBeginDocument" | "AtEndPreamble" | "AfterEndPreamble" => grupo(depois).map(|(g, k)| Passo::Trocar(g.to_string(), k))?,
         // shortcut: o `\AtEndDocument{…}` é descartado; tratar se aparecer conteúdo visível no fim.
         "AtEndDocument" => Passo::Pular(grupo(depois)?.1),
+        // `\scalebox{h}[v]{…}`: a escala vertical à parte não muda o texto.
+        "scalebox" => {
+            let (f, a) = grupo(depois)?;
+            let (_, b) = opcional(&depois[a..]).filter(|_| depois[a..].starts_with('['))?;
+            Passo::Trocar(format!("\\scalebox{{{f}}}"), a + b)
+        }
         "advance" => {
             let (_, k) = alvo(depois)?;
             Passo::Pular(k + valor_tex(&depois[k..])?)
@@ -3104,7 +3110,12 @@ impl Inline<'_> {
     /// `\\`, `\hspace`, `\vspace`, `\setlength`: quantos bytes depois do nome o comando consumiu.
     fn espacamento(&mut self, nome: &str, depois: &str) -> Option<usize> {
         if matches!(nome, "\\" | "newline" | "linebreak") {
-            let k = opcional(depois).map_or(0, |(_, len)| len);
+            let mut k = opcional(depois).map_or(0, |(_, len)| len);
+            // `\\!` no fim do verso (`verse`): o fim da estrofe, não um "!".
+            let resto = depois.get(k + 1..).unwrap_or("").trim_start_matches([' ', '\t']);
+            if nome == "\\" && depois[k..].starts_with('!') && (resto.is_empty() || resto.starts_with('\n')) {
+                k += 1;
+            }
             // A quebra de linha fica no parágrafo (Shift+Enter); a do começo ou do fim o `aparar` tira.
             if let Some(u) = self.saida.last_mut() {
                 let a = u.texto.trim_end_matches(' ').len();
@@ -3250,7 +3261,7 @@ impl Inline<'_> {
             "quad" | "qquad" | " " | "," | ";" | "!" | ":" | "enspace" | "thinspace" => " ",
             "hfill" | "hfil" | "hrulefill" | "dotfill" => "\t",
             "&" | "%" | "$" | "#" | "_" | "{" | "}" => nome,
-            "noindent" | "indent" | "centering" | "raggedright" | "raggedleft" | "par" | "label" | "protect" | "relax" | "strut" | "null" | "nobreak" | "/" | "vrule" => "",
+            "noindent" | "indent" | "centering" | "raggedright" | "raggedleft" | "par" | "label" | "protect" | "relax" | "strut" | "null" | "nobreak" | "/" | "vrule" | "columnbreak" => "",
             _ => SIMBOLOS_DE_TEXTO.iter().find(|(n, _)| *n == nome)?.1,
         };
         if t == "\t" {
@@ -5500,7 +5511,7 @@ impl Analisador<'_> {
             // `\begin{otherlanguage}{english}` (`babel`): o `{english}` não é texto.
             "otherlanguage" => self.outro_idioma(corpo),
             // Os capítulos de dentro ganham o "APÊNDICE A –" depois (`apendices_do_abntex2`).
-            "apendicesenv" | "anexosenv" | "featherbloco" | "sloppypar" => self.ambiente_simples(corpo),
+            "apendicesenv" | "anexosenv" | "featherbloco" | "sloppypar" | "landscape" => self.ambiente_simples(corpo),
             // `comment` (pacote `comment`): texto escondido de propósito.
             "comment" => {}
             _ => self.ambiente_extra(base, corpo),
@@ -7235,6 +7246,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let t: String = l.documento.blocos[0].conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.trim(), "Ahttp://x.com/a%20bBdE");
         assert!(l.documento.blocos.iter().any(|b| matches!(&b.conteudo, Conteudo::Tabela { linhas, .. } if linhas.len() == 2)));
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn scalebox_verse_e_colunas_sem_sobras() {
+        let tex = "\\documentclass{article}\n\\usepackage{graphicx,multicol,lscape}\n\\begin{document}\nA\\scalebox{1}[2]{k}L\\detokenize{e_f}G\\columnbreak H\n\\begin{verse}\num\\\\\ndois\\\\!\n\\end{verse}\n\\begin{landscape}\nP\n\\end{landscape}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>()).filter(|t| !t.is_empty()).collect();
+        assert_eq!(t, ["AkLe_fG H", "um\u{2028}dois", "P"]);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
