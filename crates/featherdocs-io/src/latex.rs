@@ -2654,6 +2654,8 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
         // `\rule[elevação]{l}{a}`: a elevação não muda o traço no FeatherDocs.
         "rule" if depois.starts_with('[') => Passo::Trocar("\\rule".into(), opcional(depois)?.1),
         // `\pagebreak[2]`: a força da sugestão não muda a quebra; `\nopagebreak`/`\nolinebreak` somem.
+        // shortcut: `\footnote[3]{…}` sai com o número da vez (o `[3]` não é guardado); guardar se aparecer nota numerada à mão.
+        "footnote" | "endnote" if depois.starts_with('[') => Passo::Trocar(format!("\\{nome}"), opcional(depois)?.1),
         "pagebreak" if depois.starts_with('[') => Passo::Trocar("\\pagebreak".into(), opcional(depois)?.1),
         "nopagebreak" | "nolinebreak" => Passo::Pular(opcional(depois).filter(|_| depois.starts_with('[')).map_or(0, |o| o.1)),
         "lipsum" => {
@@ -3697,6 +3699,13 @@ impl Inline<'_> {
             "abnTeX" => "abnTeX2",
             "S" => "§",
             "copyright" => "©",
+            "texttrademark" => "™",
+            "textregistered" => "®",
+            "P" | "textparagraph" => "¶",
+            "dag" | "textdagger" => "†",
+            "ddag" | "textdaggerdbl" => "‡",
+            "LaTeXe" => "LaTeX2ε",
+            "XeLaTeX" | "LuaLaTeX" | "XeTeX" | "LuaTeX" | "BibTeX" | "pdfLaTeX" => nome,
             "textbackslash" => "\\",
             "textbullet" => "•",
             "ae" => "æ",
@@ -8528,5 +8537,15 @@ a\todo{fazer} b
         let l = ler_com_avisos(r"\documentclass{article}\usepackage{glossaries}\newacronym{uf}{UF}{Univ Fed}\begin{document}\glsentrytext{uf}, \glsentrylong{uf}, \gls{uf}\end{document}");
         assert!(matches!(&l.documento.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "UF, Univ Fed, Univ Fed (UF)"), "{:?}", l.documento.blocos[0].conteudo);
         assert!(l.avisos.iter().all(|a| !a.nome.starts_with('\\')), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn simbolos_nota_com_numero_e_mintinline() {
+        let l = ler_com_avisos(r"\documentclass{article}\begin{document}a\footnote[3]{nota} \texttrademark\textregistered\P\dag\ddag{} \LaTeXe{} \BibTeX{} \textls{ls}\lsstyle{} \mintinline{c}{x[0]} \mintinline{py}|y|\end{document}");
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
+        let t: String = texto.iter().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t, "a\u{fffc} ™®¶†‡ LaTeX2ε BibTeX ls x[0] y", "{texto:?}");
+        assert!(texto.iter().any(|t| matches!(t.marca.as_deref(), Some(Marca::Nota { .. }))));
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }

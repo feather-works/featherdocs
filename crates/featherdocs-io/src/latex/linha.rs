@@ -76,7 +76,7 @@ impl Inline<'_> {
             }
             // Texto como está (`amsmath`, `\mbox`): o argumento sai no estilo em volta.
             // `\so{…}` (letras espaçadas do `soul`) e `\textlarger{…}` (`relsize`): o texto, sem o efeito.
-            "text" | "mbox" | "textrm" | "textnormal" | "textup" | "reflectbox" | "so" | "textlarger" | "textsmaller" | "detokenize" => {
+            "text" | "mbox" | "textrm" | "textnormal" | "textup" | "reflectbox" | "so" | "textlarger" | "textsmaller" | "detokenize" | "textls" => {
                 let (arg, k) = grupo(depois)?;
                 self.grupo(arg);
                 Some(k)
@@ -89,7 +89,9 @@ impl Inline<'_> {
             }
             // `relsize`: o corpo relativo não é aplicado (o `{n}` não é texto).
             "relsize" => Some(grupo(depois)?.1),
-            "larger" | "smaller" => Some(0),
+            "larger" | "smaller" | "lsstyle" => Some(0),
+            // `\mintinline[opções]{linguagem}{código}` (ou `|código|`): o código como está.
+            "mintinline" => self.mintinline(depois),
             // `\colorbox{fundo}{texto}`/`\fcolorbox{moldura}{fundo}{texto}` no meio da linha: o texto
             // realçado na cor do fundo (sem a moldura).
             "colorbox" | "fcolorbox" => {
@@ -123,6 +125,21 @@ impl Inline<'_> {
             }
             _ => None,
         }
+    }
+
+    fn mintinline(&mut self, depois: &str) -> Option<usize> {
+        let k = opcional(depois).filter(|_| depois.starts_with('[')).map_or(0, |o| o.1);
+        let k = k + grupo(&depois[k..])?.1;
+        let r = &depois[k..];
+        let (codigo, n) = match r.chars().next()? {
+            '{' => grupo(r)?,
+            c => {
+                let f = r[c.len_utf8()..].find(c)?;
+                (&r[c.len_utf8()..c.len_utf8() + f], f + 2 * c.len_utf8())
+            }
+        };
+        self.texto(codigo, super::CODIGO);
+        Some(k + n)
     }
 
     /// O texto de uma caixa depois dos `[…]` (e da `{largura}` do `\parbox`).
