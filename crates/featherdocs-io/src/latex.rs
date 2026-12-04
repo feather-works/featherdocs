@@ -1974,7 +1974,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -2324,6 +2324,24 @@ fn lipsum(n: usize) -> String {
 
 /// Os comandos do `etoolbox`/`ifthen`/`lipsum`, as atribuições do TeX e os erros de pacote, que mudam
 /// o texto antes da leitura. `depois` é o que vem logo depois do comando.
+/// `\\IfValueTF{#1}{sim}{não}`, `\\IfNoValueTF`, `\\IfBlankTF` (e as formas `T`/`F` de um ramo só) do
+/// `xparse`. O `o` sem valor chega vazio (ver `especificacao_xparse`): vazio = sem valor.
+fn condicional_xparse(nome: &str, depois: &str) -> Option<Passo> {
+    let resto = nome.strip_prefix("If")?;
+    let (teste, ramos) = ["NoValue", "Value", "Blank"].iter().find_map(|t| resto.strip_prefix(t).map(|r| (*t, r)))?;
+    if !matches!(ramos, "TF" | "T" | "F") {
+        return None;
+    }
+    let (arg, mut k) = grupo(depois)?;
+    let (sim, a) = if ramos.contains('T') { grupo(&depois[k..])? } else { ("", 0) };
+    k += a;
+    let (nao, b) = if ramos.contains('F') { grupo(&depois[k..])? } else { ("", 0) };
+    k += b;
+    let vazio = arg.trim().is_empty();
+    let verdade = if teste == "Value" { !vazio } else { vazio };
+    Some(Passo::Trocar(if verdade { sim } else { nao }.to_string(), k))
+}
+
 fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, decidir: bool) -> Option<Passo> {
     let alvo = |t: &str| -> Option<(String, usize)> {
         let s = t.trim_start();
@@ -6744,6 +6762,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert!(t.starts_with("Olá, Ana! Olá, Bia? []x [a]y"), "{t}");
         assert!(t.contains("Dica:") && t.contains("meio") && t.contains("fim"), "{t}");
+    }
+
+    #[test]
+    fn ifvaluetf_do_xparse() {
+        let tex = "\\documentclass{article}\n\\NewDocumentCommand{\\fig}{o m}{#2\\IfValueTF{#1}{ (#1)}{ sem}\\IfNoValueT{#1}{!}\\IfBlankF{#2}{.}}\n\\begin{document}\n\\fig{A} \\fig[x]{B}\n\\end{document}\n";
+        let d = ler(tex);
+        let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t, "A sem!. B (x).");
     }
 
     #[test]

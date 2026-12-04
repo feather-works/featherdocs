@@ -787,7 +787,7 @@
 - [~] Macro com `\xspace` (`xspace`)
 - [x] `\NewDocumentCommand{\cmd}{m o}{…}` (xparse)
 - [~] `\NewDocumentEnvironment` · `\RenewDocumentCommand` · `\ProvideDocumentCommand` · `\DeclareDocumentCommand` · tipos `s m o O{} d<> v` (tipos `m o O{}`; com `s`, `d`, `v` a macro não é definida)
-- [ ] `\NewExpandableDocumentCommand` · `\IfBooleanTF` · `\IfValueTF` · `\IfNoValueTF` · `\IfBlankTF`
+- [~] `\NewExpandableDocumentCommand` · `\IfBooleanTF` · `\IfValueTF` · `\IfNoValueTF` · `\IfBlankTF` (`\IfValueTF` `\IfNoValueTF` `\IfBlankTF` e formas T/F; falta `\IfBooleanTF`)
 - [~] `\newrobustcmd` (etoolbox) · `\robustify` · `\preto` `\apptocmd` `\patchcmd` `\pretocmd` `\csdef` `\csuse` `\ifdef` `\ifundef` `\ifstrequal` `\ifblank`
 - [ ] `\ifthenelse{cond}{sim}{não}` (ifthen)
 - [ ] `\ifthenelse` com `\equal{}{}` `\isodd{}` `\lengthtest{}` `\boolean{}` `\and` `\or` `\not`
