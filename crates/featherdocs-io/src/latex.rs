@@ -2670,6 +2670,7 @@ fn xstring(nome: &str, depois: &str) -> Option<Passo> {
         "StrChar" => fatia(num(1).saturating_sub(1), num(1)),
         "StrDel" => g[0].trim().replace(g[1], ""),
         "StrCount" => if g[1].is_empty() { 0 } else { g[0].matches(g[1]).count() }.to_string(),
+        _ if g[1].is_empty() => g[0].trim().to_string(),
         _ => g[0].trim().replace(g[1], g[2]),
     };
     Some(Passo::Trocar(saida, k))
@@ -2711,8 +2712,8 @@ fn laco(nome: &str, depois: &str) -> Option<Passo> {
         } else if itens.last().is_some_and(|u| u == "...") {
             // `a,b,...,z`: o passo vem dos dois primeiros (ou 1).
             itens.pop();
-            let (Some(Ok(u)), Ok(fim)) = (itens.last().map(|u| u.parse::<i64>()), x.parse::<i64>()) else { return None };
-            let passo = itens.len().checked_sub(2).and_then(|i| itens[i].parse::<i64>().ok()).map_or(1, |p| u - p).max(1);
+            let (Some(Ok(u)), Ok(fim)) = (itens.last().map(|u| u.parse::<i128>()), x.parse::<i128>()) else { return None };
+            let passo = itens.len().checked_sub(2).and_then(|i| itens[i].parse::<i128>().ok()).map_or(1, |p| u - p).max(1);
             itens.extend((1..=(fim - u) / passo).map(|j| (u + j * passo).to_string()).take(1000));
         } else if !x.is_empty() {
             itens.push(x.to_string());
@@ -2792,7 +2793,8 @@ fn ramo_do_if(texto: &str, inicio: usize, verdade: bool) -> Option<(String, usiz
     while j < texto.len() {
         if texto[j..].starts_with('\\') {
             let (n, k) = comando(&texto[j..]);
-            if n.starts_with("if") && n != "ifthenelse" {
+            // `\ifdefempty{…}`, `\iflanguage{…}`, `\ifthenelse{…}`: testes com argumentos, sem `\fi`.
+            if n.starts_with("if") && !texto[j + k..].starts_with('{') {
                 prof += 1;
             } else if n == "fi" {
                 if prof == 0 {
@@ -7480,6 +7482,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         assert!(t.starts_with("AB"), "{t}");
         assert_eq!(l.documento.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Imagem { .. })).count(), 2);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn testes_com_argumentos_dentro_de_if_e_lacos_grandes() {
+        let tex = "\\documentclass{article}\n\\usepackage[brazilian]{babel}\n\\usepackage{etoolbox,xstring,pgffor}\n\\begin{document}\nA\\iftrue B\\iflanguage{brazilian}{C}{D}\\ifdefempty{\\x}{E}{F}\\else G\\fi H\\StrSubstitute{ab}{}{X}I\\foreach \\n in {-9223372036854775808,...,9223372036854775807}{}J\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.split_whitespace().collect::<String>(), "ABCEHabIJ");
     }
 
     #[test]
