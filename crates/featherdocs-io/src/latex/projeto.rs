@@ -128,7 +128,18 @@ fn principal(arquivos: &HashMap<String, Vec<u8>>) -> Option<String> {
 pub(super) fn incluir(fonte: &str, arquivos: Arquivos, coletor: &Coletor, nivel: u8) -> String {
     let mut saida = String::with_capacity(fonte.len());
     let mut resto = fonte;
-    while let Some((i, n)) = ["\\input", "\\include", "\\lstinputlisting", "\\csvautotabular", "\\csvautobooktabular"].iter().filter_map(|c| resto.find(c).map(|i| (i, c.len()))).min() {
+    const COMANDOS: [&str; 5] = ["\\input", "\\include", "\\lstinputlisting", "\\csvautotabular", "\\csvautobooktabular"];
+    // A próxima posição (no `fonte`) de cada comando, buscada de novo só quando o texto passou dela:
+    // buscar todos no resto a cada volta deixava quadrático o texto com muitos `\includegraphics`.
+    let mut proximo = COMANDOS.map(|c| fonte.find(c));
+    loop {
+        let base = fonte.len() - resto.len();
+        for (p, c) in proximo.iter_mut().zip(COMANDOS) {
+            if p.is_some_and(|a| a < base) {
+                *p = resto.find(c).map(|i| base + i);
+            }
+        }
+        let Some((i, n)) = proximo.iter().zip(COMANDOS).filter_map(|(p, c)| p.map(|a| (a - base, c.len()))).min() else { break };
         // O `\\include` de um exemplo em `verbatim` ou numa linha comentada (`% \\input{x}`) fica como está.
         if let Some(k) = trecho_literal_antes(resto, i) {
             saida.push_str(&resto[..k]);

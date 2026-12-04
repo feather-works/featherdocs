@@ -7913,5 +7913,11 @@ Texto.
         let d = ler(&format!("\\begin{{document}}{x}\\end{{document}}"));
         assert!(t0.elapsed() < std::time::Duration::from_secs(5), "{:?}", t0.elapsed());
         assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.len()).sum::<usize>() == x.len() - 1));
+        // E cada `\includegraphics` buscava de novo os `\input`/`\lstinputlisting` no resto do texto.
+        let f = "\\includegraphics{a.png}\n\n".repeat(20_000);
+        let t0 = std::time::Instant::now();
+        let d = ler(&format!("\\begin{{document}}{f}\\end{{document}}"));
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "{:?}", t0.elapsed());
+        assert_eq!(d.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Imagem { .. })).count(), 20_000);
     }
 }
