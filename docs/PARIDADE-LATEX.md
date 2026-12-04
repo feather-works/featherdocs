@@ -452,9 +452,9 @@
 - [~] `\textwidth` `\linewidth` `\columnwidth` `\paperwidth` `\textheight` `\paperheight`
 - [ ] `\baselineskip` `\baselinestretch` `\lineskip` `\lineskiplimit`
 - [~] `\parsep` `\itemsep` `\topsep` `\partopsep` `\labelsep` `\labelwidth` `\leftmargin`
-- [ ] `\evensidemargin` `\oddsidemargin` `\topmargin` `\headheight` `\headsep` `\footskip` `\marginparwidth`
+- [~] `\evensidemargin` `\oddsidemargin` `\topmargin` `\headheight` `\headsep` `\footskip` `\marginparwidth` (no meio do texto: aceitos, o valor não sai como texto; não mudam a página)
 - [~] `\textwidth` alterado com `\setlength{\textwidth}{16cm}`
-- [ ] `\hoffset` `\voffset` `\columnsep` `\columnseprule` `\arrayrulewidth` `\tabcolsep` `\arraycolsep` `\fboxsep` `\fboxrule`
+- [~] `\hoffset` `\voffset` `\columnsep` `\columnseprule` `\arrayrulewidth` `\tabcolsep` `\arraycolsep` `\fboxsep` `\fboxrule` (no meio do texto: aceitos, o valor não sai como texto; não mudam a página)
 - [~] `\dimexpr` / `\glueexpr` / `\numexpr` `\fpeval`
 - [ ] `\totalheight` `\height` `\width` `\depth` (em `\makebox`/`\raisebox`)
 - [~] `\@` e `\ensuremath` em unidades de comprimento do `calc` (`\widthof` `\heightof` `\depthof` `\totalheightof`)
@@ -481,7 +481,7 @@
 - [~] `\newgeometry{}` / `\restoregeometry` (muda no meio) (começa página nova; as margens novas não são seguidas)
 - [~] `\setmarginsrb` (`vmargin`)
 - [~] `\paperwidth` / `\setlength{\paperwidth}{…}`
-- [ ] `\pdfpagewidth` `\pdfpageheight` `\pdfminorversion` `\pdfcompresslevel`
+- [~] `\pdfpagewidth` `\pdfpageheight` `\pdfminorversion` `\pdfcompresslevel` (no meio do texto: aceitos, o valor não sai como texto; não mudam a página)
 - [ ] `lscape` — `landscape` (ambiente, página girada)
 - [ ] `pdflscape` — página em paisagem no PDF
 - [~] `rotating` — `sidewaystable` `sidewaysfigure` `\rotatebox` `turn` (saem em pé; falta `turn`)
@@ -490,7 +490,7 @@
 ### Colunas
 - [ ] `multicols` — `\begin{multicols}{2}`
 - [ ] `multicols*` (balanceamento) · `\columnbreak` · `\columnsep` · `\columnseprule`
-- [ ] `\multicolsep` `\premulticols` `\postmulticols` `\raggedcolumns`
+- [~] `\multicolsep` `\premulticols` `\postmulticols` `\raggedcolumns` (no meio do texto: aceitos, o valor não sai como texto; não mudam a página)
 - [~] `\twocolumn` / `\onecolumn` / `\columnwidth`
 - [x] `\begin{multicols}` com título largo `\begin{multicols}{2}[\section{T}]`
 - [ ] `paracol` — colunas paralelas (`\switchcolumn`)

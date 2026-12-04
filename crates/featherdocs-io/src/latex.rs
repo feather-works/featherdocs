@@ -1888,6 +1888,7 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     // shortcut: só a primeira página do PDF; as `pages=` e o `nup=` não são seguidos.
     // `geometry`: o `\newgeometry{…}` e o `\restoregeometry` começam página nova; as margens do meio do
     // documento não são seguidas (as do preâmbulo valem para tudo).
+    macros.entry("raggedcolumns".into()).or_insert_with(|| curta(""));
     macros.entry("newgeometry".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\clearpage ".into(), ..MacroDef::default() });
     macros.entry("restoregeometry".into()).or_insert_with(|| curta("\\clearpage "));
     macros.entry("includepdf".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\clearpage\\begin{center}\\includegraphics[width=\\linewidth]{#2}\\end{center}\\clearpage ".into(), padroes: vec![Some(String::new())], fim: None });
@@ -2234,6 +2235,9 @@ const REGISTROS: &[&str] = &[
     "hbadness", "vbadness", "hfuzz", "vfuzz", "overfullrule", "parskip", "parindent", "baselineskip", "tolerance", "pretolerance", "emergencystretch",
     "clubpenalty", "widowpenalty", "displaywidowpenalty", "interlinepenalty", "brokenpenalty", "hyphenpenalty", "exhyphenpenalty", "linepenalty", "lineskip",
     "lineskiplimit", "topskip", "footskip", "headheight", "headsep", "abovedisplayskip", "belowdisplayskip", "columnsep", "marginparwidth",
+    // As medidas da página e das tabelas mudadas no meio do texto (`\topmargin=0pt`): o valor não é texto.
+    "topmargin", "evensidemargin", "oddsidemargin", "hoffset", "voffset", "pdfpagewidth", "pdfpageheight", "pdfminorversion", "pdfcompresslevel",
+    "columnseprule", "multicolsep", "marginparsep", "tabcolsep", "arraycolsep", "arrayrulewidth", "doublerulesep", "fboxsep", "fboxrule", "textheight", "textwidth",
 ];
 
 /// O valor de uma atribuição do TeX (`=0.3\baselineskip`, `by 0pt plus 2pt`, `=10000`): quantos bytes.
@@ -3106,7 +3110,11 @@ impl Inline<'_> {
             if let Some((_, len)) = opcional(&depois[k..]) {
                 k += len;
             }
-            if let Some((_, len)) = grupo(&depois[k..]) {
+            // `\setlength\tabcolsep{4pt}`: o nome sem chaves.
+            let r = depois[k..].trim_start();
+            if nome == "setlength" && r.starts_with('\\') {
+                k += depois[k..].len() - r.len() + comando(r).1;
+            } else if let Some((_, len)) = grupo(&depois[k..]) {
                 k += len;
             }
             if nome == "setlength" {
@@ -7098,6 +7106,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         // Os vazios são as quebras de página do `\\newgeometry` e do `\\restoregeometry`.
         let textos: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).filter(|t: &String| !t.is_empty()).collect();
         assert_eq!(textos, ["Largo * 1900.", "Fim."]);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn medidas_da_pagina_no_texto_nao_vazam() {
+        let corpo = "A\\topmargin=0pt B\\setlength{\\columnsep}{1cm}C\\pdfpagewidth=210mm D\\hoffset=0pt E\\raggedcolumns F\\evensidemargin 0pt G\\columnseprule=0.4pt H\\setlength\\tabcolsep{4pt}I";
+        let l = ler_com_avisos(&format!("\\documentclass{{article}}\n\\begin{{document}}\n{corpo}\n\\end{{document}}\n"));
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.split_whitespace().collect::<String>(), "ABCDEFGHI");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
