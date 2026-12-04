@@ -1865,7 +1865,12 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { corpo: format!("\\begin{{{como}}}"), fim: Some(format!("\\end{{{como}}}")), ..MacroDef::default() });
     }
     // `subfig`: o `\\subfloat[legenda]{…}` é uma `subfigure` de meia largura, com a legenda "(a) …" embaixo.
-    macros.entry("subfloat".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{subfigure}{0.48\\textwidth}\\centering #2\\caption{#1}\\end{subfigure}".into(), padroes: vec![Some(String::new())], fim: None });
+    // O `\\subfigure[…]{…}` do pacote `subfigure` (antigo) é igual.
+    for nome in ["subfloat", "subfigure"] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{subfigure}{0.48\\textwidth}\\centering #2\\caption{#1}\\end{subfigure}".into(), padroes: vec![Some(String::new())], fim: None });
+    }
+    // `\\newlistof{quadros}{loq}{Lista de Quadros}` (`tocloft`) só declara; o `\\listofquadros` fica no aviso.
+    macros.entry("newlistof".into()).or_insert_with(|| MacroDef { args: 3, ..MacroDef::default() });
     macros.entry("rotatebox".into()).or_insert_with(|| MacroDef { args: 3, corpo: "#3".into(), padroes: vec![Some(String::new())], fim: None });
     macros.entry("resizebox".into()).or_insert_with(|| MacroDef { args: 3, corpo: "#3".into(), ..MacroDef::default() });
     // `lettrine`: a capitular grande e o resto da palavra em versalete, na linha.
@@ -7464,6 +7469,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(tex);
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.split_whitespace().collect::<String>(), "AbrazilianBSCDNE");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn subfigure_antigo_e_newlistof() {
+        let tex = "\\documentclass{article}\n\\usepackage{subfigure,graphicx,tocloft}\n\\newlistof{quadros}{loq}{Lista de Quadros}\n\\begin{document}\nA\\newlistof{x}{y}{Z}B\n\\begin{figure}\n\\subfigure[Um]{\\includegraphics{a.png}}\n\\subfigure[Dois]{\\includegraphics{b.png}}\n\\caption{Duas}\n\\end{figure}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert!(t.starts_with("AB"), "{t}");
+        assert_eq!(l.documento.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Imagem { .. })).count(), 2);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 

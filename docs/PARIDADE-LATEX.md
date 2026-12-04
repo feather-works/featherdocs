@@ -680,7 +680,7 @@
 - [x] `subcaption`: `subfigure` + `\caption` + legenda geral (a) (b)
 - [x] `subcaption`: `subtable` · `\subcaptionbox` · `\subref{}`
 - [x] `subfig`: `\subfloat[legenda]{\includegraphics{}}`
-- [ ] `subfigure` (antigo): `\subfigure[]{}`
+- [x] `subfigure` (antigo): `\subfigure[]{}`
 - [~] `wrapfig`: `\begin{wrapfigure}{r}{5cm}` (texto em volta)
 - [~] `wrapfig`: `wraptable` · `\wrapoverhang` · `\intextsep` · `[l]` `[r]` `[i]` `[o]`
 - [~] `floatflt`/`picinpar`/`sidecap` (`SCfigure` legenda lateral)
@@ -1096,7 +1096,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `\cftsetindents{section}{1em}{2em}` · `\cftsecindent` · `\cftsecnumwidth` · `\cftdotsep` · `\cftsecleader`
 - [~] `\setlength{\cftbeforesecskip}{}` · `\cftbeforechapskip` · `\cftafterloftitleskip` · `\cftbeforetoctitleskip`
 - [~] `\renewcommand{\contentsname}{Sumário}` · `\cfttoctitlefont` · `\cftaftertoctitle` · `\listfigurename` · `\renewcommand{\cftfigpresnum}{Figura }`
-- [ ] `\newlistof{quadros}{loq}{Lista de Quadros}` · `\listofquadros`
+- [~] `\newlistof{quadros}{loq}{Lista de Quadros}` · `\listofquadros` — o `\newlistof` é aceito; a lista nova não sai (fica no aviso)
 - [x] `\tableofcontents` com `\setcounter{tocdepth}{3}` e `\addcontentsline` de seções sem número
 - [~] `minitoc` (`\dominitoc` `\minitoc`) · `\localtableofcontents` (`etoc`) · `\etocsettocstyle`
 - [x] `\tableofcontents` agrupando apêndices/anexos (`appendix`: `\appendixpage` `\addappheadtotoc`)
