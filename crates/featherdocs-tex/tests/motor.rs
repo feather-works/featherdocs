@@ -111,3 +111,13 @@ fn listas_de_tokens_caixa_e_input() {
     m.executar();
     assert_eq!(como_texto(&m.saida).trim_end(), "antes dentro Cdepois dentro");
 }
+
+#[test]
+fn chardef_futurelet_afterassignment_e_aftergroup() {
+    assert_eq!(rodar(r"\chardef\a=65 \a\the\a\count1=\a\the\count1"), "A6565");
+    // O `\futurelet` olha o token seguinte sem tirá-lo (o `\@ifnextchar` do LaTeX).
+    assert_eq!(rodar(r"\def\olha{\ifx\prox[com\else sem\fi}\futurelet\prox\olha[x] \futurelet\prox\olha y"), "com[x] semy");
+    assert_eq!(rodar(r"\def\b{B}\afterassignment\b\def\x{X}A\x"), "BAX");
+    assert_eq!(rodar(r"\def\b{B}{\aftergroup\b\aftergroup\b A}C"), "{A}BBC");
+    assert_eq!(rodar(r"\def\b{B}\begingroup\aftergroup\b A\endgroup C"), "ABC");
+}

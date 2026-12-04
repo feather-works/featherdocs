@@ -91,13 +91,7 @@ impl Motor {
     fn mesmo_significado(&self, a: &Token, b: &Token) -> bool {
         match (a, b) {
             (Token::Car(..), Token::Car(..)) => a == b,
-            _ => {
-                let s = |t: &Token| match t {
-                    Token::Car(c, k) => Some(Sig::Car(*c, *k)),
-                    t => self.significado(t),
-                };
-                s(a) == s(b)
-            }
+            _ => self.significado_do_token(a) == self.significado_do_token(b),
         }
     }
 

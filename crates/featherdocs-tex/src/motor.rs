@@ -43,6 +43,11 @@ pub enum Prim {
     Endinput,
     Begingroup,
     Endgroup,
+    Chardef,
+    Mathchardef,
+    Futurelet,
+    Afterassignment,
+    Aftergroup,
     Se(crate::condicionais::Teste),
     Else,
     Fi,
@@ -65,6 +70,8 @@ pub enum Sig {
     Car(char, Cat),
     /// `\countdef\x=5`: o contador 5 (e `\dimendef`, `\skipdef`, `\toksdef`).
     Registro(Tipo, u16),
+    /// `\chardef\x=65` (`Prim::Chardef`) ou `\mathchardef`: um número que vale onde se pede um número.
+    Constante(Prim, i64),
 }
 
 /// Os tipos de registrador.
@@ -101,6 +108,9 @@ pub(crate) enum Valor {
     Toks(Vec<Token>),
 }
 
+/// Um valor de antes da mudança, para o fim do grupo desfazer.
+type Salvo = (Chave, Valor);
+
 /// Abre um arquivo pelo nome; `None` se ele não existe.
 pub type AbrirArquivo = Box<dyn Fn(&str) -> Option<String>>;
 
@@ -112,7 +122,10 @@ pub struct Motor {
     pub(crate) listas: HashMap<u16, Vec<Token>>,
     /// Abre o arquivo do `\input` (o nome como foi escrito); sem isto, o `\input` não lê nada.
     pub arquivos: Option<AbrirArquivo>,
-    salvos: Vec<Vec<(Chave, Valor)>>,
+    /// Por grupo aberto: o que desfazer no fim e os tokens do `\aftergroup`.
+    salvos: Vec<(Vec<Salvo>, Vec<Token>)>,
+    /// O token do `\afterassignment`, lido depois da próxima atribuição.
+    depois_da_atribuicao: Option<Token>,
     pub(crate) global: bool,
     /// O último token veio do `\noexpand`.
     pub(crate) cru: bool,
@@ -144,6 +157,8 @@ impl Motor {
             ("divide", Prim::Divide), ("catcode", Prim::Catcode), ("dimen", Prim::Dimen), ("dimendef", Prim::Dimendef), ("skip", Prim::Skip),
             ("skipdef", Prim::Skipdef), ("toks", Prim::Toks), ("toksdef", Prim::Toksdef), ("uppercase", Prim::Uppercase), ("lowercase", Prim::Lowercase),
             ("input", Prim::Input), ("endinput", Prim::Endinput), ("begingroup", Prim::Begingroup), ("endgroup", Prim::Endgroup),
+            ("chardef", Prim::Chardef), ("mathchardef", Prim::Mathchardef), ("futurelet", Prim::Futurelet),
+            ("afterassignment", Prim::Afterassignment), ("aftergroup", Prim::Aftergroup),
             ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)),
             ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
             ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
@@ -152,7 +167,7 @@ impl Motor {
         for (n, p) in prims {
             sig.insert(n.into(), Sig::Prim(p));
         }
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros: HashMap::new(), listas: HashMap::new(), arquivos: None, salvos: Vec::new(), global: false, cru: false, chamadas: 0, limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros: HashMap::new(), listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, cru: false, chamadas: 0, limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -309,6 +324,7 @@ impl Motor {
             Some(Sig::Prim(p)) => self.primitiva(p, t),
             Some(Sig::Registro(tipo, n)) => self.atribuir_registro(tipo, n),
             Some(Sig::Car(c, k)) => self.saida_de(Token::Car(c, k)),
+            Some(Sig::Constante(Prim::Chardef, v)) => self.saida_de(Token::Car(char::from_u32(u32::try_from(v).unwrap_or(0)).unwrap_or('\0'), Cat::Outro)),
             _ => self.saida_de(t),
         }
     }
@@ -316,7 +332,7 @@ impl Motor {
     fn saida_de(&mut self, t: Token) {
         self.global = false;
         if t.e(Cat::Abre) {
-            self.salvos.push(Vec::new());
+            self.salvos.push((Vec::new(), Vec::new()));
         } else if t.e(Cat::Fecha) {
             self.fechar_grupo();
         }
@@ -334,8 +350,28 @@ impl Motor {
             Prim::Relax | Prim::Endcsname => {}
             Prim::Count | Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimen | Prim::Dimendef | Prim::Skip | Prim::Skipdef | Prim::Toks | Prim::Toksdef => self.atribuicao_numerica(p),
             Prim::Uppercase | Prim::Lowercase => self.caixa(p == Prim::Uppercase),
-            Prim::Begingroup => self.salvos.push(Vec::new()),
+            Prim::Begingroup => self.salvos.push((Vec::new(), Vec::new())),
             Prim::Endgroup => self.fechar_grupo(),
+            Prim::Chardef | Prim::Mathchardef => {
+                let global = std::mem::take(&mut self.global);
+                let Some(Token::Cs(nome)) = self.token() else { return };
+                self.igual_opcional();
+                let v = self.inteiro();
+                self.global = global;
+                self.definir(nome, Sig::Constante(p, v));
+            }
+            Prim::Futurelet => {
+                let (Some(Token::Cs(nome)), Some(a), Some(b)) = (self.token(), self.token(), self.token()) else { return };
+                let valor = self.significado_do_token(&b);
+                self.devolver(vec![a, b]);
+                self.atribuir(Chave::Sig(nome), Valor::Sig(valor));
+            }
+            Prim::Afterassignment => self.depois_da_atribuicao = self.token(),
+            Prim::Aftergroup => {
+                if let (Some(t), Some((_, depois))) = (self.token(), self.salvos.last_mut()) {
+                    depois.push(t);
+                }
+            }
             _ => self.saida_de(t),
         }
     }
@@ -354,19 +390,23 @@ impl Motor {
                 alvo = self.token();
             }
         }
-        let valor = match alvo {
-            Some(Token::Car(c, k)) => Some(Sig::Car(c, k)),
-            Some(t) => self.significado(&t),
-            None => None,
-        };
+        let valor = alvo.and_then(|t| self.significado_do_token(&t));
         self.atribuir(Chave::Sig(nome), Valor::Sig(valor));
+    }
+
+    /// O que o `\let` copia de um token: o caractere, ou o significado da sequência.
+    pub(crate) fn significado_do_token(&self, t: &Token) -> Option<Sig> {
+        match t {
+            Token::Car(c, k) => Some(Sig::Car(*c, *k)),
+            t => self.significado(t),
+        }
     }
 
     /// Muda um valor; local ao grupo, ou em todos os níveis com `\global`.
     pub(crate) fn atribuir(&mut self, chave: Chave, valor: Valor) {
         if std::mem::take(&mut self.global) {
             // Os valores guardados pelos grupos abertos passam a ser este (o fim deles não o desfaz).
-            for nivel in &mut self.salvos {
+            for (nivel, _) in &mut self.salvos {
                 for (k, v) in nivel.iter_mut() {
                     if *k == chave {
                         *v = valor.clone();
@@ -375,11 +415,14 @@ impl Motor {
             }
         } else if !self.salvos.is_empty() {
             let antigo = self.ler_valor(&chave);
-            if let Some(nivel) = self.salvos.last_mut() {
+            if let Some((nivel, _)) = self.salvos.last_mut() {
                 nivel.push((chave.clone(), antigo));
             }
         }
         self.escrever(chave, valor);
+        if let Some(t) = self.depois_da_atribuicao.take() {
+            self.devolver(vec![t]);
+        }
     }
 
     fn ler_valor(&self, chave: &Chave) -> Valor {
@@ -416,10 +459,11 @@ impl Motor {
     }
 
     fn fechar_grupo(&mut self) {
-        if let Some(nivel) = self.salvos.pop() {
+        if let Some((nivel, depois)) = self.salvos.pop() {
             for (k, v) in nivel.into_iter().rev() {
                 self.escrever(k, v);
             }
+            self.devolver(depois);
         }
     }
 

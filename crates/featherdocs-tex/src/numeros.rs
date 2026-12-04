@@ -67,6 +67,9 @@ impl Motor {
     pub(crate) fn inteiro(&mut self) -> i64 {
         let sinal = self.sinais();
         let Some(t) = self.token_x() else { return 0 };
+        if let Some(Sig::Constante(_, v)) = self.significado(&t) {
+            return sinal * v;
+        }
         match &t {
             Token::Car('`', Cat::Outro) => {
                 let v = match self.token() {
@@ -216,6 +219,9 @@ impl Motor {
         if self.significado(&t) == Some(Sig::Prim(Prim::Catcode)) {
             let c = char::from_u32(u32::try_from(self.inteiro()).unwrap_or(0)).unwrap_or('\0');
             return texto(&(self.categoria(c) as u8).to_string());
+        }
+        if let Some(Sig::Constante(_, v)) = self.significado(&t) {
+            return texto(&v.to_string());
         }
         match self.registro(&t) {
             Some((Tipo::Contador, n)) => texto(&self.numero_de(Tipo::Contador, n).to_string()),
