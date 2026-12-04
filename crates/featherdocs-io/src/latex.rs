@@ -2741,8 +2741,23 @@ fn laco(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -> Option<
     }
     let t = depois.trim_start();
     let ini = depois.len() - t.len();
-    let (var, a) = t.starts_with('\\').then(|| comando(t))?;
-    let r = t[a..].trim_start();
+    // `\x`, ou `\x/\y` (cada item `a/b` dá um valor a cada uma), e o `[count=\i]` (1, 2, 3…).
+    let mut vars = Vec::new();
+    let mut r = t;
+    loop {
+        let (var, a) = r.starts_with('\\').then(|| comando(r))?;
+        vars.push(var);
+        r = r[a..].trim_start();
+        match r.strip_prefix('/') {
+            Some(x) => r = x.trim_start(),
+            None => break,
+        }
+    }
+    let mut conta = None;
+    if let Some((o, a)) = opcional(r) {
+        conta = opcoes_chave_valor(o).into_iter().find(|(c, _)| c == "count").and_then(|(_, v)| v.strip_prefix('\\').map(str::to_string));
+        r = r[a..].trim_start();
+    }
     let r = r.strip_prefix("in")?;
     let mut k = ini + t.len() - r.len();
     let (lista, b) = grupo(r)?;
@@ -2771,21 +2786,29 @@ fn laco(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -> Option<
             itens.push(x.to_string());
         }
     }
-    let marca = format!("\\{var}");
-    let saida: String = itens.iter().map(|item| {
+    // `\x` vira o valor só quando não segue letra (`\xmax` é outra macro).
+    let trocar = |texto: &str, var: &str, valor: &str| {
+        let marca = format!("\\{var}");
         let mut o = String::new();
-        let mut resto = corpo;
+        let mut resto = texto;
         while let Some(p) = resto.find(&marca) {
             let depois_da_marca = &resto[p + marca.len()..];
             o.push_str(&resto[..p]);
-            if depois_da_marca.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                o.push_str(&marca);
-            } else {
-                o.push_str(item);
-            }
+            o.push_str(if depois_da_marca.starts_with(|c: char| c.is_ascii_alphabetic()) { &marca } else { valor });
             resto = depois_da_marca;
         }
         o + resto
+    };
+    let saida: String = itens.iter().enumerate().map(|(j, item)| {
+        let valores: Vec<&str> = if vars.len() > 1 { item.split('/').map(str::trim).collect() } else { vec![item.as_str()] };
+        let mut o = corpo.to_string();
+        for (v, var) in vars.iter().enumerate() {
+            o = trocar(&o, var, valores.get(v).copied().unwrap_or(""));
+        }
+        match &conta {
+            Some(c) => trocar(&o, c, &(j + 1).to_string()),
+            None => o,
+        }
     }).collect();
     Some(Passo::Trocar(saida, k))
 }
@@ -7926,5 +7949,11 @@ Texto.
         assert_eq!((tex.blocos.len(), md.blocos.len()), (20_000, 20_000));
         let linhas: Vec<&str> = md.texto.lines().collect();
         assert!([0, 1, 19_999].iter().all(|&k| linhas[md.blocos[k].de].contains("a.png")), "{:?}", &md.blocos[..2]);
+    }
+
+    #[test]
+    fn foreach_com_varias_variaveis_e_count() {
+        let d = ler("\\begin{document}\\foreach \\a/\\b in {1/x, 2/y}{(\\a-\\b)}\\foreach \\c [count=\\i] in {p,q}{ \\i:\\c}\\foreach \\a in {1,2}{\\foreach \\b in {x,y}{\\a\\b}}\\end{document}");
+        assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "(1-x)(2-y) 1:p 2:q1x1y2x2y"), "{:?}", d.blocos[0].conteudo);
     }
 }

@@ -801,7 +801,7 @@
 - [~] `\fpeval{}` · `\numexpr` · `\dimexpr` · `\FPadd` (`fp`, `xfp`, `pgfmath`: `\pgfmathparse`)
 - [~] `\count` · `\dimen` · `\skip` · `\toks` · `\box` (registradores TeX) · `\newcount` `\newdimen` `\newskip` `\newtoks`
 - [x] `\loop … \repeat` · `\whiledo` · `\dountil` · `\@whilenum`
-- [~] `\foreach` (pgffor) · `\forloop{}` (forloop) · `\forcsvlist` · `\docsvlist` (etoolbox) · `\dolistloop` · `\forlistloop` — `\foreach` (com `a,b,...,z`, corpo em chaves ou até o `;`) e `\forcsvlist`, `\forloop[passo]` e `\docsvlist`; faltam as listas do etoolbox
+- [~] `\foreach` (pgffor) · `\forloop{}` (forloop) · `\forcsvlist` · `\docsvlist` (etoolbox) · `\dolistloop` · `\forlistloop` — `\foreach` (com `a,b,...,z`, `\x/\y in {1/a,2/b}`, `[count=\i]`, corpo em chaves ou até o `;`) e `\forcsvlist`, `\forloop[passo]` e `\docsvlist`; faltam as listas do etoolbox
 - [~] `\newcommand` com `\ifx#1\empty` testes · `\ifstrempty` · `\ifdefempty`
 - [x] `\input{}` de arquivo de macros (`macros.tex`, `.sty` próprio, `\usepackage{meu}`)
 - [~] `\ProvidesPackage` · `\ProvidesClass` · `\LoadClass` · `\DeclareOption` · `\ProcessOptions` · `\NeedsTeXFormat` · `\ExecuteOptions` (criar pacote/classe)
