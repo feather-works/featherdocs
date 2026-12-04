@@ -168,7 +168,7 @@
 - [x] `\href{mailto:}{}`
 - [x] `\hyperbaseurl` `\urlstyle`
 - [x] `\phantomsection`
-- [~] `\texorpdfstring{}{}`
+- [x] `\texorpdfstring{}{}`
 - [x] `\footnote{}` (hyperref `\footnote` clicável)
 - [x] `\pdfbookmark` `\bookmark`
 - [~] `\ref*` / `\autoref*` (sem link colorido)
@@ -243,7 +243,7 @@
 - [ ] `\textsubscript{}`
 - [x] `\underline{}`
 - [~] `\mbox{}` / `\hbox{}`
-- [ ] `\texorpdfstring{}{}`
+- [x] `\texorpdfstring{}{}`
 - [x] `\textcolor{cor}{texto}`
 - [x] `\textsf{\bfseries …}` combinados
 
@@ -306,8 +306,8 @@
 ### Ênfase estendida (ulem, soul, outros)
 - [x] `\uline{}` `\uuline{}` `\uwave{}`
 - [x] `\sout{}` (tachado)
-- [ ] `\xout{}` (rasurado)
-- [ ] `\dashuline{}` `\dotuline{}`
+- [x] `\xout{}` (rasurado)
+- [x] `\dashuline{}` `\dotuline{}`
 - [x] `\normalem` (restaura `\emph`)
 - [ ] `\hl{}` (realce)
 - [ ] `\ul{}` (sublinhado do soul)
@@ -388,8 +388,8 @@
 - [x] `\LaTeX` `\TeX` `\LaTeXe` `\XeTeX` `\BibTeX` (logos)
 - [ ] `\ding{}` / `pifont` (dingbats)
 - [~] `\faIcon{}` (`fontawesome5`)
-- [~] `\texttildelow` `\textbardbl` `\textcircled{}` `\textcircled{a}` (a em círculo) (falta `\textcircled`)
-- [ ] `\ding{172}` números em círculo `\textcircled{1}`
+- [x] `\texttildelow` `\textbardbl` `\textcircled{}` `\textcircled{a}` (a em círculo)
+- [~] `\ding{172}` números em círculo `\textcircled{1}`
 - [x] `\perthousand` (mille) `\micro` `\celsius` `\ohm` `\degree` (gensymb)
 - [x] `\SI{}{}` `\num{}` (siunitx) como símbolo de texto
 

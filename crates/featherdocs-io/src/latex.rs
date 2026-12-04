@@ -3022,8 +3022,11 @@ impl Inline<'_> {
         match nome {
             "textbf" | "mathbf" => self.com_estilo(NEGRITO, arg),
             "emph" | "textit" | "textsl" | "mathit" => self.com_estilo(ITALICO, arg),
-            "underline" | "uline" => self.com_estilo(SUBLINHADO, arg),
-            "sout" | "st" => self.com_estilo(TACHADO, arg),
+            "underline" | "uline" | "uuline" | "dashuline" | "dotuline" | "uwave" => self.com_estilo(SUBLINHADO, arg),
+            "sout" | "st" | "xout" => self.com_estilo(TACHADO, arg),
+            // O primeiro argumento é o que aparece no texto; o segundo é só para o marcador do PDF.
+            "texorpdfstring" => self.grupo(arg),
+            "textcircled" => self.texto(&circulado(arg.trim()), 0),
             "textsc" => self.versalete(arg),
             // `\rule{largura}{altura}` no meio do texto: o traço para preencher ("Nome: ____").
             // `\\rule{largura}{altura}`: o traço desenhado, na linha de base.
@@ -3256,6 +3259,19 @@ impl Inline<'_> {
     }
 }
 
+/// `\\textcircled{a}` → ⓐ (letra ou algarismo); o resto entre parênteses.
+fn circulado(arg: &str) -> String {
+    let mut c = arg.chars();
+    let circulado = match (c.next(), c.next()) {
+        (Some(l @ 'a'..='z'), None) => char::from_u32(0x24D0 + (l as u32 - 'a' as u32)),
+        (Some(l @ 'A'..='Z'), None) => char::from_u32(0x24B6 + (l as u32 - 'A' as u32)),
+        (Some(d @ '1'..='9'), None) => char::from_u32(0x2460 + (d as u32 - '1' as u32)),
+        (Some('0'), None) => Some('⓪'),
+        _ => None,
+    };
+    circulado.map_or_else(|| format!("({arg})"), String::from)
+}
+
 /// Os símbolos do `textcomp`, do `babel`, do `gensymb` e do `pifont`/`amssymb` que viram um caractere.
 const SIMBOLOS_DE_TEXTO: &[(&str, &str)] = &[
     ("textquoteleft", "‘"), ("textquoteright", "’"), ("textquotedblleft", "“"), ("textquotedblright", "”"), ("textquotesingle", "'"), ("textasciigrave", "`"), ("textquotedbl", "\""),
@@ -3273,7 +3289,7 @@ const SIMBOLOS_DE_TEXTO: &[(&str, &str)] = &[
 
 /// `\href{url}{texto}` consome o segundo grupo também.
 fn extra_depois(nome: &str, depois: &str) -> usize {
-    if matches!(nome, "href" | "hypertarget" | "hyperlink") || nome == "rule" || nome == "scalebox" || nome == "featherexamlinhas" || nome == "foreignlanguage" {
+    if matches!(nome, "href" | "hypertarget" | "hyperlink" | "texorpdfstring") || nome == "rule" || nome == "scalebox" || nome == "featherexamlinhas" || nome == "foreignlanguage" {
         grupo(depois).map_or(0, |g| g.1)
     } else {
         0
@@ -6500,6 +6516,18 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler(tex);
         let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t, "€ 10, 25°C, ±2‰, „oi“ ✓");
+    }
+
+    #[test]
+    fn xout_uwave_texorpdfstring_e_textcircled() {
+        let tex = "\\documentclass{article}\n\\usepackage{ulem}\n\\begin{document}\n\\section{Sobre \\texorpdfstring{$\\alpha$}{alfa}}\n\\xout{fora} \\uwave{onda} \\textcircled{a}\\textcircled{3}\\textcircled{xy}\n\\end{document}\n";
+        let d = ler(tex);
+        let titulo: String = d.blocos[0].conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect();
+        assert!(!titulo.contains("alfa"), "{titulo}");
+        let trechos: Vec<_> = d.blocos[1].conteudo.textos().into_iter().flatten().collect();
+        assert!(trechos.iter().any(|t| t.texto == "fora" && t.estilo & TACHADO != 0));
+        assert!(trechos.iter().any(|t| t.texto == "onda" && t.estilo & SUBLINHADO != 0));
+        assert!(trechos.iter().map(|t| t.texto.as_str()).collect::<String>().ends_with("ⓐ③(xy)"));
     }
 
     #[test]
