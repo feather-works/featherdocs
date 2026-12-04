@@ -2456,7 +2456,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| testes_do_kernel(nome, &texto[i + n..], &macros, &preambulo, decidir)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)).or_else(|| arvore(nome, &texto[i + n..])).or_else(|| primitivas(nome, &texto[i + n..])) {
+                if let Some(passo) = registrador(nome, &texto[i + n..], &mut contadores).or_else(|| contador(nome, &texto[i + n..], &mut contadores, &macros)).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| testes_do_kernel(nome, &texto[i + n..], &macros, &preambulo, decidir)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)).or_else(|| arvore(nome, &texto[i + n..])).or_else(|| primitivas(nome, &texto[i + n..])) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -2610,6 +2610,62 @@ fn passar_contador(contadores: &mut HashMap<String, u32>, macros: &HashMap<Strin
     };
     for f in abaixo {
         contadores.insert(f.to_string(), 0);
+    }
+}
+
+/// Os registradores de número do TeX: `\newcount\n`, `\n=5`, `\advance\n by 2`, `\multiply`, `\divide`
+/// e o valor no `\the\n`/`\number\n`. Guardados com os contadores, com a `\` no nome.
+/// shortcut: sem valores negativos (o contador é sem sinal); usar `i64` se aparecer conta abaixo de zero.
+fn registrador(nome: &str, depois: &str, contadores: &mut HashMap<String, u32>) -> Option<Passo> {
+    let esp = |t: &str| t.len() - t.trim_start().len();
+    let registro = |t: &str| -> Option<(String, usize)> {
+        let e = esp(t);
+        t[e..].starts_with('\\').then(|| comando(&t[e..])).map(|(n, k)| (format!("\\{n}"), e + k))
+    };
+    let inteiro = |t: &str| -> Option<(i64, usize)> {
+        let e = esp(t);
+        let r = t[e..].strip_prefix('=').unwrap_or(&t[e..]);
+        let e = t.len() - r.len() + esp(r);
+        let n = t[e..].char_indices().take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && c == '-')).count();
+        let k = e + n;
+        Some((t[e..k].parse().ok()?, k + usize::from(t[k..].starts_with(' '))))
+    };
+    let guardar = |v: i64| u32::try_from(v.max(0)).unwrap_or(u32::MAX);
+    match nome {
+        "newcount" => {
+            let (r, k) = registro(depois)?;
+            contadores.insert(r, 0);
+            Some(Passo::Pular(k))
+        }
+        "advance" | "multiply" | "divide" => {
+            let (r, mut k) = registro(depois)?;
+            let atual = i64::from(*contadores.get(&r)?);
+            let e = esp(&depois[k..]);
+            if depois[k + e..].starts_with("by") {
+                k += e + 2;
+            }
+            let (v, n) = inteiro(&depois[k..])?;
+            let novo = match nome {
+                "advance" => atual + v,
+                "multiply" => atual * v,
+                _ if v != 0 => atual / v,
+                _ => atual,
+            };
+            contadores.insert(r, guardar(novo));
+            Some(Passo::Pular(k + n))
+        }
+        "the" | "number" => {
+            let (r, k) = registro(depois)?;
+            let v = contadores.get(&r)?;
+            let espaco = if depois[k..].starts_with(char::is_alphabetic) { " " } else { "" };
+            Some(Passo::Trocar(format!("{v}{espaco}"), k))
+        }
+        _ if contadores.contains_key(&format!("\\{nome}")) => {
+            let (v, k) = inteiro(depois)?;
+            contadores.insert(format!("\\{nome}"), guardar(v));
+            Some(Passo::Pular(k))
+        }
+        _ => None,
     }
 }
 
@@ -8886,6 +8942,14 @@ a\todo{fazer} b
         let l = ler_com_avisos(r"\documentclass{article}\def\p#1#2{[#1|#2]}\newcommand\dobro[1]{#1#1}\begin{document}\p ab, \p{xy}z, \dobro x, \dobro\S\end{document}");
         let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
         assert_eq!(texto.iter().map(|t| t.texto.as_str()).collect::<String>(), "[a|b], [xy|z], xx, §§");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn registradores_de_numero_do_tex() {
+        let l = ler_com_avisos(r"\documentclass{article}\newcount\n\begin{document}\n=5 \advance\n by 2 \the\n, \multiply\n 3 \number\n, \divide\n by 7 \the\n\end{document}");
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
+        assert_eq!(texto.iter().map(|t| t.texto.as_str()).collect::<String>().trim(), "7, 21, 3");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
