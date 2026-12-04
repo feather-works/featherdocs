@@ -1964,6 +1964,131 @@ fn ambientes_do_comment(macros: &mut HashMap<String, MacroDef>, texto: &str) {
     }
 }
 
+/// Primitivas do TeX que dão um valor ou escolhem um ramo: `\ifcase`, `\ifdim`, `\numexpr`, `\romannumeral`;
+/// e as que não mudam o texto aqui (`\begingroup`, `\protected`, `\noexpand`, `\number`).
+/// shortcut: o `\begingroup` não isola as definições de dentro (como o `{…}` daqui também não).
+fn primitivas(nome: &str, depois: &str) -> Option<Passo> {
+    let inteiro = |t: &str| -> Option<(i64, usize)> {
+        let esp = t.len() - t.trim_start().len();
+        let r = &t[esp..];
+        let n = r.char_indices().take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && c == '-')).count();
+        Some((r[..n].parse().ok()?, esp + n))
+    };
+    match nome {
+        "begingroup" | "endgroup" | "protected" | "noexpand" | "number" => Some(Passo::Pular(0)),
+        "romannumeral" => {
+            let (n, k) = inteiro(depois)?;
+            let k = k + usize::from(depois[k..].starts_with(' '));
+            Some(Passo::Trocar(u32::try_from(n).map_or(String::new(), |n| featherdocs_core::paginacao::romano(n).to_lowercase()), k))
+        }
+        "numexpr" => {
+            let fim = depois.find("\\relax").map_or_else(|| depois.find(|c: char| !(c.is_ascii_digit() || " +-*/()".contains(c))).unwrap_or(depois.len()), |f| f);
+            let expr = &depois[..fim];
+            if !expr.chars().all(|c| c.is_ascii_digit() || " +-*/()".contains(c)) {
+                return None;
+            }
+            let v = conta_inteira(expr)?;
+            let k = fim + if depois[fim..].starts_with("\\relax") { 6 } else { 0 };
+            Some(Passo::Trocar(v.to_string(), k))
+        }
+        "ifdim" => {
+            let op = depois.find(['<', '=', '>'])?;
+            let a = dimensao(depois[..op].trim(), Classe::default())?;
+            let r = &depois[op + 1..];
+            let esp = r.len() - r.trim_start().len();
+            let fim = r[esp..].find(|c: char| c.is_whitespace() || c == '\\').map_or(r.len(), |f| esp + f);
+            let b = dimensao(&r[esp..fim], Classe::default())?;
+            let verdade = match &depois[op..=op] {
+                "<" => a < b,
+                "=" => (a - b).abs() < 0.01,
+                _ => a > b,
+            };
+            ramo_do_if(depois, op + 1 + fim, verdade).map(|(ramo, k)| Passo::Trocar(ramo, k))
+        }
+        "ifcase" => {
+            let (n, k) = inteiro(depois)?;
+            ramo_do_ifcase(depois, k, n).map(|(ramo, k)| Passo::Trocar(ramo, k))
+        }
+        _ => None,
+    }
+}
+
+/// Uma conta de inteiros do `\numexpr` (`+ - * /` e parênteses; a divisão arredonda, como no TeX).
+fn conta_inteira(expr: &str) -> Option<i64> {
+    fn soma(t: &[u8], i: &mut usize) -> Option<i64> {
+        let mut v = produto(t, i)?;
+        while let Some(&op) = t.get(*i).filter(|c| matches!(c, b'+' | b'-')) {
+            *i += 1;
+            let w = produto(t, i)?;
+            v = if op == b'+' { v.checked_add(w)? } else { v.checked_sub(w)? };
+        }
+        Some(v)
+    }
+    fn produto(t: &[u8], i: &mut usize) -> Option<i64> {
+        let mut v = fator(t, i)?;
+        while let Some(&op) = t.get(*i).filter(|c| matches!(c, b'*' | b'/')) {
+            *i += 1;
+            let w = fator(t, i)?;
+            v = if op == b'*' { v.checked_mul(w)? } else if w == 0 { return None } else { (v as f64 / w as f64).round() as i64 };
+        }
+        Some(v)
+    }
+    fn fator(t: &[u8], i: &mut usize) -> Option<i64> {
+        match t.get(*i)? {
+            b'(' => {
+                *i += 1;
+                let v = soma(t, i)?;
+                (t.get(*i) == Some(&b')')).then(|| *i += 1)?;
+                Some(v)
+            }
+            b'-' => {
+                *i += 1;
+                fator(t, i).map(|v| -v)
+            }
+            _ => {
+                let n = t[*i..].iter().take_while(|c| c.is_ascii_digit()).count();
+                let v = std::str::from_utf8(&t[*i..*i + n]).ok()?.parse().ok()?;
+                *i += n;
+                Some(v)
+            }
+        }
+    }
+    let t: Vec<u8> = expr.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    let mut i = 0;
+    let v = soma(&t, &mut i)?;
+    (i == t.len()).then_some(v)
+}
+
+/// O ramo `n` do `\ifcase n … \or … \or … \else … \fi` (o `\else` quando não há esse ramo).
+fn ramo_do_ifcase(texto: &str, inicio: usize, n: i64) -> Option<(String, usize)> {
+    let (mut prof, mut j, mut ramos, mut ini, mut senao) = (0, inicio, Vec::new(), inicio, None);
+    while j < texto.len() {
+        if texto[j..].starts_with('\\') {
+            let (c, k) = comando(&texto[j..]);
+            match c {
+                _ if c.starts_with("if") && !texto[j + k..].starts_with('{') => prof += 1,
+                "fi" if prof == 0 => {
+                    let fim = senao.unwrap_or(j);
+                    ramos.push(&texto[ini..fim]);
+                    let ramo = usize::try_from(n).ok().and_then(|n| ramos.get(n).copied()).unwrap_or_else(|| senao.map_or("", |e| &texto[e + 5..j]));
+                    return Some((ramo.to_string(), j + 3));
+                }
+                "fi" => prof -= 1,
+                "or" if prof == 0 && senao.is_none() => {
+                    ramos.push(&texto[ini..j]);
+                    ini = j + k;
+                }
+                "else" if prof == 0 => senao = Some(j),
+                _ => {}
+            }
+            j += k;
+            continue;
+        }
+        j += texto[j..].chars().next().map_or(1, char::len_utf8);
+    }
+    None
+}
+
 /// As árvores de pastas e de nós (`\dirtree{…}`, o `forest`): listas aninhadas.
 fn arvore(nome: &str, depois: &str) -> Option<Passo> {
     let nos = match nome {
@@ -2318,7 +2443,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| testes_do_kernel(nome, &texto[i + n..], &macros, &preambulo, decidir)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)).or_else(|| arvore(nome, &texto[i + n..])) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| testes_do_kernel(nome, &texto[i + n..], &macros, &preambulo, decidir)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)).or_else(|| arvore(nome, &texto[i + n..])).or_else(|| primitivas(nome, &texto[i + n..])) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -8731,5 +8856,15 @@ a\todo{fazer} b
         let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
         assert_eq!(texto.iter().map(|t| t.texto.as_str()).collect::<String>(), "Ana, Ana, Recife. G");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn primitivas_ifcase_ifdim_numexpr_romannumeral() {
+        let l = ler_com_avisos(r"\documentclass{article}\begin{document}\ifcase 2 zero\or um\or dois\else outro\fi, \ifcase 7 a\or b\else c\fi, \ifdim 3pt>2pt sim\else nao\fi, \number\numexpr (3+4)*2\relax, \romannumeral 14 , \begingroup g\endgroup\end{document}");
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
+        assert_eq!(texto.iter().map(|t| t.texto.as_str()).collect::<String>(), "dois, c, sim, 14, xiv, g");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        assert_eq!(conta_inteira("7/2"), Some(4));
+        assert_eq!(conta_inteira("1/0"), None);
     }
 }
