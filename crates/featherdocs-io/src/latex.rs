@@ -3005,14 +3005,16 @@ impl Inline<'_> {
             "hfill" | "hfil" => "\t",
             "&" | "%" | "$" | "#" | "_" | "{" | "}" => nome,
             "noindent" | "indent" | "centering" | "raggedright" | "raggedleft" | "par" | "label" | "protect" | "relax" | "strut" | "null" | "nobreak" | "/" => "",
-            _ => return None,
+            _ => SIMBOLOS_DE_TEXTO.iter().find(|(n, _)| *n == nome)?.1,
         };
         if t == "\t" {
             self.texto(t, 0);
         } else {
             self.texto_colapsado(t);
         }
-        Some(if nome == "label" { grupo(depois).map_or(0, |g| g.1) } else { 0 })
+        // Como no TeX, o espaço depois do nome do símbolo (`\\texteuro 10`) é engolido.
+        let espaco = if SIMBOLOS_DE_TEXTO.iter().any(|(n, _)| *n == nome) { depois.len() - depois.trim_start_matches([' ', '\t']).len() } else { 0 };
+        Some(if nome == "label" { grupo(depois).map_or(0, |g| g.1) } else { espaco })
     }
 
     /// Comandos com um argumento `{…}`. `true` se tratou (e já consumiu o argumento).
@@ -3253,6 +3255,21 @@ impl Inline<'_> {
         self.link = antes;
     }
 }
+
+/// Os símbolos do `textcomp`, do `babel`, do `gensymb` e do `pifont`/`amssymb` que viram um caractere.
+const SIMBOLOS_DE_TEXTO: &[(&str, &str)] = &[
+    ("textquoteleft", "‘"), ("textquoteright", "’"), ("textquotedblleft", "“"), ("textquotedblright", "”"), ("textquotesingle", "'"), ("textasciigrave", "`"), ("textquotedbl", "\""),
+    ("guilsinglleft", "‹"), ("guilsinglright", "›"), ("quotesinglbase", "‚"), ("quotedblbase", "„"), ("glqq", "„"), ("grqq", "“"), ("flqq", "«"), ("frqq", "»"), ("guillemotleft", "«"), ("guillemotright", "»"),
+    ("pounds", "£"), ("textsterling", "£"), ("texteuro", "€"), ("euro", "€"), ("yen", "¥"), ("textyen", "¥"), ("textdollar", "$"), ("textcent", "¢"), ("textcurrency", "¤"),
+    ("textcolonmonetary", "₡"), ("textlira", "₤"), ("textnaira", "₦"), ("textwon", "₩"), ("textbaht", "฿"), ("textflorin", "ƒ"),
+    ("textdegree", "°"), ("degree", "°"), ("textcelsius", "℃"), ("celsius", "℃"), ("textohm", "Ω"), ("ohm", "Ω"), ("textmu", "µ"), ("micro", "µ"),
+    ("textperthousand", "‰"), ("perthousand", "‰"), ("textpertenthousand", "‱"),
+    ("textpm", "±"), ("texttimes", "×"), ("textdiv", "÷"), ("textminus", "−"), ("textonehalf", "½"), ("textonequarter", "¼"), ("textthreequarters", "¾"),
+    ("textordfeminine", "ª"), ("textordmasculine", "º"), ("textnumero", "№"), ("textreferencemark", "※"),
+    ("textless", "<"), ("textgreater", ">"), ("textleftarrow", "←"), ("textrightarrow", "→"), ("textuparrow", "↑"), ("textdownarrow", "↓"),
+    ("textlnot", "¬"), ("textbrokenbar", "¦"), ("textlozenge", "◊"), ("textinterrobang", "‽"), ("textdied", "†"), ("texttildelow", "˜"), ("textbardbl", "‖"),
+    ("checkmark", "✓"), ("cmark", "✓"), ("xmark", "✗"),
+];
 
 /// `\href{url}{texto}` consome o segundo grupo também.
 fn extra_depois(nome: &str, depois: &str) -> usize {
@@ -6475,6 +6492,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         }).collect();
         assert_eq!(notas, ["Primeira.", "Segunda."]);
         assert!(!d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().any(|t| t.texto.contains("footnote")));
+    }
+
+    #[test]
+    fn simbolos_de_texto_viram_caracteres() {
+        let tex = "\\documentclass{article}\n\\begin{document}\n\\texteuro{} 10, 25\\textdegree C, \\textpm 2\\textperthousand, \\glqq oi\\grqq{} \\checkmark\n\\end{document}\n";
+        let d = ler(tex);
+        let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t, "€ 10, 25°C, ±2‰, „oi“ ✓");
     }
 
     #[test]

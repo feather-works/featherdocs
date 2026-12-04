@@ -339,16 +339,16 @@
 - [x] `--` (en dash) e `---` (em dash)
 - [x] `` `` `` e `''` (aspas duplas inglesas)
 - [~] `` ` `` e `'` (aspas simples)
-- [ ] `\glqq` `\grqq` `\flqq` `\frqq` `\guillemotleft` `\guillemotright` `\quotedblbase` (babel)
+- [x] `\glqq` `\grqq` `\flqq` `\frqq` `\guillemotleft` `\guillemotright` `\quotedblbase` (babel)
 - [ ] `\enquote{}` / `\textquote` (csquotes)
 - [ ] `\mkbibquote` `\blockquote` `\foreignquote`
 - [~] `\ldots` `\dots` `\textellipsis` `\cdots`
 - [~] `\!` `!`` ``?`` (pontos invertidos `¡ ¿`)
 - [x] `\-` (ponto de hifenização) e `\hyphenation{}`
 - [~] `\nobreakdash-` `\textendash` `\textemdash`
-- [ ] `\textquoteleft` `\textquoteright` `\textquotedblleft` `\textquotedblright`
-- [ ] `\textquotesingle` `\textasciigrave` `\textquotedbl`
-- [ ] `\guilsinglleft` `\guilsinglright` `\quotesinglbase`
+- [x] `\textquoteleft` `\textquoteright` `\textquotedblleft` `\textquotedblright`
+- [x] `\textquotesingle` `\textasciigrave` `\textquotedbl`
+- [x] `\guilsinglleft` `\guilsinglright` `\quotesinglbase`
 
 ### Caracteres reservados
 - [x] `\%` `\$` `\&` `\#` `\_` `\{` `\}` (escapados)
@@ -362,16 +362,16 @@
 ### Símbolos de texto (textcomp / padrão)
 - [~] `\textcopyright` `\copyright` `\textregistered` `\texttrademark` `\textcircledP`
 - [~] `\S` `\P` (seção e parágrafo) `\dag` `\ddag` `\textdagger` `\textdaggerdbl`
-- [ ] `\pounds` `\textsterling` `\texteuro` `\yen` `\textyen` `\textdollar` `\textcent` `\textcurrency`
+- [x] `\pounds` `\textsterling` `\texteuro` `\yen` `\textyen` `\textdollar` `\textcent` `\textcurrency`
 - [~] `\euro` / `eurosym`: `\EUR{}` `\euro`
-- [ ] `\textdegree` `\textcelsius` `\textohm` `\textmu` `\textperthousand` `\textpertenthousand`
-- [ ] `\textpm` `\texttimes` `\textdiv` `\textonehalf` `\textonequarter` `\textthreequarters` `\textminus`
-- [ ] `\textordfeminine` `\textordmasculine` (ª º)
+- [x] `\textdegree` `\textcelsius` `\textohm` `\textmu` `\textperthousand` `\textpertenthousand`
+- [x] `\textpm` `\texttimes` `\textdiv` `\textonehalf` `\textonequarter` `\textthreequarters` `\textminus`
+- [x] `\textordfeminine` `\textordmasculine` (ª º)
 - [~] `\textbullet` `\textperiodcentered` `\textasteriskcentered` `\textparagraph` `\textsection`
-- [ ] `\textless` `\textgreater` `\textleftarrow` `\textrightarrow` `\textuparrow` `\textdownarrow`
-- [ ] `\textnumero` `\textreferencemark` `\textcolonmonetary` `\textlira` `\textnaira` `\textwon` `\textbaht`
-- [ ] `\textflorin` `\textlnot` `\textbrokenbar` `\textlozenge` `\textinterrobang` `\textborn` `\textdied`
-- [ ] `\checkmark` `\ding{}` (`pifont`) `\cmark` `\xmark`
+- [x] `\textless` `\textgreater` `\textleftarrow` `\textrightarrow` `\textuparrow` `\textdownarrow`
+- [x] `\textnumero` `\textreferencemark` `\textcolonmonetary` `\textlira` `\textnaira` `\textwon` `\textbaht`
+- [~] `\textflorin` `\textlnot` `\textbrokenbar` `\textlozenge` `\textinterrobang` `\textborn` `\textdied` (falta `\textborn`)
+- [~] `\checkmark` `\ding{}` (`pifont`) `\cmark` `\xmark` (falta `\ding`)
 - [x] `\ldots` em modo texto e `\textellipsis`
 - [~] `\ensuremath{}` (símbolo que funciona em texto e fórmula)
 - [ ] `\ss{}` `\i{}` e outros "com chaves vazias" para colar texto
@@ -388,9 +388,9 @@
 - [x] `\LaTeX` `\TeX` `\LaTeXe` `\XeTeX` `\BibTeX` (logos)
 - [ ] `\ding{}` / `pifont` (dingbats)
 - [~] `\faIcon{}` (`fontawesome5`)
-- [ ] `\texttildelow` `\textbardbl` `\textcircled{}` `\textcircled{a}` (a em círculo)
+- [~] `\texttildelow` `\textbardbl` `\textcircled{}` `\textcircled{a}` (a em círculo) (falta `\textcircled`)
 - [ ] `\ding{172}` números em círculo `\textcircled{1}`
-- [ ] `\perthousand` (mille) `\micro` `\celsius` `\ohm` `\degree` (gensymb)
+- [x] `\perthousand` (mille) `\micro` `\celsius` `\ohm` `\degree` (gensymb)
 - [x] `\SI{}{}` `\num{}` (siunitx) como símbolo de texto
 
 ## 6. Espaços, quebras, alinhamento e comprimentos (34 / 86)
