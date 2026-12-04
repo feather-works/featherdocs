@@ -1842,6 +1842,12 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     let mut macros = macros.clone();
     macros.entry("Arrobaempty".into()).or_default();
     macros.entry("Arrobadate".into()).or_insert_with(|| MacroDef { corpo: "\\today".into(), ..MacroDef::default() });
+    // `\languagename`: o último idioma do `\usepackage[…]{babel}` (o `\selectlanguage` o troca depois).
+    let idioma = texto.match_indices("\\usepackage[").filter_map(|(i, _)| {
+        let (opcoes, k) = opcional(&texto[i + 11..])?;
+        (grupo(&texto[i + 11 + k..])?.0.trim() == "babel").then(|| opcoes.split(',').map(str::trim).filter(|o| idioma_do_babel(o).is_some()).last()).flatten()
+    }).last();
+    macros.entry("languagename".into()).or_insert_with(|| MacroDef { corpo: idioma.unwrap_or("english").into(), ..MacroDef::default() });
     // `comment`: o `\excludecomment{x}` esconde o ambiente `x`; o `\includecomment{x}` o mostra.
     for (cmd, abre, fecha) in [("\\excludecomment", "\\begin{comment}", "\\end{comment}"), ("\\includecomment", "\\begin{featherbloco}", "\\end{featherbloco}")] {
         for (p, _) in texto.match_indices(cmd) {
@@ -2735,6 +2741,16 @@ fn condicional_newif(nome: &str, depois: &str, macros: &mut HashMap<String, Macr
         let (cond, k) = comando(depois.trim_start());
         macros.insert(chave(cond.strip_prefix("if")?), MacroDef::default());
         return Some(Passo::Pular(espacos + k));
+    }
+    if nome == "selectlanguage" {
+        let (g, _) = grupo(depois)?;
+        macros.insert("languagename".into(), MacroDef { corpo: g.trim().into(), ..MacroDef::default() });
+        return None;
+    }
+    if nome == "iflanguage" {
+        let (g, k) = grupos(depois, 3)?;
+        let sim = macros.get("languagename").is_some_and(|m| m.corpo == g[0].trim());
+        return Some(Passo::Trocar(g[if sim { 1 } else { 2 }].to_string(), k));
     }
     // O `\iffalse` termina em "false" mas é um teste, não um "setter".
     let setter = Some(nome).filter(|n| !n.starts_with("if"));
@@ -7439,6 +7455,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(tex);
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.trim(), "A[1][2][3]B2.4.6.8.CxyD");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn languagename_e_iflanguage() {
+        let tex = "\\documentclass{article}\n\\usepackage[english,brazilian]{babel}\n\\begin{document}\nA\\languagename{} B\\iflanguage{brazilian}{S}{N}C\\selectlanguage{english}D\\iflanguage{brazilian}{S}{N}E\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.split_whitespace().collect::<String>(), "AbrazilianBSCDNE");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 

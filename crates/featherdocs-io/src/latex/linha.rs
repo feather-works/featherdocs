@@ -46,26 +46,9 @@ impl Inline<'_> {
                 Some(k0 + k)
             }
             // `\makebox[larg][pos]{texto}` e `\framebox[…]{…}`: só o texto (a moldura de uma linha não sai).
-            "makebox" | "framebox" if depois.starts_with('[') => {
-                let mut k = 0;
-                while let Some((_, n)) = opcional(&depois[k..]) {
-                    k += n;
-                }
-                let (arg, a) = grupo(&depois[k..])?;
-                self.corre(arg);
-                Some(k + a)
-            }
+            "makebox" | "framebox" if depois.starts_with('[') => self.caixa_com_opcoes(depois, false),
             // `\parbox[pos]{largura}{texto}` no meio do texto: só o texto.
-            "parbox" => {
-                let mut k = 0;
-                while let Some((_, n)) = opcional(&depois[k..]) {
-                    k += n;
-                }
-                let (_, a) = grupo(&depois[k..])?;
-                let (arg, b) = grupo(&depois[k + a..])?;
-                self.grupo(arg);
-                Some(k + a + b)
-            }
+            "parbox" => self.caixa_com_opcoes(depois, true),
             // `\fontsize{12}{14}\selectfont`: o corpo vale até o fim do grupo (a entrelinha não).
             "fontsize" => {
                 let (corpo, a) = grupo(depois)?;
@@ -124,6 +107,20 @@ impl Inline<'_> {
             }
             _ => None,
         }
+    }
+
+    /// O texto de uma caixa depois dos `[…]` (e da `{largura}` do `\parbox`).
+    fn caixa_com_opcoes(&mut self, depois: &str, largura: bool) -> Option<usize> {
+        let mut k = 0;
+        while let Some((_, n)) = opcional(&depois[k..]) {
+            k += n;
+        }
+        if largura {
+            k += grupo(&depois[k..])?.1;
+        }
+        let (arg, a) = grupo(&depois[k..])?;
+        self.grupo(arg);
+        Some(k + a)
     }
 
     fn campo(&mut self, campo: &str) {

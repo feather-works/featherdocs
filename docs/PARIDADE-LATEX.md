@@ -1043,7 +1043,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `\usepackage[portuguese]{babel}` · `[brazilian]` · `[english]` · `[spanish]` · `[french]` · `[german]` · `[main=brazil]`
 - [x] `\selectlanguage{english}` · `\begin{otherlanguage}{}` · `\foreignlanguage{}{}` (o texto fica no idioma; o principal do babel/polyglossia é o do documento)
 - [ ] `\babeltags` · `\babelprovide`
-- [ ] `\languagename` · `\iflanguage{}{}{}` · `\captionsbrazil` · `\datebrazil` · `\brazilhyphenmins` · `\extrasbrazil`
+- [~] `\languagename` · `\iflanguage{}{}{}` · `\captionsbrazil` · `\datebrazil` · `\brazilhyphenmins` · `\extrasbrazil` — `\languagename` (o último idioma do babel, trocado pelo `\selectlanguage`) e `\iflanguage`; falta o resto
 - [x] `babel`: `\shorthandon{"}` · `"-` `"|` `"~` `"=` atalhos de hifenização · `\languageshorthands` · `\defineshorthand`
 - [~] `babel`: textos fixos (`\contentsname`, `\listfigurename`, `\listtablename`, `\bibname`, `\refname`, `\abstractname`, `\figurename`, `\tablename`, `\appendixname`, `\partname`, `\chaptername`, `\indexname`) em pt-BR
 - [~] `polyglossia` (XeLaTeX): `\setmainlanguage{portuguese}` · `\setotherlanguage{}` · `\textenglish{}`
