@@ -176,7 +176,7 @@ fn linhas_de(fonte: &str, tipo: TipoDeAviso, nome: &str) -> Vec<usize> {
 /// jeito dele, ou que só ajusta o TeX): não são avisados.
 fn comando_conhecido(nome: &str) -> bool {
     const SEM_EFEITO: &[&str] = &[
-        "maketitle", "item", "end", "begin", "goodbreak", "filbreak", "smallbreak", "medbreak", "bigbreak", "hyphenation", "frenchspacing", "sloppy", "fussy", "nopagebreak", "allowbreak", "ignorespaces", "unskip",
+        "maketitle", "item", "end", "begin", "pause", "usetheme", "usecolortheme", "usefonttheme", "setbeamertemplate", "setbeamercovered", "goodbreak", "filbreak", "smallbreak", "medbreak", "bigbreak", "hyphenation", "frenchspacing", "sloppy", "fussy", "nopagebreak", "allowbreak", "ignorespaces", "unskip",
         "selectfont", "normalcolor", "makeatletter", "makeatother", "onecolumn", "twocolumn", "balance", "FloatBarrier", "addcontentsline", "addtocontents",
         "phantomsection", "pagenumbering", "thepage", "frontmatter", "mainmatter", "backmatter", "appendix", "hypersetup", "urlstyle", "graphicspath",
         "DeclareGraphicsExtensions", "captionsetup", "sisetup", "lstset", "setminted", "setcounter", "addtocounter", "stepcounter", "newcounter",

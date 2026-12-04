@@ -2027,7 +2027,7 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     }
     // A carta (`letter`, `scrlttr2`): destinatário em cima (e o autor do `IEEEtran`: nome, quebra, instituição), a data à direita, o assunto, e a assinatura no fim.
     macros.entry("feathersignature".into()).or_default();
-    for (nome, corpo) in [("signature", "\\def\\feathersignature{#1}"), ("opening", "\\begin{flushright}\\Arrobadate\\end{flushright}\\par #1\\par "), ("closing", "\\par #1\\par\\bigskip\\feathersignature\\par "), ("subject", "\\par\\textbf{#1}\\par "), ("IEEEauthorblockN", "#1\\\\"), ("IEEEauthorblockA", "#1")] {
+    for (nome, corpo) in [("signature", "\\def\\feathersignature{#1}"), ("opening", "\\begin{flushright}\\Arrobadate\\end{flushright}\\par #1\\par "), ("closing", "\\par #1\\par\\bigskip\\feathersignature\\par "), ("subject", "\\par\\textbf{#1}\\par "), ("IEEEauthorblockN", "#1\\\\"), ("IEEEauthorblockA", "#1"), ("frametitle", "\\subsection*{#1}"), ("framesubtitle", "\\textit{#1}\\par "), ("alert", "\\textbf{#1}"), ("inst", "\\textsuperscript{#1}")] {
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: corpo.into(), ..MacroDef::default() });
     }
     macros.entry(chave_de_ambiente("letter")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{flushleft}#1\\end{flushleft}".into(), padroes: Vec::new(), fim: Some(String::new()) });
@@ -2579,7 +2579,16 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
         }
         _ if REGISTROS.contains(&nome) && depois.trim_start().starts_with(|c: char| c == '=' || c.is_ascii_digit()) => Passo::Pular(valor_tex(depois)?),
         // `\lower2pt\hbox{…}`: só a caixa fica (o deslocamento é de poucos pontos).
-        "lower" | "raise" | "moveleft" | "moveright" => Passo::Pular(valor_tex(depois)?),
+        "lower" | "raise" | "moveleft" | "moveright" | "vskip" | "hskip" => Passo::Pular(valor_tex(depois)?),
+        // As sobreposições do `beamer` (`\uncover<2->{…}`, `\onslide<3>`): o conteúdo, de uma vez.
+        "uncover" | "only" | "visible" | "invisible" | "onslide" | "alert" if depois.starts_with('<') => {
+            let f = depois.find('>')? + 1;
+            match nome {
+                "onslide" => Passo::Pular(f),
+                "alert" => Passo::Trocar("\\alert".into(), f),
+                _ => grupo(&depois[f..]).map(|(g, k)| Passo::Trocar(g.to_string(), f + k))?,
+            }
+        }
         // `\rule[elevação]{l}{a}`: a elevação não muda o traço no FeatherDocs.
         "rule" if depois.starts_with('[') => Passo::Trocar("\\rule".into(), opcional(depois)?.1),
         // `\pagebreak[2]`: a força da sugestão não muda a quebra; `\nopagebreak`/`\nolinebreak` somem.
@@ -5857,9 +5866,9 @@ impl Analisador<'_> {
             // `\begin{multicols}{2}`: as colunas do documento só valem quando o ambiente é o corpo todo
             // (as colunas do FeatherDocs são do documento inteiro); no meio do texto, empilha e avisa.
             "multicols" | "multicols*" => self.multicols(corpo),
+            "frame" => self.quadro_do_beamer(corpo),
             "titlepage" => {
-                let filhos = Analisador::novo(corpo, self.ctx.clone()).executar();
-                self.saida.extend(filhos);
+                self.saida.extend(Analisador::novo(corpo, self.ctx.clone()).executar());
                 self.push_bloco(Conteudo::QuebraDePagina);
             }
             "subfigure" => self.subfigura(largura, corpo),
@@ -6270,6 +6279,30 @@ impl Analisador<'_> {
         self.saida.extend(Analisador::novo(&resto, ctx).executar());
     }
 
+    /// O slide do `beamer` (`\begin{frame}<1->[t]{Título}{Subtítulo}`): uma página, com o título
+    /// sem número em cima. shortcut: as sobreposições (`\pause`, `<2->`) saem todas de uma vez.
+    fn quadro_do_beamer(&mut self, corpo: &str) {
+        let mut c = corpo;
+        if c.trim_start().starts_with('<') {
+            c = c.find('>').map_or(c, |f| &c[f + 1..]);
+        }
+        if let Some((_, k)) = opcional(c).filter(|_| c.trim_start().starts_with('[')) {
+            c = &c[k..];
+        }
+        // O `{título}` só conta na mesma linha do `\begin{frame}` (na seguinte já é o conteúdo).
+        let mut cabeca = String::new();
+        for formato in ["\\subsection*{@}", "\\textit{@}\\par "] {
+            let na_linha = c.trim_start_matches([' ', '\t']).starts_with('{');
+            let Some((t, k)) = grupo(c).filter(|_| na_linha) else { break };
+            cabeca.push_str(&formato.replace('@', t));
+            c = &c[k..];
+        }
+        if !self.saida.is_empty() {
+            self.push_bloco(Conteudo::QuebraDePagina);
+        }
+        self.saida.extend(Analisador::novo(&format!("{cabeca}{c}"), self.ctx.clone()).executar());
+    }
+
     fn tabular(&mut self, corpo: &str) {
         let corpo = &expandir_tipos_de_coluna(corpo, &self.ctx.tipos_de_coluna);
         let sem_repetir = tabelas::sem_cabecalho_repetido(corpo);
@@ -6436,6 +6469,10 @@ fn itens_de(corpo: &str) -> (&str, Vec<&str>) {
                 None => primeiro = j,
             }
             let mut ini = j + 5;
+            // `\item<3->` (`beamer`): a sobreposição não é texto.
+            if corpo[ini..].starts_with('<') {
+                ini += corpo[ini..].find('>').map_or(0, |f| f + 1);
+            }
             if let Some((_, k)) = opcional(&corpo[ini..]) {
                 ini += k;
             }
@@ -8278,5 +8315,21 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         assert_eq!(d.meta.titulo, "Longo");
         let textos: Vec<String> = d.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
         assert_eq!(textos[..3], ["Longo".to_string(), "Ana".into(), "Hoje".into()], "{textos:?}");
+    }
+
+    #[test]
+    fn slides_do_beamer() {
+        let l = ler_com_avisos("\\documentclass{beamer}\\usetheme{Warsaw}\\title{T}\\author{Ana \\inst{1}}\\begin{document}\\begin{frame}\\titlepage\\end{frame}
+\\begin{frame}<1->[t]{Slide}{Sub}
+\\begin{itemize}\\item<2-> a \\pause \\uncover<3->{\\item b}\\end{itemize}\\vskip0pt plus.5fill \\alert<2>{c}
+\\end{frame}
+\\begin{frame}\\frametitle{Dois}x \\onslide<2> y\\end{frame}\\end{document}");
+        let c: Vec<String> = l.documento.blocos.iter().map(|b| match &b.conteudo {
+            Conteudo::Paragrafo { texto } | Conteudo::Item { texto, .. } | Conteudo::Titulo { texto, .. } => texto.iter().map(|t| t.texto.as_str()).collect(),
+            Conteudo::QuebraDePagina => "---".into(),
+            _ => String::new(),
+        }).collect();
+        assert_eq!(c, ["T", "Ana 1", "\u{fffc}", "---", "Slide", "Sub", "a", "b", "c", "---", "Dois", "x y"], "{c:?}");
+        assert_eq!(l.avisos.iter().map(|a| a.nome.as_str()).collect::<Vec<_>>(), ["beamer"]);
     }
 }

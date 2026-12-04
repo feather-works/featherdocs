@@ -51,7 +51,7 @@
 - [~] `letter` — `\begin{letter}{destinatário}`
 - [~] `letter` — `\begin{letter}{destinatário}` `\opening` (com a data à direita) `\closing` `\signature` `\subject` feitos; falta `\address` `\ps` `\cc` `\encl` `\name`
 - [ ] `slides` (classe de slides do LaTeX2e)
-- [ ] `beamer` — `\begin{frame}` → slide (rota para FeatherSlide)
+- [~] `beamer` — `\begin{frame}` → slide (rota para FeatherSlide)
 - [~] `proc`, `IEEEtran`, `revtex`, `llncs`, `svjour`, `elsarticle`, `acmart` (classes de periódico)
 - [x] `memoir` (classe de livro/artigo configurável)
 - [x] `scrartcl` `scrreprt` `scrbook` (KOMA-Script)
@@ -1260,7 +1260,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `abntex2` — `\texto` / `\tableofcontents` com "Sumário", `\listoffigures` "Lista de ilustrações" · `\renewcommand{\listfigurename}{Lista de ilustrações}`
 
 ### beamer (slides) — vão para o FeatherSlide
-- [ ] `beamer`: `\begin{frame}{Título}…\end{frame}` · `\frametitle{}` · `\framesubtitle{}`
+- [~] `beamer`: `\begin{frame}<…>[…]{Título}{Sub}…\end{frame}` · `\frametitle{}` · `\framesubtitle{}` · `\titlepage` · `\pause` `\uncover<…>` `\only<…>` `\item<…>` (cada slide vira uma página no documento; a rota para o FeatherSlide continua pendente)
 - [~] `beamer`: `\titlepage` · `\title` · `\subtitle` · `\author` · `\institute` · `\date` · `\titlegraphic` · `\logo` · `\frame{\titlepage}`
 - [ ] `beamer`: `\usetheme{Madrid|Berlin|Warsaw|CambridgeUS|Singapore|Boadilla|metropolis|default|Frankfurt|Copenhagen|Antibes|Montpellier|Goettingen|Hannover|AnnArbor|Rochester|PaloAlto|Marburg|Ilmenau|JuanLesPins|Malmoe|Luebeck|Szeged|Darmstadt|Dresden|Bergen|Boadilla}`
 - [~] `beamer`: `\usecolortheme{}` · `\usefonttheme{}` · `\useinnertheme{}` · `\useoutertheme{}` · `\setbeamercolor{}{fg=,bg=}` · `\setbeamerfont{}{}` · `\setbeamertemplate{navigation symbols}{}` · `\setbeamertemplate{footline}` · `\setbeamersize{text margin left=}`
