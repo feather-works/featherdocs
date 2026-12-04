@@ -341,6 +341,9 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         // As macros do texto (`\title{\hmwkClass}`) abertas: o `\maketitle` compõe depois da expansão do corpo.
         titulo_fonte: fonte_do_argumento(preambulo, "\\title").or_else(|| fonte_do_argumento(corpo, "\\title")).map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
         autor_fonte: fonte_do_argumento(preambulo, "\\author").or_else(|| fonte_do_argumento(corpo, "\\author")).map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
+        // O `\subtitle` (beamer, KOMA) e o `\institute` (beamer) também vão na capa.
+        subtitulo_fonte: fonte_do_argumento(preambulo, "\\subtitle").map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
+        instituicao_fonte: fonte_do_argumento(preambulo, "\\institute").map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
         data_fonte: fonte_do_argumento(preambulo, "\\date").or_else(|| fonte_do_argumento(corpo, "\\date")).map(|t| expandir_macros(t.to_string(), &macros)),
         espaco: espaco_do(preambulo),
         largura_util: doc.pagina.largura_util(),
@@ -4208,6 +4211,8 @@ struct Ctx {
     /// `\title`, `\author` e `\date` como estão no código (o `\maketitle` os compõe).
     titulo_fonte: String,
     autor_fonte: String,
+    subtitulo_fonte: String,
+    instituicao_fonte: String,
     data_fonte: Option<String>,
     /// `\setstretch`, `\onehalfspacing`, `\doublespacing`: quanto a entrelinha do texto estica.
     espaco: f32,
@@ -5425,7 +5430,14 @@ impl<'a> Analisador<'a> {
         let data = self.ctx.data_fonte.clone().unwrap_or_else(|| "\\today".into());
         // Os `\vskip` do `\maketitle`: 1,5 em entre título e autor, 1 em entre autor e data.
         let em = self.ctx.classe.tamanhos[4];
-        for (fonte, tamanho, antes) in [(self.ctx.titulo_fonte.clone(), "LARGE", 0.0), (self.ctx.autor_fonte.clone(), "large", 1.5 * em), (data, "large", em)] {
+        let capa = [
+            (self.ctx.titulo_fonte.clone(), "LARGE", 0.0),
+            (self.ctx.subtitulo_fonte.clone(), "large", 0.5 * em),
+            (self.ctx.autor_fonte.clone(), "large", 1.5 * em),
+            (self.ctx.instituicao_fonte.clone(), "normalsize", 0.5 * em),
+            (data, "large", em),
+        ];
+        for (fonte, tamanho, antes) in capa {
             let mut ctx = self.ctx.clone();
             ctx.estado.tamanho = ctx.classe.tamanho_de(tamanho).unwrap_or(0.0);
             // Vários autores (`\and`) ficam lado a lado, separados.
@@ -8323,6 +8335,9 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         assert_eq!(d.meta.titulo, "Longo");
         let textos: Vec<String> = d.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
         assert_eq!(textos[..3], ["Longo".to_string(), "Ana".into(), "Hoje".into()], "{textos:?}");
+        let d = ler("\\documentclass{beamer}\\title{T}\\subtitle{S}\\author{A}\\institute[U]{Uni}\\date{D}\\begin{document}\\begin{frame}\\titlepage\\end{frame}\\end{document}");
+        let textos: Vec<String> = d.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
+        assert_eq!(textos[..5], ["T", "S", "A", "Uni", "D"].map(String::from), "{textos:?}");
     }
 
     #[test]
