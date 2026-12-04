@@ -700,8 +700,8 @@
 - [ ] `\framebox[larg][pos]{}`
 - [ ] `\parbox[pos][alt][int]{larg}{}`
 - [ ] `\raisebox{alt}[prof][alt]{}`
-- [ ] `\sbox` `\savebox` `\usebox` `\newsavebox` (caixa guardada)
-- [ ] `lrbox`
+- [x] `\sbox` `\savebox` `\usebox` `\newsavebox` (caixa guardada) (a largura do `\savebox` não é seguida)
+- [x] `lrbox`
 - [ ] `\fboxsep` `\fboxrule` (espaço e espessura da moldura)
 - [x] `\shortstack[pos]{A\\B}`
 - [ ] `picture` / `\put` / `\line` / `\circle` / `\framebox` / `\makebox` (ambiente picture)

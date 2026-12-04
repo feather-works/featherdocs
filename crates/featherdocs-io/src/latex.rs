@@ -1999,7 +1999,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -2503,6 +2503,35 @@ fn decidir_ifnum(texto: &str) -> Option<(String, usize)> {
         _ => a > b,
     };
     ramo_do_if(texto, ka + espacos + 1 + kb, verdade)
+}
+
+/// As caixas guardadas: `\newsavebox{\c}`, `\sbox{\c}{…}`/`\savebox{\c}[larg]{…}` e o ambiente `lrbox`
+/// guardam o conteúdo; o `\usebox{\c}` o escreve ali.
+/// shortcut: a largura do `\savebox` não é seguida; o conteúdo sai no tamanho dele.
+fn caixa_guardada(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>) -> Option<Passo> {
+    let chave = |c: &str| format!("@caixa:{}", c.trim().trim_start_matches('\\'));
+    match nome {
+        "newsavebox" => Some(Passo::Pular(grupo(depois)?.1)),
+        "sbox" | "savebox" => {
+            let (c, a) = grupo(depois)?;
+            let o = opcional(&depois[a..]).filter(|_| depois[a..].trim_start().starts_with('[')).map_or(0, |o| o.1);
+            let (conteudo, b) = grupo(&depois[a + o..])?;
+            macros.insert(chave(c), MacroDef { corpo: conteudo.to_string(), ..MacroDef::default() });
+            Some(Passo::Pular(a + o + b))
+        }
+        "begin" if depois.starts_with("{lrbox}") => {
+            let r = &depois[7..];
+            let (c, a) = grupo(r)?;
+            let fim = r[a..].find("\\end{lrbox}")?;
+            macros.insert(chave(c), MacroDef { corpo: r[a..a + fim].trim().to_string(), ..MacroDef::default() });
+            Some(Passo::Pular(7 + a + fim + "\\end{lrbox}".len()))
+        }
+        "usebox" => {
+            let (c, k) = grupo(depois)?;
+            Some(Passo::Trocar(macros.get(&chave(c))?.corpo.clone(), k))
+        }
+        _ => None,
+    }
 }
 
 /// `xstring`: `\\IfSubStr{texto}{pedaço}{sim}{não}`, `\\IfStrEq`/`\\IfEq`, `\\IfBeginWith`, `\\IfEndWith`
@@ -7021,6 +7050,13 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler("\\documentclass{article}\n\\usepackage{tabulary}\n\\begin{document}\n\\begin{tabulary}{\\linewidth}{|L|C|R|}\n\\hline\nTexto longo & meio & 10 \\\\\n\\hline\n\\end{tabulary}\n\\end{document}\n");
         let b = d.blocos.iter().find(|b| matches!(b.conteudo, Conteudo::Tabela { .. })).expect("tabela");
         assert!(b.latex.starts_with("|X|c|r|"), "{}", b.latex);
+    }
+
+    #[test]
+    fn caixas_guardadas() {
+        let d = ler("\\documentclass{article}\n\\newsavebox{\\logo}\n\\sbox{\\logo}{\\textbf{ACME}}\n\\begin{document}\n\\begin{lrbox}{\\outra}\nX\n\\end{lrbox}\n\\usebox{\\logo} e \\usebox{\\logo}, \\usebox{\\outra}.\n\\end{document}\n");
+        let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.trim(), "ACME e ACME, X.");
     }
 
     #[test]
