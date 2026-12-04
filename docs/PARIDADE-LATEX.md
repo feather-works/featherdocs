@@ -419,7 +419,7 @@
 - [x] `\raggedright` (declaração)
 - [x] `\raggedleft` (declaração)
 - [~] `\justifying` (`ragged2e`) / `\Centering` `\RaggedRight` `\RaggedLeft`
-- [x] `justify` (ambiente `ragged2e`)
+- [x] `justify` (ambiente `ragged2e`) · `Center` `FlushLeft` `FlushRight` e o ambiente `raggedleft`
 - [x] `\hfil` `\hfill` `\hfilll` (cola elástica horizontal)
 - [~] `\hss` `\hskip` `\kern` `\mkern` `\mskip`
 - [x] `\leftskip` `\rightskip` `\parfillskip` `\@rightskip`
@@ -801,7 +801,7 @@
 - [~] `\fpeval{}` · `\numexpr` · `\dimexpr` · `\FPadd` (`fp`, `xfp`, `pgfmath`: `\pgfmathparse`)
 - [~] `\count` · `\dimen` · `\skip` · `\toks` · `\box` (registradores TeX) · `\newcount` `\newdimen` `\newskip` `\newtoks`
 - [x] `\loop … \repeat` · `\whiledo` · `\dountil` · `\@whilenum`
-- [~] `\foreach` (pgffor) · `\forloop{}` (forloop) · `\forcsvlist` · `\docsvlist` (etoolbox) · `\dolistloop` · `\forlistloop` — `\foreach` (com `a,b,...,z`, corpo em chaves ou até o `;`) e `\forcsvlist`; falta `\forloop`, `\docsvlist` e as listas do etoolbox
+- [~] `\foreach` (pgffor) · `\forloop{}` (forloop) · `\forcsvlist` · `\docsvlist` (etoolbox) · `\dolistloop` · `\forlistloop` — `\foreach` (com `a,b,...,z`, corpo em chaves ou até o `;`) e `\forcsvlist`, `\forloop[passo]` e `\docsvlist`; faltam as listas do etoolbox
 - [~] `\newcommand` com `\ifx#1\empty` testes · `\ifstrempty` · `\ifdefempty`
 - [x] `\input{}` de arquivo de macros (`macros.tex`, `.sty` próprio, `\usepackage{meu}`)
 - [~] `\ProvidesPackage` · `\ProvidesClass` · `\LoadClass` · `\DeclareOption` · `\ProcessOptions` · `\NeedsTeXFormat` · `\ExecuteOptions` (criar pacote/classe)

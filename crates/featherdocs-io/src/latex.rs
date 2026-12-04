@@ -2056,7 +2056,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..])).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -2709,11 +2709,32 @@ fn xstring(nome: &str, depois: &str) -> Option<Passo> {
 
 /// `\foreach \x in {1,2,3}{…}` (`pgffor`, também o `1,...,5`) e `\forcsvlist{\cmd}{a,b}` (`etoolbox`):
 /// o corpo repetido para cada item.
-fn laco(nome: &str, depois: &str) -> Option<Passo> {
+fn laco(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -> Option<Passo> {
     if nome == "forcsvlist" {
         let (g, k) = grupos(depois, 2)?;
         let saida: String = g[1].split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| format!("{}{{{x}}}", g[0].trim())).collect();
         return Some(Passo::Trocar(saida, k));
+    }
+    if nome == "docsvlist" {
+        let (g, k) = grupo(depois)?;
+        return Some(Passo::Trocar(format!("\\forcsvlist{{\\do}}{{{g}}}"), k));
+    }
+    // `\forloop[passo]{c}{início}{condição}{corpo}`: o corpo uma vez por valor, com o contador já nele.
+    if nome == "forloop" {
+        let (passo, a) = opcional(depois).filter(|_| depois.starts_with('[')).unwrap_or(("1", 0));
+        let (g, k) = grupos(&depois[a..], 4)?;
+        let (c, passo) = (g[0].trim(), passo.trim().parse::<i64>().ok().filter(|p| *p != 0)?);
+        let mut v = valor_de(g[1], macros).trim().parse::<i64>().ok()?;
+        let mut saida = String::new();
+        for _ in 0..1000 {
+            let teste = g[2].replace(&format!("\\value{{{c}}}"), &v.to_string()).replace(&format!("\\arabic{{{c}}}"), &v.to_string());
+            if !condicao(&teste, macros)? {
+                break;
+            }
+            saida += &format!("\\setcounter{{{c}}}{{{v}}}{}", g[3]);
+            v = v.checked_add(passo)?;
+        }
+        return Some(Passo::Trocar(saida + &format!("\\setcounter{{{c}}}{{{v}}}"), a + k));
     }
     if nome != "foreach" {
         return None;
@@ -5643,11 +5664,12 @@ impl Analisador<'_> {
                 let corpo = opcional(corpo).filter(|_| corpo.trim_start().starts_with('[')).map_or(corpo, |(_, k)| &corpo[k..]);
                 self.saida.extend(Analisador::novo(corpo, ctx).executar());
             }
-            "center" | "flushleft" | "flushright" | "raggedright" | "justify" => {
+            // Os do `ragged2e` (`Center`, `FlushLeft`, `FlushRight`) e o `raggedleft` alinham igual.
+            "center" | "flushleft" | "flushright" | "raggedright" | "raggedleft" | "justify" | "Center" | "FlushLeft" | "FlushRight" => {
                 let mut ctx = self.ctx.clone();
                 ctx.alinhamento = match base {
-                    "center" => Alinhamento::Centro,
-                    "flushright" => Alinhamento::Direita,
+                    "center" | "Center" => Alinhamento::Centro,
+                    "flushright" | "raggedleft" | "FlushRight" => Alinhamento::Direita,
                     "justify" => Alinhamento::Justificado,
                     _ => Alinhamento::Esquerda,
                 };
@@ -7864,6 +7886,21 @@ Texto.
         let c: Vec<&Conteudo> = l.documento.blocos.iter().map(|b| &b.conteudo).collect();
         assert!(matches!(c.as_slice(), [Conteudo::Paragrafo { texto: a }, Conteudo::QuebraDePagina, Conteudo::Paragrafo { texto: e }]
             if a.iter().map(|t| t.texto.as_str()).collect::<String>() == "SNNS!" && e[0].texto == "E"), "{c:?}");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn forloop_docsvlist_e_alinhamentos_do_ragged2e() {
+        let tex = "\\documentclass{article}\n\\usepackage{forloop,etoolbox,ragged2e}\n\\newcounter{i}\n\\begin{document}\n\\forloop{i}{1}{\\value{i} < 4}{x\\arabic{i} }fim \\arabic{i}\n\n\\renewcommand*{\\do}[1]{[#1]}\\docsvlist{a,b}\n\n\\begin{raggedleft}d\\end{raggedleft}\n\\begin{Center}c\\end{Center}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let p: Vec<(String, Alinhamento)> = l.documento.blocos.iter().filter_map(|b| match &b.conteudo {
+            Conteudo::Paragrafo { texto } => Some((texto.iter().map(|t| t.texto.as_str()).collect(), b.atrib.alinhamento)),
+            _ => None,
+        }).collect();
+        assert_eq!(p[0].0, "x1 x2 x3 fim 4");
+        assert_eq!(p[1].0, "[a][b]");
+        assert_eq!((p[2].0.as_str(), p[2].1), ("d", Alinhamento::Direita));
+        assert_eq!((p[3].0.as_str(), p[3].1), ("c", Alinhamento::Centro));
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
