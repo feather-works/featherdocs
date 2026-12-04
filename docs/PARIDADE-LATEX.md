@@ -493,7 +493,7 @@
 - [~] `\multicolsep` `\premulticols` `\postmulticols` `\raggedcolumns` (no meio do texto: aceitos, o valor não sai como texto; não mudam a página)
 - [~] `\twocolumn` / `\onecolumn` / `\columnwidth`
 - [x] `\begin{multicols}` com título largo `\begin{multicols}{2}[\section{T}]`
-- [ ] `paracol` — colunas paralelas (`\switchcolumn`)
+- [~] `paracol` — colunas paralelas (`\switchcolumn`) — as colunas saem uma depois da outra
 
 ## 7. Ambientes de texto, listas e citações (27 / 61)
 
@@ -508,7 +508,7 @@
 - [x] `\setcounter{enumi}{n}` (continuar numeração)
 - [x] `\item` com `\label` e `\ref`
 - [~] `\par` / linha em branco dentro de item
-- [ ] `list` / `trivlist` (listas genéricas)
+- [~] `list` / `trivlist` (listas genéricas) — `list` vira lista de marcadores (o rótulo próprio não), `trivlist` vira parágrafos
 - [~] `\listparindent` `\itemindent` `\leftmargin` em `list`
 - [~] `enumitem`: `label=` (`\alph*)`, `\roman*.`, `(\arabic*)`)
 - [~] `enumitem`: `label=` com romano maiúsculo `\Roman*`

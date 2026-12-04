@@ -1910,6 +1910,11 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     for (amb, abre, fecha) in [("fichacatalografica", "\\begin{featherbloco}", "\\end{featherbloco}\\clearpage "), ("verse", "\\begin{quote}", "\\end{quote}")] {
         macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { corpo: abre.into(), fim: Some(fecha.into()), ..MacroDef::default() });
     }
+    // `\begin{list}{rótulo}{declarações}`: uma lista de marcadores (shortcut: o rótulo próprio vira o marcador
+    // padrão; ler o `{rótulo}` se aparecer lista com rótulo que importa). `paracol`: as colunas uma depois da outra.
+    macros.entry(chave_de_ambiente("list")).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{itemize}".into(), fim: Some("\\end{itemize}".into()), ..MacroDef::default() });
+    macros.entry(chave_de_ambiente("paracol")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{featherbloco}".into(), fim: Some("\\end{featherbloco}".into()), ..MacroDef::default() });
+    macros.entry("switchcolumn".into()).or_insert_with(|| MacroDef { corpo: "\\par ".into(), ..MacroDef::default() });
     macros.entry("resumoname".into()).or_insert_with(|| MacroDef { corpo: "Resumo".into(), ..MacroDef::default() });
     macros.entry(chave_de_ambiente("resumoumacoluna")).or_insert_with(|| MacroDef { corpo: "\\begin{center}\\textbf{\\resumoname}\\end{center}\\begin{featherbloco}".into(), fim: Some("\\end{featherbloco}".into()), ..MacroDef::default() });
     // O `framed` por dentro (`\MakeFramed{…}` … `\endMakeFramed`, de um ambiente novo): a moldura, com o
@@ -5511,7 +5516,7 @@ impl Analisador<'_> {
             // `\begin{otherlanguage}{english}` (`babel`): o `{english}` não é texto.
             "otherlanguage" => self.outro_idioma(corpo),
             // Os capítulos de dentro ganham o "APÊNDICE A –" depois (`apendices_do_abntex2`).
-            "apendicesenv" | "anexosenv" | "featherbloco" | "sloppypar" | "landscape" => self.ambiente_simples(corpo),
+            "apendicesenv" | "anexosenv" | "featherbloco" | "sloppypar" | "landscape" | "trivlist" => self.ambiente_simples(corpo),
             // `comment` (pacote `comment`): texto escondido de propósito.
             "comment" => {}
             _ => self.ambiente_extra(base, corpo),
@@ -7255,6 +7260,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(tex);
         let t: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>()).filter(|t| !t.is_empty()).collect();
         assert_eq!(t, ["AkLe_fG H", "um\u{2028}dois", "P"]);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn list_trivlist_e_paracol() {
+        let tex = "\\documentclass{article}\n\\usepackage{paracol}\n\\begin{document}\n\\begin{list}{--}{\\setlength{\\leftmargin}{1cm}}\n\\item x\n\\item y\n\\end{list}\n\\begin{trivlist}\\item z\\end{trivlist}\n\\begin{paracol}{2}\nP\\switchcolumn Q\n\\end{paracol}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>().trim().to_string()).filter(|t| !t.is_empty()).collect();
+        assert_eq!(t, ["x", "y", "z", "P", "Q"]);
+        assert_eq!(l.documento.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Item { ordenado: false, .. })).count(), 2);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
