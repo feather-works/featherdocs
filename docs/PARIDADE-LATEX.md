@@ -619,7 +619,7 @@
 - [x] `threeparttable`: `tablenotes` `\tnote{a}`
 - [~] `adjustbox`: `\adjustbox{max width=\textwidth}{tabela}` · `adjustbox` (ambiente)
 - [x] `\resizebox{\textwidth}{!}{tabela}`
-- [ ] `csvsimple` / `pgfplotstable` / `datatool` (tabela de CSV)
+- [~] `csvsimple` / `pgfplotstable` / `datatool` (tabela de CSV) (`\csvautotabular`/`\csvautobooktabular` do `csvsimple`; o resto falta)
 - [~] `ltablex` / `xltabular` (`tabularx` que quebra)
 - [x] `hhline`: `\hhline{|=|=|}` (linhas duplas)
 - [ ] `tabu` (`X[2c]`) / `nicematrix` / `tabularray` (`tblr`)

@@ -128,7 +128,7 @@ fn principal(arquivos: &HashMap<String, Vec<u8>>) -> Option<String> {
 pub(super) fn incluir(fonte: &str, arquivos: Arquivos, coletor: &Coletor, nivel: u8) -> String {
     let mut saida = String::with_capacity(fonte.len());
     let mut resto = fonte;
-    while let Some((i, n)) = ["\\input", "\\include", "\\lstinputlisting"].iter().filter_map(|c| resto.find(c).map(|i| (i, c.len()))).min() {
+    while let Some((i, n)) = ["\\input", "\\include", "\\lstinputlisting", "\\csvautotabular", "\\csvautobooktabular"].iter().filter_map(|c| resto.find(c).map(|i| (i, c.len()))).min() {
         // O `\\include` de um exemplo em `verbatim` ou numa linha comentada (`% \\input{x}`) fica como está.
         if let Some(k) = trecho_literal_antes(resto, i) {
             saida.push_str(&resto[..k]);
@@ -143,6 +143,18 @@ pub(super) fn incluir(fonte: &str, arquivos: Arquivos, coletor: &Coletor, nivel:
             if let Some((nome, k)) = grupo(&depois[o..]) {
                 match arquivos(nome.trim()) {
                     Some(b) => saida.push_str(&format!("\\begin{{lstlisting}}[{opcoes}]\n{}\n\\end{{lstlisting}}", String::from_utf8_lossy(&b).trim_end())),
+                    None => coletor.anotar(TipoDeAviso::Arquivo, nome.trim()),
+                }
+                resto = &depois[o + k..];
+                continue;
+            }
+        }
+        // `csvsimple`: `\csvautotabular[opções]{dados.csv}` é a tabela do arquivo (a primeira linha é o cabeçalho).
+        if resto[i..].starts_with("\\csvauto") {
+            let (_, o) = opcional(depois).filter(|_| depois.trim_start().starts_with('[')).unwrap_or(("", 0));
+            if let Some((nome, k)) = grupo(&depois[o..]) {
+                match arquivos(nome.trim()) {
+                    Some(b) => saida.push_str(&tabela_do_csv(&String::from_utf8_lossy(&b), resto[i..].starts_with("\\csvautobook"))),
                     None => coletor.anotar(TipoDeAviso::Arquivo, nome.trim()),
                 }
                 resto = &depois[o + k..];
@@ -165,6 +177,21 @@ pub(super) fn incluir(fonte: &str, arquivos: Arquivos, coletor: &Coletor, nivel:
     }
     saida.push_str(resto);
     saida
+}
+
+/// O CSV como um `tabular` (com fios, ou com as réguas do `booktabs`), cada célula com os caracteres
+/// especiais do LaTeX protegidos.
+fn tabela_do_csv(csv: &str, booktabs: bool) -> String {
+    let linhas = crate::csv::ler(csv);
+    let colunas = linhas.iter().map(Vec::len).max().unwrap_or(0);
+    if colunas == 0 {
+        return String::new();
+    }
+    let protegida = |c: &str| ["&", "%", "$", "#", "_", "{", "}"].iter().fold(c.to_string(), |t, e| t.replace(e, &format!("\\{e}")));
+    let linha = |l: &Vec<String>| format!("{} \\\\", (0..colunas).map(|j| protegida(l.get(j).map_or("", String::as_str))).collect::<Vec<_>>().join(" & "));
+    let (topo, meio, fim, spec) = if booktabs { ("\\toprule", "\\midrule", "\\bottomrule", "l".repeat(colunas)) } else { ("\\hline", "\\hline", "\\hline", format!("|{}", "c|".repeat(colunas))) };
+    let corpo: Vec<String> = linhas.iter().skip(1).map(linha).collect();
+    format!("\\begin{{tabular}}{{{spec}}}{topo}\n{}\n{meio}\n{}\n{fim}\n\\end{{tabular}}", linha(&linhas[0]), corpo.join("\n"))
 }
 
 /// O arquivo incluído termina no `\\endinput` (fora de comentário e de bloco literal).
@@ -635,6 +662,16 @@ mod testes {
             z.write_all(b).unwrap();
         }
         z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn csvautotabular_le_o_arquivo() {
+        let tex = b"\\documentclass{article}\n\\usepackage{csvsimple}\n\\begin{document}\n\\csvautotabular{dados.csv}\n\\end{document}\n";
+        let zip = zip_de(&[("main.tex", tex), ("dados.csv", b"Nome;Nota\nAna;9,5\nR&D;8\n")]);
+        let d = ler_zip(&zip).unwrap().0.documento;
+        let Some(Conteudo::Tabela { linhas, .. }) = d.blocos.iter().map(|b| &b.conteudo).find(|c| matches!(c, Conteudo::Tabela { .. })) else { panic!("sem tabela: {:?}", d.blocos) };
+        let celulas: Vec<Vec<String>> = linhas.iter().map(|l| l.iter().map(|c| featherdocs_core::inline::texto_puro(c)).collect()).collect();
+        assert_eq!(celulas, [["Nome", "Nota"], ["Ana", "9,5"], ["R&D", "8"]]);
     }
 
     #[test]
