@@ -2027,6 +2027,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
     let teto = (texto.len() * 16).clamp(256 << 10, 8 << 20);
     let mut estourou = false;
     let mut relidos = 0usize;
+    let preambulo = texto[..texto.find("\\begin{document}").unwrap_or(texto.len())].to_string();
     for _ in 0..20 {
         let mut mudou = false;
         let mut saida = String::with_capacity(texto.len());
@@ -2060,7 +2061,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])).or_else(|| laco(nome, &texto[i + n..], &macros)).or_else(|| testes_do_kernel(nome, &texto[i + n..], &macros, &preambulo, decidir)).or_else(|| caixa_guardada(nome, &texto[i + n..], &mut macros)) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -2090,7 +2091,9 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                     let m = macros.get(nome).filter(|m| m.fim.is_none())?;
                     // O `*` do `s` do xparse: o nome já o comeu; os argumentos são lidos a partir dele.
                     let estrela = usize::from(m.padroes.first().is_some_and(|p| p.as_deref() == Some(ESTRELA)) && texto[i..i + n].ends_with('*'));
-                    argumentos_do_uso(m, &texto[i + n - estrela..]).map(|(args, k)| (substituir_argumentos(&m.corpo, &args), k - estrela, false, false))
+                    // `\newcommand\f{\@ifstar{…}{…}}`: o `*` de `\f*` fica para o `\@ifstar` do corpo.
+                    let devolve = if m.args == 0 && texto[i..i + n].ends_with('*') && m.corpo.contains("\\Arrobaifstar") { "*" } else { "" };
+                    argumentos_do_uso(m, &texto[i + n - estrela..]).map(|(args, k)| (substituir_argumentos(&m.corpo, &args) + devolve, k - estrela, false, false))
                 });
                 if let Some((novo, k, fim, comeco)) = aberto {
                     mudou = true;
@@ -2815,6 +2818,44 @@ fn laco(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -> Option<
         }
     }).collect();
     Some(Passo::Trocar(saida, k))
+}
+
+/// Os testes do LaTeX (com `\makeatletter`): `\@ifstar{com}{sem}` e `\@ifnextchar[{sim}{não}` olham
+/// o que vem depois; `\@ifundefined{nome}`, `\@ifpackageloaded{p}` e `\@ifclassloaded{c}` escolhem o
+/// ramo; `\IfFileExists{f}` escolhe o "existe" (o arquivo que falta entra no aviso da imagem/`\input`).
+fn testes_do_kernel(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>, preambulo: &str, decidir: bool) -> Option<Passo> {
+    // Os dois ramos `{sim}{não}` depois de `pular` bytes: o escolhido e até onde foi lido.
+    let escolher = |pular: usize, sim: bool| grupos(&depois[pular..], 2).map(|(g, k)| Passo::Trocar(g[usize::from(!sim)].to_string(), pular + k));
+    match nome {
+        "Arrobaifstar" => {
+            let (g, k) = grupos(depois, 2)?;
+            let resto = depois[k..].trim_start();
+            match resto.strip_prefix('*') {
+                Some(r) => Some(Passo::Trocar(g[0].to_string(), depois.len() - r.len())),
+                None => Some(Passo::Trocar(g[1].to_string(), k)),
+            }
+        }
+        "Arrobaifnextchar" => {
+            let c = depois.trim_start().chars().next()?;
+            let pular = depois.len() - depois.trim_start().len() + c.len_utf8();
+            let k = grupos(&depois[pular..], 2)?.1;
+            escolher(pular, depois[pular + k..].trim_start().starts_with(c))
+        }
+        "Arrobaifundefined" | "Arrobaifpackageloaded" | "Arrobaifclassloaded" | "IfFileExists" => {
+            let (alvo, a) = grupo(depois)?;
+            let alvo = alvo.trim();
+            let sim = match nome {
+                // Um `\def` ainda pode aparecer: só decide quando o texto parou de mudar (como o `\ifx`).
+                "Arrobaifundefined" if !decidir => return grupos(&depois[a..], 2).map(|(_, k)| Passo::Copiar(a + k)),
+                "Arrobaifundefined" => !macros.contains_key(alvo),
+                "Arrobaifpackageloaded" => avisos::pacotes_do_preambulo(preambulo).iter().any(|p| p == alvo),
+                "Arrobaifclassloaded" => avisos::classe_do_preambulo(preambulo).as_deref() == Some(alvo),
+                _ => true,
+            };
+            escolher(a, sim)
+        }
+        _ => None,
+    }
 }
 
 /// `\\newif\\ifrascunho`, `\\rascunhotrue`/`\\rascunhofalse` e o `\\ifrascunho … \\else … \\fi` (e o
@@ -7989,6 +8030,13 @@ Texto.
         }).collect();
         assert_eq!(p.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
         assert!(p[0].1 > p[2].1 && p[1].1 > p[0].1, "{p:?}");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn testes_do_kernel_com_makeatletter() {
+        let l = ler_com_avisos("\\documentclass{article}\\usepackage{xcolor}\\makeatletter\\newcommand{\\f}{\\@ifstar{E}{N}}\\newcommand{\\g}{\\@ifnextchar[{O}{S}}\\newcommand{\\h}{\\@ifundefined{zz}{U}{D}\\@ifundefined{f}{U}{D}}\\newcommand{\\p}{\\@ifpackageloaded{xcolor}{P}{Q}\\@ifpackageloaded{tikz}{P}{Q}\\@ifclassloaded{article}{C}{K}}\\makeatother\\begin{document}\\f* \\f{} \\g[x] \\g{} \\h \\p \\IfFileExists{a.tex}{F}{G}\\end{document}");
+        assert!(matches!(&l.documento.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "E N O[x] S UD PQC F"), "{:?}", l.documento.blocos[0].conteudo);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
