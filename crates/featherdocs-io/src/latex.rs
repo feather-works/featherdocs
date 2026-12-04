@@ -273,8 +273,8 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     // O `\titulo`/`\autor` do `abntex2` também são o título e o autor do documento.
     // A quebra de linha do `\\` (no título da capa) é um espaço nas propriedades.
     let numa_linha = |t: String| t.replace(featherdocs_core::modelo::QUEBRA_DE_LINHA, " ");
-    doc.meta.titulo = argumento_de(preambulo, "\\title", &cores).or_else(|| argumento_de(preambulo, "\\titulo", &cores)).map(numa_linha).unwrap_or_default();
-    doc.meta.autor = argumento_de(preambulo, "\\author", &cores).or_else(|| argumento_de(preambulo, "\\autor", &cores)).map(numa_linha).unwrap_or_default();
+    doc.meta.titulo = argumento_de(preambulo, "\\title", &cores).or_else(|| argumento_de(preambulo, "\\titulo", &cores)).or_else(|| argumento_de(corpo, "\\title", &cores)).map(numa_linha).unwrap_or_default();
+    doc.meta.autor = argumento_de(preambulo, "\\author", &cores).or_else(|| argumento_de(preambulo, "\\autor", &cores)).or_else(|| argumento_de(corpo, "\\author", &cores)).map(numa_linha).unwrap_or_default();
     // O preâmbulo passa pela expansão antes do corpo, na ordem: o que ele faz (`\participante{…}` enchendo
     // uma lista) vale no texto. Só o corpo fica.
     const INICIO_DO_CORPO: &str = "\u{E000}corpo\u{E000}";
@@ -339,9 +339,9 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         listings_utf8: ["literate", "inputencoding", "listingsutf8", "fontspec"].iter().any(|c| preambulo.contains(c)),
         tabulacao: preambulo.find("tabsize=").and_then(|p| preambulo[p + 8..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).filter(|t| *t > 0).unwrap_or(8),
         // As macros do texto (`\title{\hmwkClass}`) abertas: o `\maketitle` compõe depois da expansão do corpo.
-        titulo_fonte: fonte_do_argumento(preambulo, "\\title").map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
-        autor_fonte: fonte_do_argumento(preambulo, "\\author").map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
-        data_fonte: fonte_do_argumento(preambulo, "\\date").map(|t| expandir_macros(t.to_string(), &macros)),
+        titulo_fonte: fonte_do_argumento(preambulo, "\\title").or_else(|| fonte_do_argumento(corpo, "\\title")).map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
+        autor_fonte: fonte_do_argumento(preambulo, "\\author").or_else(|| fonte_do_argumento(corpo, "\\author")).map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
+        data_fonte: fonte_do_argumento(preambulo, "\\date").or_else(|| fonte_do_argumento(corpo, "\\date")).map(|t| expandir_macros(t.to_string(), &macros)),
         espaco: espaco_do(preambulo),
         largura_util: doc.pagina.largura_util(),
         legenda_negrito,
@@ -2022,9 +2022,9 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     if texto.contains("{altacv}") {
         altacv(&mut macros);
     }
-    // A carta (`letter`, `scrlttr2`): destinatário em cima, a data à direita, o assunto, e a assinatura no fim.
+    // A carta (`letter`, `scrlttr2`): destinatário em cima (e o autor do `IEEEtran`: nome, quebra, instituição), a data à direita, o assunto, e a assinatura no fim.
     macros.entry("feathersignature".into()).or_default();
-    for (nome, corpo) in [("signature", "\\def\\feathersignature{#1}"), ("opening", "\\begin{flushright}\\Arrobadate\\end{flushright}\\par #1\\par "), ("closing", "\\par #1\\par\\bigskip\\feathersignature\\par "), ("subject", "\\par\\textbf{#1}\\par ")] {
+    for (nome, corpo) in [("signature", "\\def\\feathersignature{#1}"), ("opening", "\\begin{flushright}\\Arrobadate\\end{flushright}\\par #1\\par "), ("closing", "\\par #1\\par\\bigskip\\feathersignature\\par "), ("subject", "\\par\\textbf{#1}\\par "), ("IEEEauthorblockN", "#1\\\\"), ("IEEEauthorblockA", "#1")] {
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: corpo.into(), ..MacroDef::default() });
     }
     macros.entry(chave_de_ambiente("letter")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{flushleft}#1\\end{flushleft}".into(), padroes: Vec::new(), fim: Some(String::new()) });
@@ -8225,5 +8225,14 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         assert!(tex.contains("disse \\textquotedbl{}oi\\textquotedbl{}"), "{tex}");
         let volta = ler(&tex);
         assert!(matches!(&volta.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>().contains("disse \"oi\"")));
+    }
+
+    #[test]
+    fn titulo_e_autor_no_corpo() {
+        // IEEE e beamer põem o `\\title`/`\\author` depois do `\\begin{document}`: o `\\maketitle` os mostra.
+        let d = ler("\\documentclass{article}\\begin{document}\\title{Meu título}\\author{\\IEEEauthorblockN{Ana}\\IEEEauthorblockA{Uni}}\\date{Hoje}\\maketitle X \\end{document}");
+        assert_eq!(d.meta.titulo, "Meu título");
+        let textos: Vec<String> = d.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
+        assert_eq!(textos[..3], ["Meu título".to_string(), "Ana\u{2028}Uni".into(), "Hoje".into()], "{textos:?}");
     }
 }
