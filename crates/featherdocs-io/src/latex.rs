@@ -2624,7 +2624,36 @@ fn xstring(nome: &str, depois: &str) -> Option<Passo> {
         };
         return Some(Passo::Trocar(parte.to_string(), k));
     }
-    None
+    // shortcut: o `[\\nome]` do fim (guardar o resultado numa macro) e o `[n]` de ocorrência ficam sem tratar.
+    let n_args = match nome {
+        "StrLen" => 1,
+        "StrLeft" | "StrRight" | "StrGobbleLeft" | "StrGobbleRight" | "StrDel" | "StrChar" | "StrCount" => 2,
+        "StrMid" | "StrSubstitute" => 3,
+        _ => return None,
+    };
+    if depois.trim_start().starts_with('[') {
+        return None;
+    }
+    let (g, k) = grupos(depois, n_args)?;
+    if depois[k..].starts_with('[') {
+        return None;
+    }
+    let c: Vec<char> = g[0].trim().chars().collect();
+    let num = |i: usize| g[i].trim().parse::<usize>().unwrap_or(0);
+    let fatia = |a: usize, b: usize| c[a.min(c.len())..b.min(c.len()).max(a.min(c.len()))].iter().collect::<String>();
+    let saida = match nome {
+        "StrLen" => c.len().to_string(),
+        "StrLeft" => fatia(0, num(1)),
+        "StrRight" => fatia(c.len().saturating_sub(num(1)), c.len()),
+        "StrGobbleLeft" => fatia(num(1), c.len()),
+        "StrGobbleRight" => fatia(0, c.len().saturating_sub(num(1))),
+        "StrMid" => fatia(num(1).saturating_sub(1), num(2)),
+        "StrChar" => fatia(num(1).saturating_sub(1), num(1)),
+        "StrDel" => g[0].trim().replace(g[1], ""),
+        "StrCount" => if g[1].is_empty() { 0 } else { g[0].matches(g[1]).count() }.to_string(),
+        _ => g[0].trim().replace(g[1], g[2]),
+    };
+    Some(Passo::Trocar(saida, k))
 }
 
 /// `\\newif\\ifrascunho`, `\\rascunhotrue`/`\\rascunhofalse` e o `\\ifrascunho … \\else … \\fi` (e o
@@ -7313,6 +7342,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(tex);
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.split_whitespace().collect::<String>(), "ASBNCSDTEIFYGVH");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn xstring_corta_e_troca() {
+        let tex = "\\documentclass{article}\n\\usepackage{xstring}\n\\begin{document}\nA\\StrLen{abc}B\\StrLeft{abcd}{2}C\\StrRight{abcd}{1}D\\StrMid{abcde}{2}{3}E\\StrSubstitute{aXa}{X}{Y}F\\StrDel{a-b-c}{-}G\\StrChar{xyz}{2}H\\StrCount{banana}{a}I\\StrGobbleLeft{abc}{1}J\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.trim(), "A3BabCdDbcEaYaFabcGyH3IbcJ");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 

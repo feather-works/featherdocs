@@ -203,7 +203,7 @@ pub(super) fn pacote_conhecido(nome: &str) -> bool {
         // Página, cores, links, figuras e tabelas.
         "geometry", "xcolor", "color", "hyperref", "bookmark", "graphicx", "graphics", "float", "caption", "subcaption", "subfig", "wrapfig",
         "tabularx", "booktabs", "multirow", "longtable", "colortbl", "array", "multicol", "fancyhdr", "titlesec", "enumitem", "enumerate", "listings",
-        "minted", "verbatim", "fancyvrb", "ulem", "soul", "fancybox", "relsize", "comment", "supertabular", "xtab", "paracol", "siunitx", "footmisc", "endnotes", "makeidx", "imakeidx",
+        "minted", "verbatim", "fancyvrb", "ulem", "soul", "fancybox", "relsize", "comment", "supertabular", "xtab", "paracol", "xstring", "gensymb", "siunitx", "footmisc", "endnotes", "makeidx", "imakeidx",
         // Matemática (montada por outro motor) e referências.
         "amsmath", "amssymb", "amsfonts", "amsthm", "mathtools", "bm", "natbib", "biblatex", "cite", "cleveref", "varioref", "filecontents",
         "abntex2cite", "tcolorbox", "tikz", "algorithm", "algpseudocode", "algorithmic", "algorithmicx", "framed",

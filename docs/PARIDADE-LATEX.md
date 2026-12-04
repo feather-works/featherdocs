@@ -797,7 +797,7 @@
 - [x] `\@ifstar` · `\@ifnextchar` · `\@ifundefined` · `\@ifpackageloaded` · `\IfFileExists` · `\@ifclassloaded`
 - [x] `\@gobble` · `\@firstofone` · `\@firstoftwo` · `\@secondoftwo` · `\@empty` · `\@tempa`
 - [x] `\ifpdf` · `\ifxetex` · `\ifluatex` (`ifpdf`/`iftex`)
-- [ ] `\pdfstrcmp` · `\strcmp` · `\IfStrEq` (xstring) `\IfSubStr` `\StrLen` `\StrLeft` `\StrBehind` `\StrSubstitute`
+- [~] `\pdfstrcmp` · `\strcmp` · `\IfStrEq` (xstring) `\IfSubStr` `\StrLen` `\StrLeft` `\StrBehind` `\StrSubstitute` — os testes e os cortes do xstring (`\StrLen`, `\StrLeft`/`Right`/`Mid`, `\StrSubstitute`, `\StrDel`, `\StrChar`, `\StrCount`, `\StrGobble…`); falta o `[\macro]` do resultado e `\pdfstrcmp`
 - [~] `\fpeval{}` · `\numexpr` · `\dimexpr` · `\FPadd` (`fp`, `xfp`, `pgfmath`: `\pgfmathparse`)
 - [~] `\count` · `\dimen` · `\skip` · `\toks` · `\box` (registradores TeX) · `\newcount` `\newdimen` `\newskip` `\newtoks`
 - [x] `\loop … \repeat` · `\whiledo` · `\dountil` · `\@whilenum`
@@ -1217,7 +1217,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `soul`: `\so{}` (espaçamento) · `\caps{}` · `\ul{}` · `\st{}` · `\hl{}` · `\sethlcolor` · `\setul{}{}` · `\setulcolor` · `\setstcolor` · `\soulaccent` · `\soulregister`
 - [~] `textcomp`: `\texteuro` `\textcelsius` `\textdegree` `\textcopyright` `\textregistered` `\texttrademark` `\textperthousand` `\textbullet` `\textmu` `\textohm` `\textonesuperior` `\texttwosuperior` `\textthreesuperior` `\textnormal{}`
 - [~] `eurosym`: `\euro` · `\EUR{}` · `\EURdig` · `\EURhv` · `\EURcr` · `\EURtm`
-- [ ] `gensymb`: `\degree` `\celsius` `\perthousand` `\micro` `\ohm`
+- [x] `gensymb`: `\degree` `\celsius` `\perthousand` `\micro` `\ohm`
 - [~] `url`: `\url{}` · `\urldef` · `\path{}` · `\UrlFont` · `\UrlBreaks` · `\UrlBigBreaks` · `\UrlOrds` · `\urlstyle{same|tt|rm|sf}`
 - [~] `pdfpages`: `\includepdf[pages={1,3-5},nup=2x2,landscape,angle=90,scale=0.9,frame,offset=,pagecommand={\thispagestyle{plain}},noautoscale,fitpaper,delta=,width=,addtotoc={}]{arquivo.pdf}` · `\includepdfmerge`
 - [ ] `lscape`/`pdflscape`/`rotating`: página em paisagem para tabela larga
