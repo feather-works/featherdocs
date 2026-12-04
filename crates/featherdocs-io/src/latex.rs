@@ -4729,6 +4729,7 @@ const IGNORADOS: &[(&str, usize)] = &[
     ("smallskip", 0),
     ("par", 0),
     ("newline", 0),
+    ("arraybackslash", 0),
     ("vfill", 0),
     ("relax", 0),
     ("clearpage", 0),
@@ -6160,7 +6161,7 @@ impl Analisador<'_> {
         }
         let tem_regua = ["\\hline", "\\toprule", "\\midrule", "\\bottomrule", "\\cline"].iter().any(|r| corpo.contains(r)) || colunas.contains('|');
         let cabecalho = corpo.contains("\\midrule") || corpo.matches("\\hline").count() >= 2 && corpo.find("\\hline").is_some_and(|p| p < 3);
-        let (linhas, mesclagens, fios) = tabelas::linhas_de_tabela(corpo, &self.ctx);
+        let (linhas, mesclagens, fios) = tabelas::linhas_de_tabela(corpo, colunas, &self.ctx);
         if linhas.len() == 1 && !tem_regua && linhas[0].len() > 1 && mesclagens.is_empty() {
             // Uma linha só, sem réguas: é arrumação de texto (nome à esquerda, data à direita), não tabela.
             let texto = linha_como_texto(&linhas[0], colunas.trim_end_matches(['@', '{', '}']).ends_with('r'));
@@ -7963,6 +7964,15 @@ Texto.
         let Conteudo::Tabela { linhas, .. } = &l.documento.blocos[0].conteudo else { panic!("{:?}", l.documento.blocos) };
         let celulas: Vec<Vec<String>> = linhas.iter().map(|r| r.iter().map(|c| c.iter().map(|t| t.texto.as_str()).collect()).collect()).collect();
         assert_eq!(celulas, [["A\u{2028}B", "b\u{2028}c"], ["d", "e\u{2028}f"]]);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn colunas_com_antes_e_depois_do_array() {
+        let l = ler_com_avisos("\\documentclass{article}\\usepackage{array}\\begin{document}\\begin{tabular}{>{\\bfseries}l<{ kg}>{\\centering\\arraybackslash}p{3cm}}a & b\\\\ c & \\multicolumn{1}{r}{d}\\\\\\end{tabular}\\end{document}");
+        let Conteudo::Tabela { linhas, .. } = &l.documento.blocos[0].conteudo else { panic!("{:?}", l.documento.blocos) };
+        let celulas: Vec<Vec<(String, bool)>> = linhas.iter().map(|r| r.iter().map(|c| (c.iter().map(|t| t.texto.as_str()).collect(), c.iter().all(|t| t.estilo & NEGRITO != 0))).collect()).collect();
+        assert_eq!(celulas, [[("a kg".to_string(), true), ("b".into(), false)], [("c kg".into(), true), ("d".into(), false)]]);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }

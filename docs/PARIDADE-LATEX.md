@@ -465,7 +465,7 @@
 - [x] `\doublespacing`
 - [x] `\singlespacing`
 - [x] `\setstretch{1.2}`
-- [x] `spacing` (ambiente) / `singlespace` / `onehalfspace` / `doublespace`
+- [ ] `spacing` (ambiente) / `singlespace` / `onehalfspace` / `doublespace` (conferido em 04/12: vazam o "1.5" e dão aviso)
 - [~] `\setSingleSpace` `\SetSinglespace` `\vspace{\baselineskip}`
 - [~] `parskip` — parágrafos sem recuo e com espaço entre eles
 - [~] `\setlength{\parskip}{\baselineskip}`
@@ -587,7 +587,7 @@
 - [x] `tabular` aninhada em célula
 - [~] Célula vazia e `&` escapado `\&`
 - [~] `array`: `m{larg}` e `b{larg}` (meio e base)
-- [~] `array`: `>{\bfseries}c` (formatação por coluna)
+- [x] `array`: `>{\bfseries}c` (formatação por coluna) (o `\bfseries`, `\itshape`… valem na célula)
 - [x] `array`: `<{texto}` (depois da coluna)
 - [~] `array`: `\newcolumntype{C}{>{\centering\arraybackslash}p{3cm}}`
 - [x] `array`: `\arraybackslash` / `\raggedright` em coluna `p`
@@ -794,7 +794,7 @@
 - [x] `\newboolean{b}` · `\setboolean{b}{true}` · `\provideboolean`
 - [~] `\newif\ifx` · `\iftrue \iffalse` · `\ifx` · `\ifnum` · `\ifdim` · `\ifodd` · `\else` · `\or` · `\fi` (faltam `\ifdim`, `\ifodd` e `\or`)
 - [~] `\ifdefined` · `\ifcsname` · `\ifcat` · `\ifvoid` · `\ifhmode` · `\ifvmode` · `\ifmmode` — `\ifdefined`/`\ifcsname` olham as macros do documento (as do LaTeX contam como não definidas); `\ifmmode` falso, `\ifhmode` verdadeiro; falta `\ifcat`/`\ifvoid`
-- [x] `\@ifstar` · `\@ifnextchar` · `\@ifundefined` · `\@ifpackageloaded` · `\IfFileExists` · `\@ifclassloaded`
+- [ ] `\@ifstar` · `\@ifnextchar` · `\@ifundefined` · `\@ifpackageloaded` · `\IfFileExists` · `\@ifclassloaded` (conferido em 04/12: vazam no texto)
 - [x] `\@gobble` · `\@firstofone` · `\@firstoftwo` · `\@secondoftwo` · `\@empty` · `\@tempa`
 - [x] `\ifpdf` · `\ifxetex` · `\ifluatex` (`ifpdf`/`iftex`)
 - [~] `\pdfstrcmp` · `\strcmp` · `\IfStrEq` (xstring) `\IfSubStr` `\StrLen` `\StrLeft` `\StrBehind` `\StrSubstitute` — os testes e os cortes do xstring (`\StrLen`, `\StrLeft`/`Right`/`Mid`, `\StrSubstitute`, `\StrDel`, `\StrChar`, `\StrCount`, `\StrGobble…`); falta o `[\macro]` do resultado e `\pdfstrcmp`

@@ -109,7 +109,8 @@ fn fios_de(pedaco: &str) -> Vec<String> {
 
 /// Linhas (`\\`) e células (`&`) de um `tabular`, sem as réguas, as mesclagens do `\multicolumn` e os
 /// fios de cada divisa entre linhas (uma a mais que as linhas).
-pub(super) fn linhas_de_tabela(corpo: &str, ctx: &Ctx) -> (Vec<Vec<Celula>>, Vec<MesclagemTabela>, Vec<String>) {
+pub(super) fn linhas_de_tabela(corpo: &str, colunas: &str, ctx: &Ctx) -> (Vec<Vec<Celula>>, Vec<MesclagemTabela>, Vec<String>) {
+    let em_volta = em_volta_das_colunas(colunas);
     let mut fios: Vec<Vec<String>> = vec![Vec::new()];
     let mut limpo = corpo.to_string();
     for regua in ["\\hline", "\\toprule", "\\midrule", "\\bottomrule", "\\endfirsthead", "\\endhead", "\\endfoot", "\\endlastfoot", "\\hfill"] {
@@ -144,13 +145,49 @@ pub(super) fn linhas_de_tabela(corpo: &str, ctx: &Ctx) -> (Vec<Vec<Celula>>, Vec
             if colunas > 1 {
                 mesclagens.push(MesclagemTabela { linha: linhas.len(), coluna: celulas.len(), colunas });
             }
-            celulas.push(inline_em(texto, ctx, &mut ctx.estado.clone()));
+            // A célula mesclada tem a régua dela (a do `\multicolumn`); as outras, o `>{…}`/`<{…}` da coluna.
+            let texto = match em_volta.get(celulas.len()).filter(|_| colunas == 1) {
+                Some((antes, depois)) if !antes.is_empty() || !depois.is_empty() => format!("{{{antes} {texto}{depois}}}"),
+                _ => texto.to_string(),
+            };
+            celulas.push(inline_em(&texto, ctx, &mut ctx.estado.clone()));
             celulas.extend(std::iter::repeat_with(Vec::new).take(colunas - 1));
         }
         linhas.push(celulas);
         fios.push(Vec::new());
     }
     (linhas, mesclagens, fios.iter().map(|f| f.join(",")).collect())
+}
+
+/// O `>{…}` e o `<{…}` (`array`) de cada coluna da régua: `>{\\bfseries}l<{ kg}` = ("\\bfseries", " kg").
+fn em_volta_das_colunas(regua: &str) -> Vec<(String, String)> {
+    let mut saida: Vec<(String, String)> = Vec::new();
+    let mut antes = String::new();
+    let mut r = regua;
+    while let Some(c) = r.chars().next() {
+        r = &r[c.len_utf8()..];
+        let arg = grupo(r).filter(|_| r.trim_start().starts_with('{'));
+        match c {
+            '>' | '<' | '@' | '!' => {
+                let Some((g, k)) = arg else { continue };
+                r = &r[k..];
+                if c == '>' {
+                    antes.push_str(g);
+                } else if let (Some(u), '<') = (saida.last_mut(), c) {
+                    u.1.push_str(g);
+                }
+            }
+            c if c.is_ascii_alphabetic() => {
+                // `p{3cm}`, `m{…}`, `X`, `S`: o argumento da largura não é outra coluna.
+                if let Some((_, k)) = arg.filter(|_| matches!(c, 'p' | 'm' | 'b' | 'w' | 'W')) {
+                    r = &r[k..];
+                }
+                saida.push((std::mem::take(&mut antes), String::new()));
+            }
+            _ => {}
+        }
+    }
+    saida
 }
 
 /// O corpo da tabela partido nos `\\\\` de fora de chaves: o de dentro (`\makecell{a\\\\b}`,
@@ -210,6 +247,7 @@ mod testes {
         assert!(sem_comando(&mut s, "cline", 1));
         assert_eq!(s, "a & b \\\\  c");
         assert_eq!(fios_de(" \\midrule \\cmidrule(lr){2-3} \\hline\\cline{1-2} "), ["M", "c2-3", "H", "C1-2"]);
+        assert_eq!(em_volta_das_colunas(">{\\bfseries}l<{ kg}|p{2cm}@{}>{\\it}c"), [("\\bfseries".into(), " kg".into()), (String::new(), String::new()), ("\\it".into(), String::new())]);
         assert_eq!(linhas_cruas("a & \\makecell{b\\\\c} \\\\ \\{d\\\\ e"), ["a & \\makecell{b\\\\c} ", " \\{d", " e"]);
         assert_eq!(sem_cabecalho_repetido("A \\\\ \\endfirsthead A \\\\ \\endhead 1 \\\\"), "A \\\\  1 \\\\");
         assert_eq!(sem_cabecalho_repetido("\\toprule A \\\\ \\midrule \\endfirsthead A \\\\ \\endhead \\bottomrule \\endfoot 1 \\\\"), "\\toprule A \\\\ \\midrule  1 \\\\ \\bottomrule ");
