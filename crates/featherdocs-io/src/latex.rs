@@ -1876,6 +1876,14 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     for nome in ["textgreek", "textcyrillic", "textlatin"] {
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "#1".into(), ..MacroDef::default() });
     }
+    // `fancybox`: as molduras de uma linha são como o `\fbox` (o conteúdo); `soul`: a cor do sublinhado
+    // e do tachado não é guardada (a do realce, `\sethlcolor`, é: `linha.rs`).
+    for nome in ["shadowbox", "doublebox", "ovalbox", "Ovalbox"] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\fbox{#1}".into(), ..MacroDef::default() });
+    }
+    for nome in ["setulcolor", "setstcolor"] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, ..MacroDef::default() });
+    }
     macros.entry("marginpar".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\footnote{#2}".into(), padroes: vec![Some(String::new())], fim: None });
     for nome in ["reversemarginpar", "normalmarginpar"] {
         macros.entry(nome.into()).or_insert_with(|| curta(""));
@@ -7057,6 +7065,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler("\\documentclass{article}\n\\newsavebox{\\logo}\n\\sbox{\\logo}{\\textbf{ACME}}\n\\begin{document}\n\\begin{lrbox}{\\outra}\nX\n\\end{lrbox}\n\\usebox{\\logo} e \\usebox{\\logo}, \\usebox{\\outra}.\n\\end{document}\n");
         let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.trim(), "ACME e ACME, X.");
+    }
+
+    #[test]
+    fn molduras_do_fancybox_e_cores_do_soul() {
+        let l = ler_com_avisos("\\documentclass{article}\n\\usepackage{fancybox,soul}\n\\setulcolor{red}\n\\begin{document}\nVer \\shadowbox{A} e \\ovalbox{B}.\n\\end{document}\n");
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t, "Ver A e B.");
+        assert!(!l.avisos.iter().any(|a| a.nome.contains("box") || a.nome.contains("color")), "{:?}", l.avisos);
     }
 
     #[test]

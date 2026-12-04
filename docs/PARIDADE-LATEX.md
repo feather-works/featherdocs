@@ -719,7 +719,7 @@
 - [ ] `tcolorbox`: `\tcbox[opts]{texto}` · `\tcboxmath` (caixa em linha)
 - [ ] `tcolorbox`: `tcbtheorem` · `\tcblower` (parte inferior) · `\tcbline` · `fonttitle` `coltitle` `colbacktitle`
 - [ ] `tcolorbox`: `tcblisting` (código em caixa) · `tcbraster`
-- [ ] `fancybox`: `\shadowbox{}` `\doublebox{}` `\ovalbox{}` `\Ovalbox{}` `Sbox`/`Bbox` · `\fancyoval` · `\cornersize`
+- [~] `fancybox`: `\shadowbox{}` `\doublebox{}` `\ovalbox{}` `\Ovalbox{}` `Sbox`/`Bbox` · `\fancyoval` · `\cornersize` (as quatro molduras mostram o conteúdo, sem desenhar a moldura)
 - [ ] `boxedminipage`: `\begin{boxedminipage}{larg}`
 - [ ] `bclogo` / `awesomebox` / `tcolorbox` blocos de aviso (`\begin{notebox}`)
 
@@ -746,7 +746,7 @@
 - [x] `\textcolor` dentro de `\textbf`, título, legenda, nota
 - [x] `\color` em ambiente (`\begin{color}{red}`) · `\color` em grupo `{…}`
 - [x] `\hypersetup{colorlinks,linkcolor=,urlcolor=,citecolor=}`
-- [ ] `\setulcolor` `\setstcolor` (soul) · `\sethlcolor`
+- [x] `\setulcolor` `\setstcolor` (soul) · `\sethlcolor` (`\setulcolor` e `\setstcolor` aceitos sem efeito)
 - [~] `\textcolor[named]{}` e `\selectcolormodel` · `\xcolorsetup` · `\definecolorset` · `\providecolor`
 - [~] `xcolor`: funções `\colorlet{c}{red!20}` · `\blendcolors` · `\harmony` · `\xcolor` séries (`\definecolorseries`)
 
