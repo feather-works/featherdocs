@@ -262,8 +262,48 @@ pub fn ler_com_fontes(fonte: &str, fontes: &[featherdocs_core::modelo::Fonte]) -
     Leitura { avisos: coletor.consolidar(&inteira), documento }
 }
 
+/// Os nomes de macro montados (`\csname nome\endcsname`, `\@namedef{nome}`, `\@nameuse{nome}`) como o
+/// comando comum, quando o nome é só de letras; e o `\expandafter` que só servia para montar o nome
+/// antes de um `\def`/`\let` sai junto.
+/// shortcut: o nome com número ou espaço (`\csname item 2\endcsname`) fica como está; um `\expandafter` que
+/// expande outra coisa também.
+fn nomes_montados(s: &str) -> String {
+    if !s.contains("\\csname") && !s.contains("\\Arrobaname") {
+        return s.to_string();
+    }
+    let letras = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphabetic());
+    let mut saida = String::with_capacity(s.len());
+    let mut resto = s;
+    while let Some(p) = resto.find('\\') {
+        saida.push_str(&resto[..p]);
+        let r = &resto[p..];
+        let (nome, n) = comando(r);
+        let montado = match nome {
+            "csname" => r[n..].find("\\endcsname").map(|f| (r[n..n + f].trim(), n + f + "\\endcsname".len())).filter(|(m, _)| letras(m)).map(|(m, k)| (format!("\\{m}"), k)),
+            "Arrobanamedef" | "Arrobanameuse" => grupo(&r[n..]).filter(|(m, _)| letras(m.trim())).map(|(m, k)| (format!("{}\\{}", if nome == "Arrobanamedef" { "\\def" } else { "" }, m.trim()), n + k)),
+            _ => None,
+        };
+        match montado {
+            Some((t, k)) => {
+                saida.push_str(&t);
+                resto = &r[k..];
+            }
+            None => {
+                saida.push_str(&r[..n.max(1)]);
+                resto = &r[n.max(1)..];
+            }
+        }
+    }
+    saida.push_str(resto);
+    // `\expandafter\def\nome` (depois da troca acima): o `\expandafter` não tem mais o que fazer.
+    for def in ["def", "gdef", "edef", "xdef", "let", "newcommand", "renewcommand", "providecommand"] {
+        saida = saida.replace(&format!("\\expandafter\\{def}\\"), &format!("\\{def}\\"));
+    }
+    saida
+}
+
 fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::Arquivos>, reserva: &[featherdocs_core::modelo::Fonte]) -> Documento {
-    let limpo = projeto::arroba_entre_makeat(&sem_comentarios(fonte)).replace("\\resizebox*", "\\resizebox");
+    let limpo = nomes_montados(&projeto::arroba_entre_makeat(&sem_comentarios(fonte))).replace("\\resizebox*", "\\resizebox");
     let (preambulo, corpo) = separar(&limpo);
     pacotes::avisar_preambulo(preambulo, coletor);
     let (legenda_negrito, separador_legenda) = legenda_do_preambulo(preambulo, coletor);
@@ -1680,7 +1720,7 @@ fn definicao_tex(r: &str) -> Option<(&str, usize, &str, usize)> {
         return None;
     }
     let (cmd, n) = comando(r);
-    if !matches!(cmd, "def" | "gdef" | "edef" | "let") {
+    if !matches!(cmd, "def" | "gdef" | "edef" | "xdef" | "let") {
         return None;
     }
     let depois = r[n..].trim_start();
@@ -8683,5 +8723,13 @@ a\todo{fazer} b
         let esperado = [(0, "raiz"), (1, "src/main.rs"), (1, "docs"), (2, "guia.md"), (0, "A"), (1, "B"), (1, "C"), (2, "D")];
         assert_eq!(itens, esperado.map(|(n, t)| (n, t.to_string())), "{itens:?}");
         assert!(l.avisos.iter().all(|a| !matches!(a.nome.as_str(), "forest" | "\\dirtree")), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn nomes_de_macro_montados_com_csname() {
+        let l = ler_com_avisos(r"\documentclass{article}\expandafter\def\csname autorA\endcsname{Ana}\makeatletter\@namedef{cidade}{Recife}\makeatother\begin{document}\autorA, \csname autorA\endcsname, \makeatletter\@nameuse{cidade}\makeatother. \gdef\g{G}\xdef\h{\g}\h\end{document}");
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
+        assert_eq!(texto.iter().map(|t| t.texto.as_str()).collect::<String>(), "Ana, Ana, Recife. G");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
