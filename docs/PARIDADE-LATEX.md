@@ -236,11 +236,11 @@
 - [x] `\emph` dentro de itálico (volta a romano)
 - [x] `\texttt{}`
 - [x] `\textsf{}`
-- [ ] `\textrm{}`
+- [x] `\textrm{}`
 - [x] `\textmd{}` / `\textup{}` / `\textnormal{}`
-- [ ] `\textsc{}` (versalete)
-- [ ] `\textsuperscript{}`
-- [ ] `\textsubscript{}`
+- [x] `\textsc{}` (versalete)
+- [x] `\textsuperscript{}`
+- [x] `\textsubscript{}`
 - [x] `\underline{}`
 - [~] `\mbox{}` / `\hbox{}`
 - [x] `\texorpdfstring{}{}`
@@ -276,7 +276,7 @@
 - [x] `\Huge`
 - [~] `\fontsize{}{}\selectfont`
 - [~] `\fontseries` `\fontshape` `\fontfamily` `\fontencoding` + `\selectfont`
-- [ ] `\relsize{}` / `\larger` `\smaller` (`relsize`)
+- [~] `\relsize{}` / `\larger` `\smaller` (`relsize`) — aceitos sem aviso; o corpo relativo não é aplicado
 - [~] `\resizebox{}{}{}` (texto) (o conteúdo sai no tamanho dele)
 - [ ] `\scalebox{}{}`
 - [~] `\rotatebox{}{}` (o conteúdo sai sem girar)
@@ -309,12 +309,12 @@
 - [x] `\xout{}` (rasurado)
 - [x] `\dashuline{}` `\dotuline{}`
 - [x] `\normalem` (restaura `\emph`)
-- [ ] `\hl{}` (realce)
-- [ ] `\ul{}` (sublinhado do soul)
+- [x] `\hl{}` (realce)
+- [x] `\ul{}` (sublinhado do soul)
 - [x] `\st{}` (tachado do soul)
-- [ ] `\so{}` (espaçado) / `\caps{}` / `\sethlcolor{}`
+- [~] `\so{}` (espaçado) / `\caps{}` / `\sethlcolor{}` — `\so` sem o espaçamento; `\caps` em versalete
 - [~] `\colorbox{cor}{texto}`
-- [ ] `\fcolorbox{borda}{fundo}{texto}`
+- [~] `\fcolorbox{borda}{fundo}{texto}` — no meio da linha, o texto realçado no fundo (sem a moldura)
 - [x] `\textbf` com acentos e `\'{}` dentro
 - [x] `\textit{\textbf{}}` aninhados
 - [~] `\texttt{}` com `\_` `\#` `\%` `\&` escapados
@@ -340,8 +340,8 @@
 - [x] `` `` `` e `''` (aspas duplas inglesas)
 - [~] `` ` `` e `'` (aspas simples)
 - [x] `\glqq` `\grqq` `\flqq` `\frqq` `\guillemotleft` `\guillemotright` `\quotedblbase` (babel)
-- [ ] `\enquote{}` / `\textquote` (csquotes)
-- [ ] `\mkbibquote` `\blockquote` `\foreignquote`
+- [x] `\enquote{}` / `\textquote` (csquotes)
+- [~] `\mkbibquote` `\blockquote` `\foreignquote` — `\mkbibquote`/`\foreignquote` entre aspas
 - [~] `\ldots` `\dots` `\textellipsis` `\cdots`
 - [~] `\!` `!`` ``?`` (pontos invertidos `¡ ¿`)
 - [x] `\-` (ponto de hifenização) e `\hyphenation{}`
@@ -542,8 +542,8 @@
 - [~] `tabbing` (tabulação) com `\=` `\>` `\\` `\kill` (linhas com tabulação padrão; as paradas do `\=` não são medidas)
 - [~] `\raggedright` dentro de `parbox`, `\begin{flushleft}` aninhado
 - [~] `\begin{samepage}` / `\nopagebreak`
-- [ ] `\begin{sloppypar}`
-- [ ] `\begin{comment}` (`comment`) e `\iffalse … \fi` — texto oculto
+- [x] `\begin{sloppypar}` — o texto, sem aviso
+- [x] `\begin{comment}` (`comment`) e `\iffalse … \fi` — texto oculto
 - [~] `\begin{filecontents}` fora do preâmbulo
 - [~] `\newenvironment{nome}{início}{fim}` + uso
 - [~] `\renewenvironment`

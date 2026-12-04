@@ -3276,12 +3276,12 @@ impl Inline<'_> {
         match nome {
             "textbf" | "mathbf" => self.com_estilo(NEGRITO, arg),
             "emph" | "textit" | "textsl" | "mathit" => self.com_estilo(ITALICO, arg),
-            "underline" | "uline" | "uuline" | "dashuline" | "dotuline" | "uwave" => self.com_estilo(SUBLINHADO, arg),
+            "underline" | "uline" | "uuline" | "dashuline" | "dotuline" | "uwave" | "ul" => self.com_estilo(SUBLINHADO, arg),
             "sout" | "st" | "xout" => self.com_estilo(TACHADO, arg),
             // O primeiro argumento é o que aparece no texto; o segundo é só para o marcador do PDF.
             "texorpdfstring" => self.grupo(arg),
             "textcircled" | "ding" | "symbol" | "unichar" | "textunicode" => self.caractere_de(nome, arg.trim()),
-            "textsc" => self.versalete(arg),
+            "textsc" | "caps" => self.versalete(arg),
             // `\rule{largura}{altura}` no meio do texto: o traço para preencher ("Nome: ____").
             // `\\rule{largura}{altura}`: o traço desenhado, na linha de base.
             "rule" => {
@@ -5476,7 +5476,9 @@ impl Analisador<'_> {
             // `\begin{otherlanguage}{english}` (`babel`): o `{english}` não é texto.
             "otherlanguage" => self.outro_idioma(corpo),
             // Os capítulos de dentro ganham o "APÊNDICE A –" depois (`apendices_do_abntex2`).
-            "apendicesenv" | "anexosenv" | "featherbloco" => self.ambiente_simples(corpo),
+            "apendicesenv" | "anexosenv" | "featherbloco" | "sloppypar" => self.ambiente_simples(corpo),
+            // `comment` (pacote `comment`): texto escondido de propósito.
+            "comment" => {}
             _ => self.ambiente_extra(base, corpo),
         }
     }
@@ -7178,6 +7180,18 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(&format!("\\documentclass{{article}}\n\\begin{{document}}\n{corpo}\n\n\\hrule height 1pt L\n\\end{{document}}\n"));
         let t: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>().split_whitespace().collect()).collect();
         assert_eq!(t, ["ABcDeFGHIjK", "", "L"]);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn soul_csquotes_relsize_e_comment() {
+        let corpo = r"A\ul{b}C\so{d}E\caps{f}G\fcolorbox{red}{yellow}{h}I\colorbox{yellow}{j}K\mkbibquote{l}M\foreignquote{english}{n}O\relsize{2}P{\larger q}R\textsmaller{s}T";
+        let tex = format!("\\documentclass{{article}}\n\\usepackage{{soul,csquotes,relsize,comment,xcolor}}\n\\begin{{document}}\n{corpo}\n\\begin{{comment}}\nsegredo\n\\end{{comment}}\n\\begin{{sloppypar}}U\\end{{sloppypar}}\n\\end{{document}}\n");
+        let l = ler_com_avisos(&tex);
+        let trechos: Vec<&Trecho> = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().collect();
+        let t: String = trechos.iter().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.split_whitespace().collect::<String>(), "AbCdEFGhIjK“l”M“n”OPqRsTU");
+        assert!(trechos.iter().any(|t| t.texto == "h" && t.fmt.realce != 0), "{trechos:?}");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 

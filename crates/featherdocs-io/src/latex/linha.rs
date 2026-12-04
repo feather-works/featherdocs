@@ -26,8 +26,9 @@ impl Inline<'_> {
                 Some(k)
             }
             // `csquotes`: as aspas do idioma (português: “…”, e ‘…’ dentro delas).
-            "enquote" | "textquote" => {
-                let k0 = opcional(depois).map_or(0, |(_, n)| n);
+            "enquote" | "textquote" | "mkbibquote" | "foreignquote" | "hyphenquote" => {
+                // `\foreignquote{idioma}{texto}`: o idioma não é texto.
+                let k0 = if matches!(nome, "foreignquote" | "hyphenquote") { grupo(depois)?.1 } else { opcional(depois).map_or(0, |(_, n)| n) };
                 let (arg, k) = grupo(&depois[k0..])?;
                 let (abre, fecha) = if self.aspas > 0 { ("‘", "’") } else { ("“", "”") };
                 self.texto(abre, 0);
@@ -65,7 +66,8 @@ impl Inline<'_> {
                 Some(a + b)
             }
             // Texto como está (`amsmath`, `\mbox`): o argumento sai no estilo em volta.
-            "text" | "mbox" | "textrm" | "textnormal" | "textup" | "makebox" => {
+            // `\so{…}` (letras espaçadas do `soul`) e `\textlarger{…}` (`relsize`): o texto, sem o efeito.
+            "text" | "mbox" | "textrm" | "textnormal" | "textup" | "makebox" | "so" | "textlarger" | "textsmaller" => {
                 let (arg, k) = grupo(depois)?;
                 self.grupo(arg);
                 Some(k)
@@ -75,6 +77,24 @@ impl Inline<'_> {
                 let (nome, k) = grupo(depois)?;
                 self.e.cor_do_realce = super::resolver_cor(&self.ctx.cores, nome.trim()).unwrap_or(0);
                 Some(k)
+            }
+            // `relsize`: o corpo relativo não é aplicado (o `{n}` não é texto).
+            "relsize" => Some(grupo(depois)?.1),
+            "larger" | "smaller" => Some(0),
+            // `\colorbox{fundo}{texto}`/`\fcolorbox{moldura}{fundo}{texto}` no meio da linha: o texto
+            // realçado na cor do fundo (sem a moldura).
+            "colorbox" | "fcolorbox" => {
+                let mut k = opcional(depois).map_or(0, |o| o.1);
+                if nome == "fcolorbox" {
+                    k += grupo(&depois[k..])?.1;
+                }
+                let (cor, a) = grupo(&depois[k..])?;
+                let (arg, b) = grupo(&depois[k + a..])?;
+                let antes = self.e;
+                self.e.realce = super::resolver_cor(&self.ctx.cores, cor.trim()).unwrap_or(0);
+                self.corre(arg);
+                self.e = antes;
+                Some(k + a + b)
             }
             "hl" => {
                 let (arg, k) = grupo(depois)?;
