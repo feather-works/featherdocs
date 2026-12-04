@@ -272,7 +272,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo)));
+    let corpo_expandido = pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo))));
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -6827,6 +6827,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler(tex);
         let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.split_whitespace().collect::<Vec<_>>(), ["A", "D", "E"], "{t}");
+    }
+
+    #[test]
+    fn tabbing_vira_linhas_com_tabulacao() {
+        let tex = "\\documentclass{article}\n\\begin{document}\n\\begin{tabbing}\nNome \\= Idade \\kill\nAna \\> 30 \\\\\nBia \\> 25\n\\end{tabbing}\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        assert_eq!(textos, ["Ana\t30", "Bia\t25"]);
     }
 
     #[test]

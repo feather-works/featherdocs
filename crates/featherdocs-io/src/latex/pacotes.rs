@@ -641,3 +641,23 @@ fn rotulo_em_linha(modelo: &str, n: u32) -> String {
         }
     }).collect()
 }
+
+/// O `tabbing`: cada linha (até o `\\\\`) vira um parágrafo e cada `\\>`/`\\=` uma tabulação; a linha
+/// com `\\kill` só marca as paradas e some.
+/// shortcut: as paradas do `\\=` não são medidas; a tabulação é a padrão do parágrafo.
+pub(super) fn tabbing(corpo: &str) -> String {
+    let (abre, fecha) = ("\\begin{tabbing}", "\\end{tabbing}");
+    let mut saida = corpo.to_string();
+    while let Some(i) = saida.find(abre) {
+        let Some(f) = saida[i..].find(fecha).map(|f| i + f) else { break };
+        let linhas: Vec<String> = saida[i + abre.len()..f]
+            .split("\\\\")
+            // O `\\kill` também encerra a linha (e a apaga): fica o que vem depois dele.
+            .map(|l| l.rsplit("\\kill").next().unwrap_or(l))
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| format!("\\noindent {}\\par\n", l.trim().replace("\\>", "\\hfill ").replace("\\=", "\\hfill ")))
+            .collect();
+        saida.replace_range(i..f + fecha.len(), &format!("\n{}\n", linhas.concat()));
+    }
+    saida
+}

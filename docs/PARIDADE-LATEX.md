@@ -539,7 +539,7 @@
 - [x] `minipage` lado a lado (`\hfill`, `\hspace`)
 - [ ] `\parbox[pos]{larg}{texto}`
 - [ ] `\parbox` com `[t]`, `[b]`, `[c]` e altura `[c][3cm]`
-- [ ] `tabbing` (tabulação) com `\=` `\>` `\\` `\kill`
+- [~] `tabbing` (tabulação) com `\=` `\>` `\\` `\kill` (linhas com tabulação padrão; as paradas do `\=` não são medidas)
 - [~] `\raggedright` dentro de `parbox`, `\begin{flushleft}` aninhado
 - [~] `\begin{samepage}` / `\nopagebreak`
 - [ ] `\begin{sloppypar}`
