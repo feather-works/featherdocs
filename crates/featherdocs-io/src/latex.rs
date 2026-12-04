@@ -1868,6 +1868,10 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     // As notas na margem do `tufte` e do `marginnote` viram notas de rodapé; os `[…]` são número e deslocamento.
     // shortcut: a nota de margem ganha número como a de rodapé; um tipo de nota sem número, se pedirem.
     macros.entry("sidenote".into()).or_insert_with(|| MacroDef { args: 3, corpo: "\\footnote{#3}".into(), padroes: vec![Some(String::new()), Some(String::new())], fim: None });
+    macros.entry("marginpar".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\footnote{#2}".into(), padroes: vec![Some(String::new())], fim: None });
+    for nome in ["reversemarginpar", "normalmarginpar"] {
+        macros.entry(nome.into()).or_insert_with(|| curta(""));
+    }
     macros.entry("marginnote".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\footnote{#2}".into(), padroes: vec![Some(String::new())], fim: None });
     for nome in ["newthought", "smallcaps", "allcaps"] {
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\textsc{#1}".into(), ..MacroDef::default() });
@@ -2168,9 +2172,15 @@ fn contador(nome: &str, depois: &str, contadores: &mut HashMap<String, u32>, mac
             passar_contador(contadores, macros, c.trim());
             Some(Passo::Pular(k))
         }
-        "arabic" | "roman" | "Roman" | "alph" | "Alph" => {
+        "arabic" | "roman" | "Roman" | "alph" | "Alph" | "fnsymbol" => {
             let (c, k) = grupo(depois)?;
             existe(c.trim()).then_some(())?;
+            let v = contadores.get(c.trim()).copied().unwrap_or(0);
+            // Os símbolos das notas do LaTeX, na ordem dele.
+            if nome == "fnsymbol" {
+                let simbolo = ["*", "†", "‡", "§", "¶", "‖", "**", "††", "‡‡"].get((v as usize).wrapping_sub(1)).copied().unwrap_or("");
+                return Some(Passo::Trocar(simbolo.to_string(), k));
+            }
             let marca = match nome {
                 "arabic" => "#1",
                 "roman" => "#i",
@@ -2178,7 +2188,6 @@ fn contador(nome: &str, depois: &str, contadores: &mut HashMap<String, u32>, mac
                 "alph" => "#a",
                 _ => "#A",
             };
-            let v = contadores.get(c.trim()).copied().unwrap_or(0);
             Some(Passo::Trocar(featherdocs_core::paginacao::rotulo_do_modelo(&format!("|{marca}"), v)?, k))
         }
         _ => {
@@ -6866,6 +6875,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         // As duas formas dão o mesmo desenho: as minúsculas em maiúsculas menores.
         assert!(tamanho("ILVA").is_some() && tamanho("ILVA") == tamanho("OUZA"), "{trechos:?}");
         assert!(!trechos.iter().any(|t| t.texto.contains("scshape")));
+    }
+
+    #[test]
+    fn marginpar_vira_nota_e_fnsymbol() {
+        let tex = "\\documentclass{article}\n\\newcounter{c}\n\\begin{document}\n\\reversemarginpar Texto\\marginpar{Ver depois.} fim. \\setcounter{c}{2}\\fnsymbol{c}\n\\end{document}\n";
+        let d = ler(tex);
+        let trechos: Vec<_> = d.blocos[0].conteudo.textos().into_iter().flatten().collect();
+        assert_eq!(trechos.iter().filter(|t| matches!(t.marca.as_deref(), Some(Marca::Nota { .. }))).count(), 1);
+        assert_eq!(texto_puro(&trechos.into_iter().cloned().collect::<Vec<_>>()).trim(), "Texto fim. †");
     }
 
     #[test]

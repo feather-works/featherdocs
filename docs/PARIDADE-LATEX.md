@@ -195,10 +195,10 @@
 - [x] `\footnote` dentro de `\caption` / `\fbox`
 - [x] `\endnote{}` + `\theendnotes` (`endnotes`)
 - [x] `\thefootnote` / `\renewcommand{\thefootnote}{\fnsymbol{footnote}}`
-- [ ] `\fnsymbol{}` `\arabic{}` `\roman{}` `\Roman{}` `\alph{}` `\Alph{}` (numeração de contador)
+- [x] `\fnsymbol{}` `\arabic{}` `\roman{}` `\Roman{}` `\alph{}` `\Alph{}` (numeração de contador)
 - [~] `\footnoterule` `\footnotesep` `\skip\footins`
-- [ ] `\marginpar{}` (nota na margem)
-- [ ] `\marginparwidth` `\marginparsep` `\reversemarginpar`
+- [~] `\marginpar{}` (nota na margem) (vira nota de rodapé, como o `\marginnote`)
+- [~] `\marginparwidth` `\marginparsep` `\reversemarginpar` (aceitos sem efeito)
 - [~] `\sidenote` / `\marginnote` (`sidenotes`/`marginnote`/`tufte`): viram nota de rodapé (com número); `\newthought` em versalete
 - [x] `\mpfootnote` (nota em `minipage`)
 - [x] `footmisc` — `bottom` `perpage` `symbol` `stable` `hang` `multiple`
