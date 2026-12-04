@@ -1822,18 +1822,25 @@ fn altacv(macros: &mut HashMap<String, MacroDef>) {
 /// O que a classe `moderncv` define: o cabeçalho com nome e contatos, as linhas do currículo e a carta.
 fn moderncv(macros: &mut HashMap<String, MacroDef>) {
     let m = |args: usize, corpo: &str, opcional: bool| MacroDef { args, corpo: corpo.into(), padroes: if opcional { vec![Some(String::new())] } else { Vec::new() }, fim: None };
-    for campo in ["cvnome", "cvendereco", "cvfone", "cvemail", "cvsite", "cvnasc", "cvdest", "cvassunto", "cvabertura", "cvfecho", "cvps", "cvanexo"] {
+    for campo in ["cvnome", "cvendereco", "cvfone", "cvemail", "cvsite", "cvnasc", "cvdest", "cvassunto", "cvabertura", "cvfecho", "cvps", "cvanexo", "cvsocial"] {
         macros.entry(format!("feather{campo}")).or_default();
     }
     macros.entry("Arrobatitle".into()).or_default();
     for (nome, def) in [
         ("name", m(2, "\\def\\feathercvnome{#1 #2}", false)),
         ("address", m(3, "\\def\\feathercvendereco{#1 \\quad #2 \\quad #3}", false)),
-        ("phone", m(2, "\\def\\feathercvfone{#2}", true)),
+        // Vários `\phone`/`\social`: todos, na ordem (cada um apagava o anterior).
+        ("phone", m(2, "\\gappto\\feathercvfone{#2\\quad }", true)),
+        ("social", m(2, "\\gappto\\feathercvsocial{#2\\quad }", true)),
+        // A matriz de habilidades (moderncv 2.2): `\cvskillentry[espaço]{categoria}{nível}{habilidade}{anos}{comentário}`.
+        ("cvskillentry", m(6, "\\par\\textbf{#2}\\quad #4\\quad #3/5\\quad #5\\quad\\textit{#6}\\par ", true)),
+        ("cvskill", m(1, "#1/5", false)),
+        ("cvskilllegend", m(2, "", true)),
+        ("cvskillhead", m(1, "", true)),
         ("email", m(1, "\\def\\feathercvemail{#1}", false)),
         ("homepage", m(1, "\\def\\feathercvsite{#1}", false)),
         ("born", m(1, "\\def\\feathercvnasc{#1}", false)),
-        ("makecvtitle", m(0, "\\begin{center}{\\Huge\\textbf{\\feathercvnome}}\\par{\\large\\Arrobatitle}\\par \\feathercvendereco\\par \\feathercvfone\\quad\\feathercvemail\\quad\\feathercvsite\\quad\\feathercvnasc\\end{center}", false)),
+        ("makecvtitle", m(0, "\\begin{center}{\\Huge\\textbf{\\feathercvnome}}\\par{\\large\\Arrobatitle}\\par \\feathercvendereco\\par \\feathercvfone\\feathercvemail\\quad\\feathercvsite\\quad\\feathercvnasc\\par \\feathercvsocial\\end{center}", false)),
         // `\cventry[espaço]{anos}{cargo}{empresa}{cidade}{nota}{descrição}`.
         ("cventry", m(7, "\\par\\textbf{#2}\\quad\\textbf{#3}\\quad\\textit{#4}\\quad #5\\quad #6\\par #7\\par ", true)),
         ("cvitem", m(3, "\\par\\textbf{#2}\\quad #3\\par ", true)),
@@ -8334,5 +8341,16 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         assert_eq!(l.avisos.iter().map(|a| a.nome.as_str()).collect::<Vec<_>>(), ["beamer"]);
         let d = ler("\\documentclass{article}\\renewcommand{\\titlepage}{Capa minha}\\title{T}\\begin{document}\\titlepage\\end{document}");
         assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto[0].texto == "Capa minha"), "{:?}", d.blocos[0].conteudo);
+    }
+
+    #[test]
+    fn moderncv_com_varios_contatos_e_habilidades() {
+        let l = ler_com_avisos("\\documentclass{moderncv}\\moderncvstyle{classic}\\name{Ana}{Silva}\\phone[mobile]{111}\\phone[fixed]{222}\\email{a@b.c}\\social[github]{ana}\\social[orcid]{0000}\\begin{document}\\makecvtitle
+\\cvskillentry*{Linguagem:}{3}{Rust}{2}{Muito bom}\\end{document}");
+        let t: Vec<String> = l.documento.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
+        let tudo = t.join(" | ");
+        assert!(tudo.contains("111") && tudo.contains("222") && tudo.contains("ana") && tudo.contains("0000"), "{tudo}");
+        assert!(tudo.contains("Rust") && tudo.contains("3/5"), "{tudo}");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
