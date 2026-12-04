@@ -36,9 +36,11 @@ fn definicao_latex(r: &str) -> Option<(String, MacroDef, usize)> {
         return None;
     }
     let (cmd, n) = comando(r);
+    let xparse = cmd.contains("Document");
     let ambiente = match cmd.trim_end_matches('x') {
         "newcommand" | "renewcommand" | "providecommand" | "DeclareRobustCommand" => false,
-        "newenvironment" | "renewenvironment" => true,
+        "NewDocumentCommand" | "RenewDocumentCommand" | "ProvideDocumentCommand" | "DeclareDocumentCommand" => false,
+        "newenvironment" | "renewenvironment" | "NewDocumentEnvironment" | "RenewDocumentEnvironment" => true,
         _ => return None,
     };
     let x = cmd.ends_with('x');
@@ -60,13 +62,19 @@ fn definicao_latex(r: &str) -> Option<(String, MacroDef, usize)> {
     if !ambiente && PARAMETROS.contains(&nome.as_str()) {
         return None;
     }
-    let mut args = 0;
-    if let Some((o, k)) = opcional(&r[p..]) {
+    let (mut args, mut padroes) = if xparse {
+        let (spec, k) = grupo(&r[p..])?;
+        p += k;
+        especificacao_xparse(spec)?
+    } else {
+        (0, Vec::new())
+    };
+    if let Some((o, k)) = opcional(&r[p..]).filter(|_| !xparse) {
         args = o.trim().parse::<usize>().unwrap_or(0);
+        padroes = vec![None; args];
         p += k;
     }
-    let mut padroes = vec![None; args];
-    if let Some((o, k)) = opcional(&r[p..]) {
+    if let Some((o, k)) = opcional(&r[p..]).filter(|_| !xparse) {
         p += k;
         if x {
             for (i, v) in opcoes_chave_valor(o) {
@@ -92,6 +100,33 @@ fn definicao_latex(r: &str) -> Option<(String, MacroDef, usize)> {
     };
     let chave = if ambiente { chave_de_ambiente(&nome) } else { nome };
     Some((chave, MacroDef { args, corpo: corpo.to_string(), padroes, fim }, p))
+}
+
+/// A especificação do `xparse` (`{m O{azul} m}`): `m` obrigatório, `o` opcional (vazio sem ele), `O{…}`
+/// opcional com padrão. `None` com outro tipo (`s`, `t`, `r`, `d`, `v`…): a macro não é definida.
+fn especificacao_xparse(spec: &str) -> Option<(usize, Vec<Option<String>>)> {
+    let mut padroes = Vec::new();
+    let mut r = spec.trim();
+    while let Some(c) = r.chars().next() {
+        r = &r[c.len_utf8()..];
+        match c {
+            'm' => padroes.push(None),
+            'o' => padroes.push(Some(String::new())),
+            'O' => {
+                let (g, k) = grupo(r)?;
+                padroes.push(Some(g.to_string()));
+                r = &r[k..];
+            }
+            ' ' | '\t' | '\n' => {}
+            _ => return None,
+        }
+        r = r.trim_start();
+    }
+    let args = padroes.len();
+    if padroes.iter().all(Option::is_none) {
+        padroes.clear();
+    }
+    Some((args, padroes))
 }
 
 /// O corpo com `#1`…`#9` trocados pelos argumentos; o `##` (de uma definição de dentro) vira `#`.
@@ -6700,6 +6735,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         assert_eq!(d.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Imagem { .. })).count(), 2, "{textos:?}");
         assert!(textos.iter().any(|t| t.contains("(a) Antes")) && textos.iter().any(|t| t.contains("(b) Depois")), "{textos:?}");
         assert!(!textos.iter().any(|t| t.contains("sideways")), "{textos:?} {:?}", l.avisos);
+    }
+
+    #[test]
+    fn newdocumentcommand_do_xparse() {
+        let tex = "\\documentclass{article}\n\\usepackage{xparse}\n\\NewDocumentCommand{\\saude}{m O{!}}{Olá, #1#2}\n\\NewDocumentCommand\\nota{o m}{[#1]#2}\n\\NewDocumentEnvironment{caixa}{m}{\\textbf{#1:}}{fim}\n\\begin{document}\n\\saude{Ana} \\saude{Bia}[?] \\nota{x} \\nota[a]{y}\n\\begin{caixa}{Dica} meio \\end{caixa}\n\\end{document}\n";
+        let d = ler(tex);
+        let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert!(t.starts_with("Olá, Ana! Olá, Bia? []x [a]y"), "{t}");
+        assert!(t.contains("Dica:") && t.contains("meio") && t.contains("fim"), "{t}");
     }
 
     #[test]

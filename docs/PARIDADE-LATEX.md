@@ -785,8 +785,8 @@
 - [x] `\@namedef` · `\@nameuse` · `\makeatletter`/`\makeatother` · comandos `\@x`
 - [ ] Macro que chama macro (recursão limitada, `#` duplo `##`)
 - [~] Macro com `\xspace` (`xspace`)
-- [ ] `\NewDocumentCommand{\cmd}{m o}{…}` (xparse)
-- [ ] `\NewDocumentEnvironment` · `\RenewDocumentCommand` · `\ProvideDocumentCommand` · `\DeclareDocumentCommand` · tipos `s m o O{} d<> v`
+- [x] `\NewDocumentCommand{\cmd}{m o}{…}` (xparse)
+- [~] `\NewDocumentEnvironment` · `\RenewDocumentCommand` · `\ProvideDocumentCommand` · `\DeclareDocumentCommand` · tipos `s m o O{} d<> v` (tipos `m o O{}`; com `s`, `d`, `v` a macro não é definida)
 - [ ] `\NewExpandableDocumentCommand` · `\IfBooleanTF` · `\IfValueTF` · `\IfNoValueTF` · `\IfBlankTF`
 - [~] `\newrobustcmd` (etoolbox) · `\robustify` · `\preto` `\apptocmd` `\patchcmd` `\pretocmd` `\csdef` `\csuse` `\ifdef` `\ifundef` `\ifstrequal` `\ifblank`
 - [ ] `\ifthenelse{cond}{sim}{não}` (ifthen)
