@@ -6339,6 +6339,10 @@ impl Analisador<'_> {
         inline_em(antes, &self.ctx, &mut e);
         let mut ctx = Ctx { nivel_lista: nivel + 1, estado: e, vspace: 0.0, ..self.ctx.clone() };
         ctx.profundidade[tipo] += 1;
+        // Uma lista antes do primeiro `\item` (o LaTeX reclama, mas o texto não pode sumir): entra como está.
+        if antes.contains("\\begin{") {
+            self.saida.extend(Analisador::novo(antes, ctx.clone()).executar());
+        }
         // O texto do item fica onde o LaTeX o põe (`\leftmargin`); o FeatherDocs recua 18 pt por nível
         // e o resto vai no recuo do bloco. O que continua um item (o parágrafo depois de uma sublista)
         // fica alinhado ao texto dele.
@@ -6402,6 +6406,8 @@ fn rotulo_do_item<'a>(corpo: &'a str, item: &str) -> Option<&'a str> {
 /// também o que vem antes do primeiro item.
 fn itens_de(corpo: &str) -> (&str, Vec<&str>) {
     let mut itens = Vec::new();
+    // Onde está o primeiro `\item` desta lista (não o de uma lista de dentro).
+    let mut primeiro = corpo.len();
     let mut prof = 0;
     let mut inicio: Option<usize> = None;
     let mut j = 0;
@@ -6412,8 +6418,9 @@ fn itens_de(corpo: &str) -> (&str, Vec<&str>) {
         } else if r.starts_with("\\end{") {
             prof -= 1;
         } else if prof == 0 && r.starts_with("\\item") && !r[5..].starts_with(|c: char| c.is_ascii_alphabetic()) {
-            if let Some(a) = inicio {
-                itens.push(&corpo[a..j]);
+            match inicio {
+                Some(a) => itens.push(&corpo[a..j]),
+                None => primeiro = j,
             }
             let mut ini = j + 5;
             if let Some((_, k)) = opcional(&corpo[ini..]) {
@@ -6428,8 +6435,7 @@ fn itens_de(corpo: &str) -> (&str, Vec<&str>) {
     if let Some(a) = inicio {
         itens.push(&corpo[a..]);
     }
-    let antes = corpo.find("\\item").map_or(corpo, |i| &corpo[..i]);
-    (antes, itens)
+    (&corpo[..primeiro], itens)
 }
 
 /// As células de uma linha como texto corrido: a última vai para a direita (`\t`) se a coluna é `r`.
@@ -8208,5 +8214,16 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         assert!(tex.contains("\\textbf{A}\\\\"), "a quebra fora do \\textbf");
         let volta = ler_com_avisos(&tex);
         assert!(volta.avisos.is_empty(), "{:?}", volta.avisos);
+    }
+
+    #[test]
+    fn exportar_lista_aninhada_sem_pai_e_aspas_com_babel() {
+        // Os 37 do corpus exportados e compilados com o pdflatex em 04/12: só o mt-handout falha (a imagem .tikz do original).
+        let d = ler("\\documentclass{article}\\begin{document}Ele disse \\textquotedbl{}oi\\textquotedbl{}.\\begin{itemize}\\begin{itemize}\\item a \\end{itemize}\\end{itemize}\\end{document}");
+        let tex = crate::exportar::latex(&d);
+        assert!(tex.contains("\\item[]\n\\begin{itemize}"), "{tex}");
+        assert!(tex.contains("disse \\textquotedbl{}oi\\textquotedbl{}"), "{tex}");
+        let volta = ler(&tex);
+        assert!(matches!(&volta.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>().contains("disse \"oi\"")));
     }
 }

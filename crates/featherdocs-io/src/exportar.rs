@@ -281,6 +281,8 @@ fn escapar_tex(t: &str) -> String {
                 s.push(c);
             }
             '~' => s.push_str("\\textasciitilde{}"),
+            // Com o `babel` em português o `"` é atalho (`"D`, `"-`): a aspa reta vai por extenso.
+            '"' => s.push_str("\\textquotedbl{}"),
             '^' => s.push_str("\\textasciicircum{}"),
             featherdocs_core::modelo::QUEBRA_DE_LINHA => s.push_str("\\\\\n"),
             _ => s.push(c),
@@ -838,7 +840,7 @@ fn pacotes_dos_blocos(doc: &Documento) -> String {
         _ => None,
     }).collect();
     if svgs.iter().any(|o| crate::latex::fonte_tikz(o).is_some()) {
-        s.push_str("\\usepackage{tikz}\n\\usetikzlibrary{arrows.meta,positioning,shapes,calc}\n");
+        s.push_str("\\usepackage{tikz}\n\\usetikzlibrary{arrows.meta,positioning,shapes,calc,automata,fit,backgrounds,patterns,decorations.pathreplacing}\n");
         let mut cores: Vec<String> = svgs.iter().filter_map(|o| crate::latex::fonte_tikz(o)).flat_map(|t| t.lines().filter(|l| l.starts_with("\\definecolor")).map(|l| format!("{l}\n")).collect::<Vec<_>>()).collect();
         cores.sort();
         cores.dedup();
@@ -928,9 +930,16 @@ pub fn latex_com_mapa(doc: &Documento) -> Mapa {
                 m.solto(&format!("\\end{{{a}}}\n"));
             }
         }
+        // O item de nível 2 sem um de nível 1 antes: a lista de dentro precisa de um `\item` em
+        // volta ("perhaps a missing \item"); vai um vazio.
+        let mut dentro = false;
         while let Some(a) = ambiente.as_ref().filter(|_| abertas.len() < nivel) {
+            if dentro {
+                m.solto("\\item[]\n");
+            }
             m.solto(&format!("\\begin{{{}}}{}\n", a.0, a.1));
             abertas.push(a.clone());
+            dentro = true;
         }
         let mut t = com_paragrafo(b, bloco_tex(b, doc.estilos.numeracao), padrao);
         if destinos.contains(&b.id) {
