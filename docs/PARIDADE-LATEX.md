@@ -87,7 +87,7 @@
 - [~] `\includeonly{lista}`
 - [x] `\endinput` (para a leitura do arquivo incluído)
 - [~] `\stop` / `\end{document}` antes do fim (ignora o resto)
-- [ ] `\newif` `\iftrue` `\iffalse` `\fi` (condicionais de preâmbulo)
+- [x] `\newif` `\iftrue` `\iffalse` `\fi` (condicionais de preâmbulo)
 - [~] `\listfiles` `\nofiles` `\batchmode` `\scrollmode` `\errorstopmode` `\nonstopmode`
 - [~] `\typeout{msg}` `\message{msg}` (só no terminal)
 - [~] `\write` `\immediate\write` (grava arquivo auxiliar)
@@ -792,7 +792,7 @@
 - [ ] `\ifthenelse{cond}{sim}{não}` (ifthen)
 - [ ] `\ifthenelse` com `\equal{}{}` `\isodd{}` `\lengthtest{}` `\boolean{}` `\and` `\or` `\not`
 - [x] `\newboolean{b}` · `\setboolean{b}{true}` · `\provideboolean`
-- [ ] `\newif\ifx` · `\iftrue \iffalse` · `\ifx` · `\ifnum` · `\ifdim` · `\ifodd` · `\else` · `\or` · `\fi`
+- [~] `\newif\ifx` · `\iftrue \iffalse` · `\ifx` · `\ifnum` · `\ifdim` · `\ifodd` · `\else` · `\or` · `\fi` (faltam `\ifdim`, `\ifodd` e `\or`)
 - [ ] `\ifdefined` · `\ifcsname` · `\ifcat` · `\ifvoid` · `\ifhmode` · `\ifvmode` · `\ifmmode`
 - [x] `\@ifstar` · `\@ifnextchar` · `\@ifundefined` · `\@ifpackageloaded` · `\IfFileExists` · `\@ifclassloaded`
 - [x] `\@gobble` · `\@firstofone` · `\@firstoftwo` · `\@secondoftwo` · `\@empty` · `\@tempa`

@@ -1984,7 +1984,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -2483,6 +2483,31 @@ fn decidir_ifnum(texto: &str) -> Option<(String, usize)> {
         _ => a > b,
     };
     ramo_do_if(texto, ka + espacos + 1 + kb, verdade)
+}
+
+/// `\\newif\\ifrascunho`, `\\rascunhotrue`/`\\rascunhofalse` e o `\\ifrascunho … \\else … \\fi` (e o
+/// `\\iftrue`/`\\iffalse`): o valor fica no mapa das macros, na ordem do texto.
+fn condicional_newif(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>) -> Option<Passo> {
+    let chave = |base: &str| format!("@if:{base}");
+    if nome == "newif" {
+        let espacos = depois.len() - depois.trim_start().len();
+        let (cond, k) = comando(depois.trim_start());
+        macros.insert(chave(cond.strip_prefix("if")?), MacroDef::default());
+        return Some(Passo::Pular(espacos + k));
+    }
+    // O `\iffalse` termina em "false" mas é um teste, não um "setter".
+    let setter = Some(nome).filter(|n| !n.starts_with("if"));
+    if let Some((base, valor)) = setter.and_then(|n| n.strip_suffix("true").map(|b| (b, true)).or_else(|| n.strip_suffix("false").map(|b| (b, false)))) {
+        let m = macros.get_mut(&chave(base))?;
+        m.corpo = if valor { "1".into() } else { String::new() };
+        return Some(Passo::Pular(0));
+    }
+    let verdade = match nome {
+        "iftrue" => true,
+        "iffalse" => false,
+        _ => !macros.get(&chave(nome.strip_prefix("if")?))?.corpo.is_empty(),
+    };
+    ramo_do_if(depois, 0, verdade).map(|(ramo, k)| Passo::Trocar(ramo, k))
 }
 
 /// O ramo do `\if` cujo teste acabou em `inicio`: até o `\else` ou o `\fi` dele, pulando os de dentro.
@@ -6794,6 +6819,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler(tex);
         let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t, "Ana e Bia*");
+    }
+
+    #[test]
+    fn newif_escolhe_o_ramo() {
+        let tex = "\\documentclass{article}\n\\newif\\ifrascunho\n\\rascunhotrue\n\\begin{document}\n\\ifrascunho A\\else B\\fi{} \\rascunhofalse\\ifrascunho C\\else D\\fi{} \\iffalse oculto\\fi E\n\\end{document}\n";
+        let d = ler(tex);
+        let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.split_whitespace().collect::<Vec<_>>(), ["A", "D", "E"], "{t}");
     }
 
     #[test]
