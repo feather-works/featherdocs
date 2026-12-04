@@ -720,7 +720,7 @@
 - [ ] `tcolorbox`: `tcbtheorem` · `\tcblower` (parte inferior) · `\tcbline` · `fonttitle` `coltitle` `colbacktitle`
 - [ ] `tcolorbox`: `tcblisting` (código em caixa) · `tcbraster`
 - [~] `fancybox`: `\shadowbox{}` `\doublebox{}` `\ovalbox{}` `\Ovalbox{}` `Sbox`/`Bbox` · `\fancyoval` · `\cornersize` (as quatro molduras mostram o conteúdo, sem desenhar a moldura)
-- [ ] `boxedminipage`: `\begin{boxedminipage}{larg}`
+- [x] `boxedminipage`: `\begin{boxedminipage}{larg}`
 - [ ] `bclogo` / `awesomebox` / `tcolorbox` blocos de aviso (`\begin{notebox}`)
 
 ### Cor (xcolor, color)
@@ -759,7 +759,7 @@
 - [ ] `\fbox` · `\framebox` (ver Caixas)
 - [~] `\hl{}` · `\hlc[cor]{}` (realce com cor) · `\mbox{\colorbox}`
 - [ ] `\textsuperscript{}` · `\textsubscript{}` (marca d'água)
-- [ ] `background`/`eso-pic`/`draftwatermark`: `\SetWatermarkText{RASCUNHO}`
+- [~] `background`/`eso-pic`/`draftwatermark`: `\SetWatermarkText{RASCUNHO}`
 - [x] `fancyhdr` + `\fancypagestyle` borda ou linha decorativa (`\headrulewidth`)
 - [~] `pagecolor` · `\pagecolor` · `afterpage` + `\pagecolor`
 - [ ] `\pgfdeclareverticalshading` · `tikz` sombreamento (fundo degradê)
@@ -1042,7 +1042,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [x] `\usepackage[brazil]{babel}` (português do Brasil: "Sumário", "Figura", "Referências", data)
 - [~] `\usepackage[portuguese]{babel}` · `[brazilian]` · `[english]` · `[spanish]` · `[french]` · `[german]` · `[main=brazil]`
 - [x] `\selectlanguage{english}` · `\begin{otherlanguage}{}` · `\foreignlanguage{}{}` (o texto fica no idioma; o principal do babel/polyglossia é o do documento)
-- [ ] `\babeltags` · `\babelprovide`
+- [~] `\babeltags` · `\babelprovide`
 - [~] `\languagename` · `\iflanguage{}{}{}` · `\captionsbrazil` · `\datebrazil` · `\brazilhyphenmins` · `\extrasbrazil` — `\languagename` (o último idioma do babel, trocado pelo `\selectlanguage`) e `\iflanguage`; falta o resto
 - [x] `babel`: `\shorthandon{"}` · `"-` `"|` `"~` `"=` atalhos de hifenização · `\languageshorthands` · `\defineshorthand`
 - [~] `babel`: textos fixos (`\contentsname`, `\listfigurename`, `\listtablename`, `\bibname`, `\refname`, `\abstractname`, `\figurename`, `\tablename`, `\appendixname`, `\partname`, `\chaptername`, `\indexname`) em pt-BR

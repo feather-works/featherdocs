@@ -1924,6 +1924,26 @@ fn ambientes_do_comment(macros: &mut HashMap<String, MacroDef>, texto: &str) {
     }
 }
 
+/// Caixas e marcas de pacotes pequenos (`boxedminipage`, `\tcbox`, `draftwatermark`) e os `\babeltags`.
+fn caixas_e_idiomas(macros: &mut HashMap<String, MacroDef>, texto: &str) {
+    // `boxedminipage{largura}`: a moldura (a largura é a do texto); `\tcbox[opções]{texto}` em linha: o texto.
+    macros.entry(chave_de_ambiente("boxedminipage")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{framed}".into(), fim: Some("\\end{framed}".into()), ..MacroDef::default() });
+    macros.entry("tcbox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), padroes: vec![Some(String::new())], fim: None });
+    // A marca-d'água do `draftwatermark` não sai (o texto dela não é do documento).
+    for nome in ["SetWatermarkText", "SetWatermarkScale", "SetWatermarkAngle", "SetWatermarkLightness", "SetWatermarkFontSize", "SetWatermarkColor"] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, ..MacroDef::default() });
+    }
+    // `\babeltags{en=english}`: `\texten{…}` e `\begin{en}` são o texto (o idioma não muda a escrita).
+    if let Some(p) = texto.find("\\babeltags") {
+        macros.entry("babeltags".into()).or_insert_with(|| MacroDef { args: 1, ..MacroDef::default() });
+        for (k, _) in grupo(&texto[p + 10..]).map(|(g, _)| opcoes_chave_valor(g)).unwrap_or_default() {
+            let k = k.trim();
+            macros.entry(format!("text{k}")).or_insert_with(|| MacroDef { args: 1, corpo: "#1".into(), ..MacroDef::default() });
+            macros.entry(chave_de_ambiente(k)).or_insert_with(|| MacroDef { corpo: "\\begin{featherbloco}".into(), fim: Some("\\end{featherbloco}".into()), ..MacroDef::default() });
+        }
+    }
+}
+
 /// As macros do preâmbulo mais as do LaTeX que a expansão precisa, e as listas do `etoolbox`.
 fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<String, MacroDef>, std::collections::HashSet<String>) {
     // As definições feitas no texto (`\def` de um "setter" como o `\disposicao{…}`) valem dali em diante.
@@ -2027,6 +2047,7 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry("FrameArrobaLab".into()).or_default();
     macros.entry("endMakeFramed".into()).or_insert_with(|| MacroDef { corpo: "\\end{framed}".into(), ..MacroDef::default() });
     macros.entry("FrameRestore".into()).or_default();
+    caixas_e_idiomas(&mut macros, texto);
     // `\raisebox{altura}[alto][fundo]{texto}`: só o texto (o deslocamento é de poucos pontos).
     macros.entry("raisebox".into()).or_insert_with(|| MacroDef { args: 4, corpo: "#4".into(), padroes: vec![None, Some(String::new()), Some(String::new())], fim: None });
     if texto.contains("{moderncv}") {
@@ -8373,5 +8394,17 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         let tudo: String = d.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect::<String>()), _ => None }).collect::<Vec<_>>().join("|");
         assert!(tudo.contains("Mais") && tudo.contains("Frase"), "{tudo}");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn boxedminipage_tcbox_marca_dagua_e_babeltags() {
+        let l = ler_com_avisos(r"\documentclass{article}\usepackage{boxedminipage,tcolorbox,draftwatermark}\usepackage[english,brazil]{babel}\babeltags{en=english}\SetWatermarkText{RASCUNHO}\begin{document}\begin{boxedminipage}{5cm}bm\end{boxedminipage}
+
+\tcbox[colback=red]{tb} e \texten{hi}
+
+\begin{en}in\end{en}\end{document}");
+        let t: Vec<String> = l.documento.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
+        assert_eq!(t, ["bm", "tb e hi", "in"], "{t:?}");
+        assert!(l.avisos.iter().all(|a| !a.nome.starts_with('\\') && a.nome != "boxedminipage"), "{:?}", l.avisos);
     }
 }
