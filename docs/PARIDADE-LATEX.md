@@ -522,8 +522,8 @@
 - [x] `enumitem`: `before=` `after=` `font=` `wide` `ref=`
 - [x] `enumitem`: descrição `style=nextline` / `style=multiline` / `style=sameline`
 - [~] `enumitem`: `\SetLabelAlign` `\AddEnumerateCounter` `\setenumerate` `\setitemize` `\setdescription`
-- [ ] `paralist`: `compactitem` `compactenum` `compactdesc`
-- [ ] `paralist`: `inparaenum` (lista no texto) `asparaenum` `inparaitem`
+- [x] `paralist`: `compactitem` `compactenum` `compactdesc`
+- [x] `paralist`: `inparaenum` (lista no texto) `asparaenum` `inparaitem`
 - [x] Lista de tarefas com caixa (`\item[$\square$]`, `\item[\checkmark]`)
 - [x] `enumerate` com `\item[(a)]` rótulo manual
 - [x] `itemize` dentro de tabela e de `minipage`

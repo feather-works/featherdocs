@@ -592,3 +592,52 @@ pub(super) fn nomenclatura(corpo: &str) -> String {
     let lista: String = itens.iter().map(|(_, s, d)| format!("\\item[{s}] {d}\n")).collect();
     saida.replacen("\\printnomenclature", &format!("\\section*{{Nomenclatura}}\n\\begin{{description}}\n{lista}\\end{{description}}"), 1)
 }
+
+/// `paralist`: as listas compactas e "como parágrafo" viram as do LaTeX (o rótulo `[a)]` fica, o
+/// `enumerate` o entende); a `inparaenum`/`inparaitem` vira texto corrido: "(a) um, (b) dois".
+/// shortcut: a `inparaenum` dentro de outra lista do mesmo tipo não é tratada; aninhar, se pedirem.
+pub(super) fn paralist(corpo: &str) -> String {
+    if !corpo.contains("\\begin{compact") && !corpo.contains("\\begin{aspara") && !corpo.contains("\\begin{inpara") {
+        return corpo.to_string();
+    }
+    let mut saida = corpo.to_string();
+    for (de, para) in [("compactitem", "itemize"), ("compactenum", "enumerate"), ("compactdesc", "description"), ("asparaitem", "itemize"), ("asparaenum", "enumerate"), ("asparadesc", "description")] {
+        saida = saida.replace(&format!("\\begin{{{de}}}"), &format!("\\begin{{{para}}}")).replace(&format!("\\end{{{de}}}"), &format!("\\end{{{para}}}"));
+    }
+    for amb in ["inparaenum", "inparaitem"] {
+        let (abre, fecha) = (format!("\\begin{{{amb}}}"), format!("\\end{{{amb}}}"));
+        while let Some(i) = saida.find(&abre) {
+            let depois = i + abre.len();
+            let (modelo, k) = opcional_aqui(&saida[depois..]).unwrap_or((if amb == "inparaenum" { "1." } else { "\\textbullet" }, 0));
+            let Some(f) = saida[depois + k..].find(&fecha).map(|f| depois + k + f) else { break };
+            let itens: Vec<&str> = saida[depois + k..f].split("\\item").skip(1).map(str::trim).collect();
+            let texto: Vec<String> = itens.iter().enumerate().map(|(n, item)| format!("{} {item}", rotulo_em_linha(modelo, n as u32 + 1))).collect();
+            saida.replace_range(i..f + fecha.len(), &texto.join(" "));
+        }
+    }
+    saida
+}
+
+/// O rótulo do item `n` pelo modelo do `paralist` (`(a)`, `i)`, `1.`): a primeira letra de contagem fora
+/// de chaves vira o número; o resto fica como está.
+fn rotulo_em_linha(modelo: &str, n: u32) -> String {
+    let mut prof = 0;
+    let mut achou = false;
+    modelo.chars().map(|c| {
+        prof += i32::from(c == '{') - i32::from(c == '}');
+        match c {
+            '1' | 'a' | 'A' | 'i' | 'I' if prof == 0 && !achou => {
+                achou = true;
+                match c {
+                    '1' => n.to_string(),
+                    'a' => featherdocs_core::paginacao::letra(n).to_lowercase(),
+                    'A' => featherdocs_core::paginacao::letra(n).to_uppercase(),
+                    'i' => featherdocs_core::paginacao::romano(n).to_lowercase(),
+                    _ => featherdocs_core::paginacao::romano(n),
+                }
+            }
+            '{' | '}' => String::new(),
+            _ => c.to_string(),
+        }
+    }).collect()
+}

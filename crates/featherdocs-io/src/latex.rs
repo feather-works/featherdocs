@@ -227,7 +227,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo));
+    let corpo_expandido = pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo)));
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -6643,6 +6643,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         // Os prefixos ordenam: `[a]` (velocidade) antes de `[b]` (massa), fora da ordem do texto.
         assert!(textos[titulo + 1].contains("Velocidade") && textos[titulo + 2].contains("Massa"), "{textos:?}");
         assert!(textos.iter().any(|t| t.starts_with("A massa") && !t.contains("Massa")), "{textos:?}");
+    }
+
+    #[test]
+    fn listas_do_paralist() {
+        let tex = "\\documentclass{article}\n\\usepackage{paralist}\n\\begin{document}\nAs opções \\begin{inparaenum}[(a)]\\item azul, \\item verde e \\item roxo\\end{inparaenum}.\n\n\\begin{compactenum}[i)]\n\\item Um\n\\item Dois\n\\end{compactenum}\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        assert_eq!(textos[0], "As opções (a) azul, (b) verde e (c) roxo.");
+        assert_eq!(textos[1..], ["Um", "Dois"]);
+        assert!(d.blocos[1].atrib.lista == featherdocs_core::modelo::Lista::RomanaMinuscula, "{:?}", d.blocos[1].atrib.lista);
     }
 
     #[test]
