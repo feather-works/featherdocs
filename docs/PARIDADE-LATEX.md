@@ -82,10 +82,10 @@
 - [~] `\PassOptionsToPackage`
 - [x] `\begin{document}` … `\end{document}`
 - [ ] `\AtBeginDocument` / `\AtEndDocument`
-- [ ] `\input{arquivo}` — conteúdo de outro `.tex`
-- [ ] `\include{arquivo}` — capítulo em outro `.tex`
+- [x] `\input{arquivo}` — conteúdo de outro `.tex`
+- [x] `\include{arquivo}` — capítulo em outro `.tex`
 - [~] `\includeonly{lista}`
-- [ ] `\endinput` (para a leitura do arquivo)
+- [x] `\endinput` (para a leitura do arquivo incluído)
 - [~] `\stop` / `\end{document}` antes do fim (ignora o resto)
 - [ ] `\newif` `\iftrue` `\iffalse` `\fi` (condicionais de preâmbulo)
 - [~] `\listfiles` `\nofiles` `\batchmode` `\scrollmode` `\errorstopmode` `\nonstopmode`

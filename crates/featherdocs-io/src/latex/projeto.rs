@@ -158,13 +158,19 @@ pub(super) fn incluir(fonte: &str, arquivos: Arquivos, coletor: &Coletor, nivel:
         let nome = nome.trim();
         let achado = [nome.to_string(), format!("{nome}.tex")].into_iter().find_map(|n| arquivos(&n));
         match achado {
-            Some(b) if nivel < 8 => saida.push_str(&incluir(&String::from_utf8_lossy(&b), arquivos, coletor, nivel + 1)),
+            Some(b) if nivel < 8 => saida.push_str(&incluir(ate_endinput(&String::from_utf8_lossy(&b)), arquivos, coletor, nivel + 1)),
             _ => coletor.anotar(TipoDeAviso::Arquivo, &format!("{nome}.tex")),
         }
         resto = &depois[k..];
     }
     saida.push_str(resto);
     saida
+}
+
+/// O arquivo incluído termina no `\\endinput` (fora de comentário e de bloco literal).
+fn ate_endinput(s: &str) -> &str {
+    let fim = s.match_indices("\\endinput").map(|(i, _)| i).find(|&i| !s[i + 9..].starts_with(char::is_alphabetic) && trecho_literal_antes(s, i).is_none());
+    &s[..fim.unwrap_or(s.len())]
 }
 
 /// Se o comando em `i` está num bloco literal (`verbatim`, `lstlisting`, `minted`, `comment`) ou depois
@@ -629,6 +635,16 @@ mod testes {
             z.write_all(b).unwrap();
         }
         z.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn endinput_encerra_o_arquivo_incluido() {
+        let tex = b"\\documentclass{article}\n\\begin{document}\n\\input{cap1}\nDepois.\n\\end{document}\n";
+        let zip = zip_de(&[("main.tex", tex), ("cap1.tex", b"Dentro.\n% \\endinput comentado\n\\endinput\nRascunho.")]);
+        let texto = featherdocs_core::inline::texto_puro;
+        let d = ler_zip(&zip).unwrap().0.documento;
+        let tudo: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).map(|t| texto(t)).collect();
+        assert!(tudo.contains("Dentro.") && tudo.contains("Depois.") && !tudo.contains("Rascunho"), "{tudo}");
     }
 
     #[test]
