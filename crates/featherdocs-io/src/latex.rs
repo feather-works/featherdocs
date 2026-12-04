@@ -1836,6 +1836,24 @@ fn abntex2_capa_e_listas(macros: &mut HashMap<String, MacroDef>) {
     }
 }
 
+/// Pacote `comment`: os ambientes do `\excludecomment`, `\includecomment` e `\specialcomment`.
+fn ambientes_do_comment(macros: &mut HashMap<String, MacroDef>, texto: &str) {
+    // `comment`: o `\excludecomment{x}` esconde o ambiente `x`; o `\includecomment{x}` o mostra.
+    for (cmd, abre, fecha) in [("\\excludecomment", "\\begin{comment}", "\\end{comment}"), ("\\includecomment", "\\begin{featherbloco}", "\\end{featherbloco}")] {
+        for (p, _) in texto.match_indices(cmd) {
+            if let Some((nome, _)) = grupo(&texto[p + cmd.len()..]) {
+                macros.insert(chave_de_ambiente(nome.trim()), MacroDef { corpo: abre.into(), fim: Some(fecha.into()), ..MacroDef::default() });
+            }
+        }
+    }
+    // `\specialcomment{x}{antes}{depois}`: o ambiente `x` aparece entre o `antes` e o `depois`.
+    for (p, _) in texto.match_indices("\\specialcomment") {
+        if let Some((g, _)) = grupos(&texto[p + 15..], 3) {
+            macros.insert(chave_de_ambiente(g[0].trim()), MacroDef { corpo: g[1].into(), fim: Some(g[2].into()), ..MacroDef::default() });
+        }
+    }
+}
+
 /// As macros do preâmbulo mais as do LaTeX que a expansão precisa, e as listas do `etoolbox`.
 fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<String, MacroDef>, std::collections::HashSet<String>) {
     // As definições feitas no texto (`\def` de um "setter" como o `\disposicao{…}`) valem dali em diante.
@@ -1848,14 +1866,7 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
         (grupo(&texto[i + 11 + k..])?.0.trim() == "babel").then(|| opcoes.split(',').map(str::trim).filter(|o| idioma_do_babel(o).is_some()).last()).flatten()
     }).last();
     macros.entry("languagename".into()).or_insert_with(|| MacroDef { corpo: idioma.unwrap_or("english").into(), ..MacroDef::default() });
-    // `comment`: o `\excludecomment{x}` esconde o ambiente `x`; o `\includecomment{x}` o mostra.
-    for (cmd, abre, fecha) in [("\\excludecomment", "\\begin{comment}", "\\end{comment}"), ("\\includecomment", "\\begin{featherbloco}", "\\end{featherbloco}")] {
-        for (p, _) in texto.match_indices(cmd) {
-            if let Some((nome, _)) = grupo(&texto[p + cmd.len()..]) {
-                macros.insert(chave_de_ambiente(nome.trim()), MacroDef { corpo: abre.into(), fim: Some(fecha.into()), ..MacroDef::default() });
-            }
-        }
-    }
+    ambientes_do_comment(&mut macros, texto);
     // `epigraph`: o texto e a fonte embaixo, encostados à direita; a dedicatória do mesmo jeito, em itálico.
     // `\\rotatebox[origin=c]{90}{…}` e `\\resizebox{larg}{alt}{…}`: o conteúdo no tamanho e na direção dele
     // (uma tabela larga cabe pela largura das colunas; o texto girado fica deitado).
@@ -2220,6 +2231,8 @@ fn contador(nome: &str, depois: &str, contadores: &mut HashMap<String, u32>, mac
             }
             Some(Passo::Pular(k))
         }
+        // `\the\value{c}` = o número, como `\arabic{c}`.
+        "the" if depois.starts_with("\\value") => grupo(&depois[6..]).map(|(c, k)| Passo::Trocar(format!("\\arabic{{{c}}}"), 6 + k)),
         "refstepcounter" | "stepcounter" => {
             let (c, k) = grupo(depois)?;
             existe(c.trim()).then_some(())?;
@@ -4674,6 +4687,7 @@ const IGNORADOS: &[(&str, usize)] = &[
     ("linenumbers", 0),
     ("pagewiselinenumbers", 0),
     ("pagecolor", 1),
+    ("nopagecolor", 0),
     ("hypersetup", 1),
     ("newlength", 1),
     ("addtolength", 2),
@@ -5995,7 +6009,8 @@ impl Analisador<'_> {
             };
             grupo(r).map(|(g, _)| g.trim().to_string())
         });
-        let mut legenda = corpo.find("\\caption").and_then(|p| grupo(&corpo[p + "\\caption".len()..])).map(|(g, _)| inline_em(g, &self.ctx, &mut self.ctx.estado.clone())).unwrap_or_default();
+        // `\caption[curta]{longa}`: a curta é a da lista de figuras; aqui vale a longa.
+        let mut legenda = corpo.find("\\caption").map(|p| &corpo[p + "\\caption".len()..]).and_then(|r| grupo(opcional(r).map_or(r, |(_, k)| &r[k..]))).map(|(g, _)| inline_em(g, &self.ctx, &mut self.ctx.estado.clone())).unwrap_or_default();
         let Some(origem) = origem else { return };
         if self.ctx.legenda_negrito {
             legenda.iter_mut().for_each(|t| t.estilo |= NEGRITO);
@@ -7782,5 +7797,22 @@ Texto.
 \end{document}")
         .extras;
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
+    }
+
+    #[test]
+    fn legenda_curta_valor_do_contador_e_specialcomment() {
+        let tex = "\\documentclass{article}\n\\usepackage{xcolor,comment}\n\\specialcomment{nota}{\\begin{center}}{\\end{center}}\n\\newcounter{c}\\setcounter{c}{4}\n\\begin{document}\n\\begin{figure}\\includegraphics{a.png}\\caption[Curta]{Longa legenda}\\end{figure}\n\nV=\\the\\value{c}.\\pagecolor{yellow}\\nopagecolor\n\n\\begin{nota}Oi\\end{nota}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let texto = |c: &Conteudo| match c {
+            Conteudo::Paragrafo { texto } => texto.iter().map(|t| t.texto.as_str()).collect::<String>(),
+            Conteudo::Imagem { legenda, .. } => legenda.iter().map(|t| t.texto.as_str()).collect(),
+            _ => String::new(),
+        };
+        let todos: Vec<String> = l.documento.blocos.iter().map(|b| texto(&b.conteudo)).collect();
+        assert!(todos.contains(&"Longa legenda".to_string()), "{todos:?}");
+        assert!(todos.contains(&"V=4.".to_string()), "{todos:?}");
+        let oi = l.documento.blocos.iter().find(|b| texto(&b.conteudo) == "Oi").expect("nota");
+        assert_eq!(oi.atrib.alinhamento, Alinhamento::Centro);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }

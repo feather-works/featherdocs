@@ -543,7 +543,7 @@
 - [~] `\raggedright` dentro de `parbox`, `\begin{flushleft}` aninhado
 - [~] `\begin{samepage}` / `\nopagebreak`
 - [x] `\begin{sloppypar}` — o texto, sem aviso
-- [x] `\begin{comment}` (`comment`) e `\iffalse … \fi` — texto oculto
+- [x] `\begin{comment}` (`comment`) e `\iffalse … \fi` — texto oculto · `\excludecomment` `\includecomment` `\specialcomment{x}{antes}{depois}`
 - [~] `\begin{filecontents}` fora do preâmbulo
 - [~] `\newenvironment{nome}{início}{fim}` + uso
 - [~] `\renewenvironment`
@@ -663,7 +663,7 @@
 - [x] `figure` com `\includegraphics` + `\caption`
 - [x] `figure` — posição `[h]` `[t]` `[b]` `[p]` `[H]` `[!htbp]`
 - [x] `figure*` (duas colunas)
-- [ ] `\caption[curta]{longa}`
+- [x] `\caption[curta]{longa}` (vale a longa; a curta é da lista de figuras)
 - [~] `\label` depois da `\caption` + `\ref` ("Figura 1")
 - [x] `\centering` em `figure` · `center` em volta de figura
 - [x] `\captionof{figure}{}` fora de flutuante · `\captionsetup`
@@ -740,7 +740,7 @@
 - [~] Mistura `red!50`, `red!30!blue`, `-red`, `red!50!white!80!black`
 - [~] `\colorbox{cor}{texto}`
 - [ ] `\fcolorbox{borda}{fundo}{texto}`
-- [ ] `\pagecolor{cor}` (cor da página) · `\nopagecolor`
+- [~] `\pagecolor{cor}` (cor da página) · `\nopagecolor` (some sem aviso)
 - [~] `\normalcolor` · `\defaultcolor`
 - [~] `\rowcolor` `\cellcolor` `\columncolor` · `\rowcolors` (ver Tabelas)
 - [x] `\textcolor` dentro de `\textbf`, título, legenda, nota
@@ -816,7 +816,7 @@
 ### Contadores
 - [~] `\newcounter{c}` · `\newcounter{c}[pai]` · `\setcounter{c}{n}`
 - [~] `\addtocounter{c}{n}` · `\stepcounter{c}` · `\refstepcounter{c}`
-- [ ] `\arabic{c}` · `\roman{c}` · `\Roman{c}` · `\alph{c}` · `\Alph{c}` · `\fnsymbol{c}` · `\value{c}`
+- [x] `\arabic{c}` · `\roman{c}` · `\Roman{c}` · `\alph{c}` · `\Alph{c}` · `\fnsymbol{c}` · `\value{c}`
 - [~] `\thec` (apresentação do contador) · `\renewcommand{\thesection}{\Roman{section}}`
 - [x] `\numberwithin{equation}{section}` (amsmath) · `\counterwithin{c}{pai}` · `\counterwithout` (chngcntr)
 - [~] `\setcounter{section}{n}` · `\setcounter{chapter}{n}` · `\setcounter{page}{n}` · `\setcounter{equation}{n}` · `\setcounter{footnote}{n}`
