@@ -423,7 +423,7 @@
 - [x] `\hfil` `\hfill` `\hfilll` (cola elástica horizontal)
 - [~] `\hss` `\hskip` `\kern` `\mkern` `\mskip`
 - [x] `\leftskip` `\rightskip` `\parfillskip` `\@rightskip`
-- [ ] `\leftmargin`/`\rightmargin` em listas e `\leftskip` em parágrafo
+- [~] `\leftmargin`/`\rightmargin` em listas e `\leftskip` em parágrafo — `\leftskip=…` é aceito sem deixar a medida no texto; o recuo não é aplicado
 
 ### Espaço horizontal e vertical
 - [x] `\hspace{}` `\hspace*{}`
@@ -435,12 +435,12 @@
 - [~] `\addvspace` `\addpenalty` `\vskip` `\vphantom`
 - [x] `\phantom{}` `\hphantom{}` `\vphantom{}`
 - [~] `\strut` `\rule{}{}` (régua cheia com largura/altura)
-- [ ] `\rule[raise]{w}{h}` / `\hrulefill` / `\dotfill`
-- [ ] `\hrule` / `\vrule`
+- [~] `\rule[raise]{w}{h}` / `\hrulefill` / `\dotfill` — a elevação é ignorada; `\hrulefill`/`\dotfill` viram tabulação (sem o fio/pontilhado)
+- [~] `\hrule` / `\vrule` — `\hrule` vira linha horizontal (aceita `height`/`width`), `\vrule` é ignorado
 - [~] `\noindent\rule{\textwidth}{0.4pt}` (linha cheia)
 - [~] `\leaders\hrule\hfill` `\xleaders` `\cleaders`
-- [ ] `\raisebox{}{}`
-- [ ] `\lower` `\raise` `\moveleft` `\moveright`
+- [~] `\raisebox{}{}` — só o texto, com `[alto][fundo]` opcionais; sem o deslocamento
+- [~] `\lower` `\raise` `\moveleft` `\moveright` — só a caixa, sem o deslocamento
 - [x] `\enlargethispage{}`
 
 ### Comprimentos e unidades

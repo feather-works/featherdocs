@@ -1912,8 +1912,8 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry("FrameArrobaLab".into()).or_default();
     macros.entry("endMakeFramed".into()).or_insert_with(|| MacroDef { corpo: "\\end{framed}".into(), ..MacroDef::default() });
     macros.entry("FrameRestore".into()).or_default();
-    // `\raisebox{altura}{texto}`: só o texto (o deslocamento é de poucos pontos).
-    macros.entry("raisebox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), ..MacroDef::default() });
+    // `\raisebox{altura}[alto][fundo]{texto}`: só o texto (o deslocamento é de poucos pontos).
+    macros.entry("raisebox".into()).or_insert_with(|| MacroDef { args: 4, corpo: "#4".into(), padroes: vec![None, Some(String::new()), Some(String::new())], fim: None });
     if texto.contains("{moderncv}") {
         moderncv(&mut macros);
     }
@@ -2238,6 +2238,7 @@ const REGISTROS: &[&str] = &[
     // As medidas da página e das tabelas mudadas no meio do texto (`\topmargin=0pt`): o valor não é texto.
     "topmargin", "evensidemargin", "oddsidemargin", "hoffset", "voffset", "pdfpagewidth", "pdfpageheight", "pdfminorversion", "pdfcompresslevel",
     "columnseprule", "multicolsep", "marginparsep", "tabcolsep", "arraycolsep", "arrayrulewidth", "doublerulesep", "fboxsep", "fboxrule", "textheight", "textwidth",
+    "leftskip", "rightskip", "parfillskip",
 ];
 
 /// O valor de uma atribuição do TeX (`=0.3\baselineskip`, `by 0pt plus 2pt`, `=10000`): quantos bytes.
@@ -2422,6 +2423,10 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
             Passo::Pular(k + valor_tex(&depois[k..])?)
         }
         _ if REGISTROS.contains(&nome) && depois.trim_start().starts_with(|c: char| c == '=' || c.is_ascii_digit()) => Passo::Pular(valor_tex(depois)?),
+        // `\lower2pt\hbox{…}`: só a caixa fica (o deslocamento é de poucos pontos).
+        "lower" | "raise" | "moveleft" | "moveright" => Passo::Pular(valor_tex(depois)?),
+        // `\rule[elevação]{l}{a}`: a elevação não muda o traço no FeatherDocs.
+        "rule" if depois.starts_with('[') => Passo::Trocar("\\rule".into(), opcional(depois)?.1),
         "lipsum" => {
             let (faixa, k) = opcional(depois).unwrap_or(("1-7", 0));
             let (a, b) = faixa.split_once('-').unwrap_or((faixa, faixa));
@@ -3233,9 +3238,9 @@ impl Inline<'_> {
             "textendash" => "–",
             "textemdash" => "—",
             "quad" | "qquad" | " " | "," | ";" | "!" | ":" | "enspace" | "thinspace" => " ",
-            "hfill" | "hfil" => "\t",
+            "hfill" | "hfil" | "hrulefill" | "dotfill" => "\t",
             "&" | "%" | "$" | "#" | "_" | "{" | "}" => nome,
-            "noindent" | "indent" | "centering" | "raggedright" | "raggedleft" | "par" | "label" | "protect" | "relax" | "strut" | "null" | "nobreak" | "/" => "",
+            "noindent" | "indent" | "centering" | "raggedright" | "raggedleft" | "par" | "label" | "protect" | "relax" | "strut" | "null" | "nobreak" | "/" | "vrule" => "",
             _ => SIMBOLOS_DE_TEXTO.iter().find(|(n, _)| *n == nome)?.1,
         };
         if t == "\t" {
@@ -4704,15 +4709,14 @@ impl<'a> Analisador<'a> {
             "listoftables" => self.simples(n, Conteudo::Sumario { niveis: 1, sem_numeros: false, sem_pontilhado: false, lista: 2, latex: true }),
             "hrule" => {
                 self.i += n;
+                // `\hrule height 1pt width …`: só as medidas da régua; o texto depois continua.
                 let r = self.resto();
-                let mut skip = 0;
-                for (idx, c) in r.char_indices() {
-                    if c == '\n' || c == '}' || c == '\\' {
-                        break;
-                    }
-                    skip = idx + c.len_utf8();
+                let mut k = 0;
+                while let Some(p) = ["height", "width", "depth"].iter().find(|p| r[k..].trim_start().starts_with(**p)) {
+                    let j = k + r[k..].len() - r[k..].trim_start().len() + p.len();
+                    k = j + valor_tex(&r[j..]).unwrap_or(0);
                 }
-                self.i += skip;
+                self.i += k;
                 self.push_bloco(Conteudo::Regua);
                 true
             }
@@ -7165,6 +7169,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(&format!("\\documentclass{{article}}\n\\begin{{document}}\n{corpo}\n\\end{{document}}\n"));
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.trim(), "Aăčőåęž BıȷSSðþŋĐC/DAAAEB☺F");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn reguas_e_deslocamentos_nao_vazam() {
+        let corpo = r"A\rule[2pt]{0pt}{1pt}B\raisebox{0pt}[\height][\depth]{c}D\lower2pt\hbox{e}F\leftskip=1cm G\rightskip 0pt H\vrule I\moveright 3pt\hbox{j}K";
+        let l = ler_com_avisos(&format!("\\documentclass{{article}}\n\\begin{{document}}\n{corpo}\n\n\\hrule height 1pt L\n\\end{{document}}\n"));
+        let t: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>().split_whitespace().collect()).collect();
+        assert_eq!(t, ["ABcDeFGHIjK", "", "L"]);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
