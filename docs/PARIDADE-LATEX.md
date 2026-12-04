@@ -1107,7 +1107,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `ifthen`: `\ifthenelse` · `\whiledo` (não) · `\newboolean` · `\setboolean` · `\equal` · `\lengthtest` · `\isodd`
 - [~] `calc`: `\setcounter{c}{2*3+1}` · `\setlength{\a}{(\textwidth-1cm)/2}` · `\widthof` · `\heightof` · `\depthof` · `\ratio` · `\real`
 - [x] `lipsum`: `\lipsum` · `\lipsum[1-3]` · `\lipsum[2][1-2]` · `\setlipsum`
-- [~] `blindtext`: `\blindtext` · `\Blindtext` · `\blindmathtrue` · `\blinddocument`
+- [x] `blindtext`: `\blindtext[n]` · `\Blindtext[n][m]` · `\blinddocument` (o texto de enchimento é o do `lipsum`) · `\blindmathtrue` (não)
 - [~] `appendix`: `\appendix` · `\begin{appendices}` · `\appendixpage` · `\addappheadtotoc` · `\appendixname` · `\noappendicestocpagenum`
 - [x] `footmisc`: `[bottom]` `[perpage]` `[symbol]` `[para]` `[hang]` `[stable]` `[multiple]` · `\footnotelayout` · `\setfnsymbol`
 - [~] `etoolbox`: `\AtEndPreamble` · `\AtBeginEnvironment{}{}` · `\AtEndEnvironment` · `\BeforeBeginEnvironment` · `\apptocmd` · `\patchcmd` · `\csdef` · `\ifdef` · `\ifdefstring` · `\forcsvlist` · `\newtoggle` `\toggletrue` `\iftoggle`

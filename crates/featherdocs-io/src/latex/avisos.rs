@@ -176,7 +176,7 @@ fn linhas_de(fonte: &str, tipo: TipoDeAviso, nome: &str) -> Vec<usize> {
 /// jeito dele, ou que só ajusta o TeX): não são avisados.
 fn comando_conhecido(nome: &str) -> bool {
     const SEM_EFEITO: &[&str] = &[
-        "maketitle", "item", "end", "begin", "hyphenation", "frenchspacing", "sloppy", "fussy", "nopagebreak", "allowbreak", "ignorespaces", "unskip",
+        "maketitle", "item", "end", "begin", "goodbreak", "filbreak", "smallbreak", "medbreak", "bigbreak", "hyphenation", "frenchspacing", "sloppy", "fussy", "nopagebreak", "allowbreak", "ignorespaces", "unskip",
         "selectfont", "normalcolor", "makeatletter", "makeatother", "onecolumn", "twocolumn", "balance", "FloatBarrier", "addcontentsline", "addtocontents",
         "phantomsection", "pagenumbering", "thepage", "frontmatter", "mainmatter", "backmatter", "appendix", "hypersetup", "urlstyle", "graphicspath",
         "DeclareGraphicsExtensions", "captionsetup", "sisetup", "lstset", "setminted", "setcounter", "addtocounter", "stepcounter", "newcounter",
@@ -203,7 +203,7 @@ pub(super) fn pacote_conhecido(nome: &str) -> bool {
         // Página, cores, links, figuras e tabelas.
         "geometry", "xcolor", "color", "hyperref", "bookmark", "graphicx", "graphics", "float", "caption", "subcaption", "subfig", "wrapfig",
         "tabularx", "booktabs", "multirow", "longtable", "colortbl", "array", "multicol", "fancyhdr", "titlesec", "enumitem", "enumerate", "listings",
-        "minted", "verbatim", "fancyvrb", "ulem", "soul", "fancybox", "relsize", "comment", "supertabular", "xtab", "paracol", "xstring", "gensymb", "pgffor", "subfigure", "tocloft", "thmtools", "forloop", "makecell", "mhchem", "IEEEtran", "cancel", "siunitx", "footmisc", "endnotes", "makeidx", "imakeidx",
+        "minted", "verbatim", "fancyvrb", "ulem", "soul", "fancybox", "relsize", "comment", "supertabular", "xtab", "paracol", "xstring", "gensymb", "pgffor", "subfigure", "tocloft", "thmtools", "forloop", "makecell", "blindtext", "mhchem", "IEEEtran", "cancel", "siunitx", "footmisc", "endnotes", "makeidx", "imakeidx",
         // Matemática (montada por outro motor) e referências.
         "amsmath", "amssymb", "amsfonts", "amsthm", "mathtools", "bm", "natbib", "biblatex", "cite", "cleveref", "varioref", "filecontents",
         "abntex2cite", "tcolorbox", "tikz", "algorithm", "algpseudocode", "algorithmic", "algorithmicx", "framed",

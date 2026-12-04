@@ -2587,6 +2587,13 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
             let texto: Vec<String> = (a..=b).map(lipsum).collect();
             Passo::Trocar(format!("{}\\par ", texto.join("\\par ")), k)
         }
+        // `blindtext`: o texto de enchimento é o do `lipsum` (qualquer um serve); `\Blindtext[n][m]`, n parágrafos.
+        "blindtext" | "Blindtext" => {
+            let (n, mut k) = opcional(depois).map_or((if nome == "blindtext" { 1 } else { 5 }, 0), |(o, k)| (o.trim().parse().unwrap_or(1).clamp(1, 50), k));
+            k += opcional(&depois[k..]).filter(|_| depois[k..].starts_with('[')).map_or(0, |o| o.1);
+            Passo::Trocar(format!("\\lipsum[1-{n}]"), k)
+        }
+        "blinddocument" | "Blinddocument" => Passo::Trocar("\\section{Lorem ipsum}\\lipsum[1-2]\\subsection{Dolor sit amet}\\lipsum[3]\\begin{itemize}\\item Lorem\\item Ipsum\\end{itemize}\\lipsum[4]".into(), 0),
         "csuse" => {
             let (g, k) = grupo(depois)?;
             let espaco = if depois[k..].starts_with(char::is_alphabetic) { " " } else { "" };
@@ -8234,5 +8241,18 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         assert_eq!(d.meta.titulo, "Meu título");
         let textos: Vec<String> = d.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
         assert_eq!(textos[..3], ["Meu título".to_string(), "Ana\u{2028}Uni".into(), "Hoje".into()], "{textos:?}");
+    }
+
+    #[test]
+    fn blindtext_vira_texto_de_enchimento() {
+        let l = ler_com_avisos("\\documentclass{article}\\usepackage{blindtext}\\begin{document}\\blindtext[2]\\goodbreak
+
+\\Blindtext[1][3]
+
+\\blinddocument\\end{document}");
+        let paragrafos = l.documento.blocos.iter().filter(|b| matches!(&b.conteudo, Conteudo::Paragrafo { texto } if texto.iter().any(|t| t.texto.starts_with("Lorem") || t.texto.len() > 100))).count();
+        assert!(paragrafos >= 6, "{:?}", l.documento.blocos.len());
+        assert!(l.documento.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Titulo { .. })));
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
