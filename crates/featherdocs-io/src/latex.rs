@@ -3047,6 +3047,9 @@ impl Inline<'_> {
                 let texto = grupo(depois).map_or("", |g| g.0);
                 self.com_link(arg, texto);
             }
+            // O alvo prende o nome ao parágrafo (em `paragrafo`); aqui só o texto aparece.
+            "hypertarget" => self.grupo(grupo(depois).map_or("", |g| g.0)),
+            "hyperlink" => self.com_link(&format!("#rotulo:{}", arg.trim()), grupo(depois).map_or("", |g| g.0)),
             "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" => return self.referencia(nome, arg),
             "citeauthor" | "citeyear" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => {
                 let partes: Vec<String> = arg.split(',').map(|k| {
@@ -3209,7 +3212,7 @@ impl Inline<'_> {
 
 /// `\href{url}{texto}` consome o segundo grupo também.
 fn extra_depois(nome: &str, depois: &str) -> usize {
-    if nome == "href" || nome == "rule" || nome == "scalebox" || nome == "featherexamlinhas" || nome == "foreignlanguage" {
+    if matches!(nome, "href" | "hypertarget" | "hyperlink") || nome == "rule" || nome == "scalebox" || nome == "featherexamlinhas" || nome == "foreignlanguage" {
         grupo(depois).map_or(0, |g| g.1)
     } else {
         0
@@ -4688,6 +4691,16 @@ impl<'a> Analisador<'a> {
         let so_espaco = texto.iter().all(|t| t.marca.is_none() && t.texto.chars().all(|c| c == '\t' || c == ' '));
         if !texto.is_empty() && !so_espaco {
             self.push_bloco(Conteudo::Paragrafo { texto });
+            // O `\label` e o `\hypertarget` no meio do texto levam o `\ref`/`\hyperlink` a este parágrafo.
+            for alvo in ["\\label", "\\hypertarget"] {
+                let mut r = &self.s[inicio..fim];
+                while let Some(p) = r.find(alvo) {
+                    r = &r[p + alvo.len()..];
+                    if let Some((g, _)) = grupo(r).filter(|_| !r.starts_with(char::is_alphabetic)) {
+                        self.rotular(g.trim().to_string());
+                    }
+                }
+            }
             // O LaTeX recua o parágrafo novo (depois de linha em branco), não o que segue um título ou
             // um ambiente na mesma linha, nem o que pede `\noindent`.
             let antes = &self.s[..inicio];
@@ -6394,6 +6407,18 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let ultimo = r.blocos.iter().rev().find(|b| matches!(b.conteudo, Conteudo::Paragrafo { .. })).unwrap();
         let alvo = ultimo.conteudo.textos()[0].iter().find_map(|t| t.link.clone()).unwrap();
         assert!(alvo.starts_with("#bloco:"), "{alvo}");
+    }
+
+    #[test]
+    fn hyperlink_leva_ao_hypertarget_e_label_no_paragrafo() {
+        let tex = "\\documentclass{article}\n\\usepackage{hyperref}\n\\begin{document}\nVeja \\hyperlink{alvo}{o resumo} na página \\pageref{par}.\n\nSegundo.\n\n\\hypertarget{alvo}{Resumo:} texto final \\label{par}.\n\\end{document}\n";
+        let d = ler(tex);
+        let texto = |b: &Bloco| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>();
+        let alvo = d.blocos.iter().find(|b| texto(b).starts_with("Resumo:")).unwrap().id;
+        assert!(texto(&d.blocos[0]).starts_with("Veja o resumo na página "), "{}", texto(&d.blocos[0]));
+        let links: Vec<_> = d.blocos[0].conteudo.textos()[0].iter().filter_map(|t| t.link.clone()).collect();
+        // O `\hyperlink` e o `\pageref` levam ao parágrafo do `\hypertarget` e do `\label`.
+        assert_eq!(links, vec![format!("#bloco:{alvo}"), format!("#ref:{alvo}:pagina")]);
     }
 
     #[test]

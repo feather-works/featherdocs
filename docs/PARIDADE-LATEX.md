@@ -162,7 +162,7 @@
 - [~] `\autoref{}` (hyperref) — "Seção 2"
 - [x] `\nameref{}` (título da seção)
 - [x] `\hyperref[label]{texto}`
-- [ ] `\hypertarget{}{}` / `\hyperlink{}{}`
+- [x] `\hypertarget{}{}` / `\hyperlink{}{}` (o alvo é o parágrafo; o `\label` no meio do parágrafo também vira alvo)
 - [x] `\url{}`
 - [x] `\href{url}{texto}`
 - [x] `\href{mailto:}{}`
