@@ -127,8 +127,8 @@ pub(super) fn linhas_de_tabela(corpo: &str, ctx: &Ctx) -> (Vec<Vec<Celula>>, Vec
     let mut mesclagens = Vec::new();
     let mut linhas = Vec::new();
     // Os fios vêm do código ainda com as réguas, pedaço a pedaço (os mesmos pedaços que o texto limpo).
-    let crus: Vec<&str> = corpo.split("\\\\").collect();
-    for (k, l) in limpo.split("\\\\").enumerate() {
+    let crus = linhas_cruas(corpo);
+    for (k, l) in linhas_cruas(&limpo).into_iter().enumerate() {
         if let Some(f) = fios.last_mut() {
             f.extend(crus.get(k).map(|c| fios_de(c)).unwrap_or_default());
         }
@@ -151,6 +151,31 @@ pub(super) fn linhas_de_tabela(corpo: &str, ctx: &Ctx) -> (Vec<Vec<Celula>>, Vec
         fios.push(Vec::new());
     }
     (linhas, mesclagens, fios.iter().map(|f| f.join(",")).collect())
+}
+
+/// O corpo da tabela partido nos `\\\\` de fora de chaves: o de dentro (`\makecell{a\\\\b}`,
+/// `\parbox{…}{a\\\\b}`) é a quebra de linha dentro da célula.
+fn linhas_cruas(corpo: &str) -> Vec<&str> {
+    let b = corpo.as_bytes();
+    let (mut partes, mut ini, mut fundo, mut i) = (Vec::new(), 0, 0usize, 0);
+    while i < b.len() {
+        match b[i] {
+            b'\\' if fundo == 0 && b.get(i + 1) == Some(&b'\\') => {
+                partes.push(&corpo[ini..i]);
+                i += 2;
+                ini = i;
+                continue;
+            }
+            // `\{`, `\}` e o `\\` de dentro das chaves não contam.
+            b'\\' => i += 1,
+            b'{' => fundo += 1,
+            b'}' => fundo = fundo.saturating_sub(1),
+            _ => {}
+        }
+        i += 1;
+    }
+    partes.push(&corpo[ini..]);
+    partes
 }
 
 /// A `longtable` repete cabeçalho e pé em cada página (o FeatherDocs não repete): fica o primeiro
@@ -185,6 +210,7 @@ mod testes {
         assert!(sem_comando(&mut s, "cline", 1));
         assert_eq!(s, "a & b \\\\  c");
         assert_eq!(fios_de(" \\midrule \\cmidrule(lr){2-3} \\hline\\cline{1-2} "), ["M", "c2-3", "H", "C1-2"]);
+        assert_eq!(linhas_cruas("a & \\makecell{b\\\\c} \\\\ \\{d\\\\ e"), ["a & \\makecell{b\\\\c} ", " \\{d", " e"]);
         assert_eq!(sem_cabecalho_repetido("A \\\\ \\endfirsthead A \\\\ \\endhead 1 \\\\"), "A \\\\  1 \\\\");
         assert_eq!(sem_cabecalho_repetido("\\toprule A \\\\ \\midrule \\endfirsthead A \\\\ \\endhead \\bottomrule \\endfoot 1 \\\\"), "\\toprule A \\\\ \\midrule  1 \\\\ \\bottomrule ");
     }

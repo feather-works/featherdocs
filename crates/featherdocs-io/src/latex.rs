@@ -7956,4 +7956,13 @@ Texto.
         let d = ler("\\begin{document}\\foreach \\a/\\b in {1/x, 2/y}{(\\a-\\b)}\\foreach \\c [count=\\i] in {p,q}{ \\i:\\c}\\foreach \\a in {1,2}{\\foreach \\b in {x,y}{\\a\\b}}\\end{document}");
         assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "(1-x)(2-y) 1:p 2:q1x1y2x2y"), "{:?}", d.blocos[0].conteudo);
     }
+
+    #[test]
+    fn makecell_quebra_dentro_da_celula() {
+        let l = ler_com_avisos("\\usepackage{makecell}\\begin{document}\\begin{tabular}{cc}\\thead{A\\\\B} & \\makecell[l]{b\\\\c}\\\\ d & \\parbox{2cm}{e\\\\f}\\\\\\end{tabular}\\end{document}");
+        let Conteudo::Tabela { linhas, .. } = &l.documento.blocos[0].conteudo else { panic!("{:?}", l.documento.blocos) };
+        let celulas: Vec<Vec<String>> = linhas.iter().map(|r| r.iter().map(|c| c.iter().map(|t| t.texto.as_str()).collect()).collect()).collect();
+        assert_eq!(celulas, [["A\u{2028}B", "b\u{2028}c"], ["d", "e\u{2028}f"]]);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
 }

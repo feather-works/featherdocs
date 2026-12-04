@@ -613,7 +613,7 @@
 - [~] `longtable`: `\LTleft` `\LTright` `\LTpre` `\LTpost` `\LTcapwidth` · `\setcounter{LTchunksize}`
 - [x] `supertabular` / `xtab` (alternativas) — viram tabela comum (a quebra entre páginas é do FeatherDocs)
 - [x] `makecell`: `\makecell{A\\B}`
-- [~] `makecell`: `\thead{}` `\Gape` `\makecell[l]{}` `\rowcolors`
+- [~] `makecell`: `\thead{}` `\Gape` `\makecell[l]{}` (o texto, sem a fonte do `\theadfont`) · `\rowcolors` (não)
 - [x] `diagbox`: `\diagbox{A}{B}` (célula diagonal)
 - [~] `siunitx`: coluna `S` (alinha pelo decimal)
 - [x] `threeparttable`: `tablenotes` `\tnote{a}`
