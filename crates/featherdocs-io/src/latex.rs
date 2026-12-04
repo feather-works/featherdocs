@@ -2562,7 +2562,8 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
             Passo::Pular(o + k)
         }
         // A capa do `beamer` é a do `\maketitle`.
-        "titlepage" => Passo::Trocar("\\maketitle ".into(), 0),
+        // (O `\titlepage` que o documento redefine vale o dele.)
+        "titlepage" if !macros.contains_key("titlepage") => Passo::Trocar("\\maketitle ".into(), 0),
         // Os ganchos do começo valem como escritos ali (depois do `\begin{document}`, rodam na hora).
         "AtBeginDocument" | "AtEndPreamble" | "AfterEndPreamble" => grupo(depois).map(|(g, k)| Passo::Trocar(g.to_string(), k))?,
         // shortcut: o `\AtEndDocument{…}` é descartado; tratar se aparecer conteúdo visível no fim.
@@ -8331,5 +8332,7 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         }).collect();
         assert_eq!(c, ["T", "Ana 1", "\u{fffc}", "---", "Slide", "Sub", "a", "b", "c", "---", "Dois", "x y"], "{c:?}");
         assert_eq!(l.avisos.iter().map(|a| a.nome.as_str()).collect::<Vec<_>>(), ["beamer"]);
+        let d = ler("\\documentclass{article}\\renewcommand{\\titlepage}{Capa minha}\\title{T}\\begin{document}\\titlepage\\end{document}");
+        assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto[0].texto == "Capa minha"), "{:?}", d.blocos[0].conteudo);
     }
 }
