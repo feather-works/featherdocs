@@ -3834,7 +3834,7 @@ impl Inline<'_> {
             // O alvo prende o nome ao parágrafo (em `paragrafo`); aqui só o texto aparece.
             "hypertarget" => self.grupo(grupo(depois).map_or("", |g| g.0)),
             "hyperlink" => self.com_link(&format!("#rotulo:{}", arg.trim()), grupo(depois).map_or("", |g| g.0)),
-            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" | "gls" | "Gls" | "glspl" | "Glspl" | "ac" | "Ac" | "acp" | "Acp" | "acs" | "acsp" | "acl" | "Acl" | "aclp" | "acf" | "Acf" | "acfp" | "acrshort" | "acrlong" | "Acrlong" | "acrfull" | "Acrfull" | "glsdesc" | "Glsdesc" | "glssymbol" | "glsunset" => return self.referencia(nome, arg),
+            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" | "gls" | "Gls" | "glspl" | "Glspl" | "ac" | "Ac" | "acp" | "Acp" | "acs" | "acsp" | "acl" | "Acl" | "aclp" | "acf" | "Acf" | "acfp" | "acrshort" | "acrlong" | "Acrlong" | "acrfull" | "Acrfull" | "glsdesc" | "Glsdesc" | "glssymbol" | "glsunset" | "glstext" | "Glstext" | "glsname" | "glsentrytext" | "Glsentrytext" | "glsentryname" | "Glsentryname" | "glsentryshort" | "glsentrylong" | "Glsentrylong" | "glsentrydesc" | "Glsentrydesc" => return self.referencia(nome, arg),
             "citeauthor" | "citeyear" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => {
                 let partes: Vec<String> = arg.split(',').map(|k| {
                     let (autores, ano) = &self.ctx.fontes[k.trim()];
@@ -3963,17 +3963,18 @@ impl Inline<'_> {
         let plural = if nome.ends_with('p') || nome.ends_with("pl") { "s" } else { "" };
         let base = nome.to_ascii_lowercase();
         // Só o `\gls`/`\ac` e o `\acf` contam como uso (o `\acs` e o `\acrfull` não gastam a primeira vez).
-        let conta = !matches!(base.as_str(), "acs" | "acsp" | "acrshort" | "acl" | "aclp" | "acrlong" | "acrfull" | "glsdesc" | "glssymbol");
+        // O `\glstext` e os `\glsentry…` também não (são o texto da entrada, como está).
+        let conta = !matches!(base.as_str(), "acs" | "acsp" | "acrshort" | "acl" | "aclp" | "acrlong" | "acrfull" | "glsdesc" | "glssymbol") && !base.starts_with("glsentry") && !matches!(base.as_str(), "glstext" | "glsname");
         let primeira = conta && self.ctx.siglas_usadas.borrow_mut().insert(chave.to_string());
         let mut texto = match base.as_str() {
             // `\glsunset`: conta como usada, sem escrever nada.
             "glsunset" => return,
-            "glsdesc" => s.descricao.clone(),
+            "glsdesc" | "glsentrydesc" => s.descricao.clone(),
             "glssymbol" => s.simbolo.clone(),
             // A entrada de glossário (sem forma longa) é sempre o nome.
             _ if longa.is_empty() => format!("{curta}{plural}"),
-            "acs" | "acsp" | "acrshort" => format!("{curta}{plural}"),
-            "acl" | "aclp" | "acrlong" => format!("{longa}{plural}"),
+            "acs" | "acsp" | "acrshort" | "glstext" | "glsname" | "glsentrytext" | "glsentryname" | "glsentryshort" => format!("{curta}{plural}"),
+            "acl" | "aclp" | "acrlong" | "glsentrylong" => format!("{longa}{plural}"),
             "acf" | "acfp" | "acrfull" => format!("{longa}{plural} ({curta}{plural})"),
             _ if primeira => format!("{longa}{plural} ({curta}{plural})"),
             _ => format!("{curta}{plural}"),
@@ -8516,5 +8517,16 @@ a\todo{fazer} b
         assert!(t.contains(&"a".to_string()) && t.contains(&"b".to_string()) && t.contains(&"sh".to_string()), "{t:?}");
         assert!(b.iter().any(|b| matches!(&b.conteudo, Conteudo::Equacao { latex } if latex.contains("x=1"))));
         assert!(l.avisos.iter().all(|a| a.nome != "\\adjustbox" && !matches!(a.nome.as_str(), "adjustbox" | "subequations" | "IEEEkeywords" | "tasks" | "shaded" | "appendices")), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn definicoes_do_documento_valem_e_glsentry() {
+        // As macros que o FeatherDocs dá (`\task`, `\todo`, `keywords`, `shaded`) não passam por cima das do documento.
+        let d = ler(r"\documentclass{article}\newenvironment{keywords}{\textbf{Palavras:} }{}\newcommand{\task}{TAREFA}\newcommand{\todo}[1]{FAZER #1}\newenvironment{shaded}{[}{]}\begin{document}\begin{keywords}k\end{keywords} \task\ \todo{x} \begin{shaded}s\end{shaded}\end{document}");
+        assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "Palavras: k TAREFA FAZER x [s]"), "{:?}", d.blocos[0].conteudo);
+        // `\glsentrytext{chave}`: o nome da entrada (a chave vazava, com aviso), sem gastar a primeira vez do `\gls`.
+        let l = ler_com_avisos(r"\documentclass{article}\usepackage{glossaries}\newacronym{uf}{UF}{Univ Fed}\begin{document}\glsentrytext{uf}, \glsentrylong{uf}, \gls{uf}\end{document}");
+        assert!(matches!(&l.documento.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "UF, Univ Fed, Univ Fed (UF)"), "{:?}", l.documento.blocos[0].conteudo);
+        assert!(l.avisos.iter().all(|a| !a.nome.starts_with('\\')), "{:?}", l.avisos);
     }
 }
