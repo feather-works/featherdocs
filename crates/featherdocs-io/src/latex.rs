@@ -192,13 +192,26 @@ fn argumentos_do_uso(m: &MacroDef, texto: &str) -> Option<(Vec<String>, usize)> 
                 None => args.push(padrao),
             },
             None => {
-                let (g, k) = grupo(&texto[pos..])?;
+                let (g, k) = grupo(&texto[pos..]).or_else(|| um_token(&texto[pos..]))?;
                 args.push(g.to_string());
                 pos += k;
             }
         }
     }
     Some((args, pos))
+}
+
+/// O argumento sem chaves (`\p ab` dá `a` e `b`; `\p\x y`, `\x` e `y`): um caractere ou um comando,
+/// depois dos espaços.
+fn um_token(t: &str) -> Option<(&str, usize)> {
+    let esp = t.len() - t.trim_start().len();
+    let r = &t[esp..];
+    let n = match r.chars().next()? {
+        '}' | '{' => return None,
+        '\\' => comando(r).1,
+        c => c.len_utf8(),
+    };
+    Some((&r[..n], esp + n))
 }
 
 mod avisos;
@@ -8866,5 +8879,13 @@ a\todo{fazer} b
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
         assert_eq!(conta_inteira("7/2"), Some(4));
         assert_eq!(conta_inteira("1/0"), None);
+    }
+
+    #[test]
+    fn argumento_sem_chaves_e_um_token() {
+        let l = ler_com_avisos(r"\documentclass{article}\def\p#1#2{[#1|#2]}\newcommand\dobro[1]{#1#1}\begin{document}\p ab, \p{xy}z, \dobro x, \dobro\S\end{document}");
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
+        assert_eq!(texto.iter().map(|t| t.texto.as_str()).collect::<String>(), "[a|b], [xy|z], xx, §§");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
