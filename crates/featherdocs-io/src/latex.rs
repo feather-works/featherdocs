@@ -1309,6 +1309,12 @@ fn sem_comentarios(fonte: &str) -> String {
                 if let Some(k) = verbatim_na_linha(nome, &resto[nome.len()..]) {
                     pular = i + 1 + nome.len() + k;
                 }
+                // O `%` no endereço do `\url{…}`/`\href{…}` é parte dele (`%20`), não comentário.
+                if matches!(nome, "url" | "href") {
+                    if let Some((_, k)) = grupo(&resto[nome.len()..]) {
+                        pular = i + 1 + nome.len() + k;
+                    }
+                }
             }
             anterior = c;
         }
@@ -5398,7 +5404,8 @@ impl Analisador<'_> {
             }
             // A citação longa do abnTeX2 (NBR 10520): 4 cm da margem, letra reduzida, entrelinha simples.
             "citacao" => self.citacao_abnt(corpo),
-            "tabular" | "tabularx" => self.tabular(corpo),
+            // `supertabular`/`xtab`: a tabela que quebra entre páginas (o FeatherDocs já quebra).
+            "tabular" | "tabularx" | "supertabular" | "xtabular" | "mpsupertabular" | "mpxtabular" => self.tabular(corpo),
             // A `longtable` fica no meio da linha, a não ser que o `[l]`/`[r]` diga outra coisa.
             "longtable" => {
                 self.tabular(corpo);
@@ -7218,6 +7225,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(tex);
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.split_whitespace().collect::<String>(), "AXBcD");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn porcento_no_url_e_supertabular() {
+        let tex = "\\documentclass{article}\n\\usepackage{hyperref,supertabular}\n\\begin{document}\nA\\url{http://x.com/a%20b}B\\href{http://y.org/%7Ec}{d}E % comentário\n\n\\begin{supertabular}{ll}\na & b \\\\\nc & d \\\\\n\\end{supertabular}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: String = l.documento.blocos[0].conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.trim(), "Ahttp://x.com/a%20bBdE");
+        assert!(l.documento.blocos.iter().any(|b| matches!(&b.conteudo, Conteudo::Tabela { linhas, .. } if linhas.len() == 2)));
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 

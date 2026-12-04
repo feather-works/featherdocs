@@ -319,7 +319,7 @@
 - [x] `\textit{\textbf{}}` aninhados
 - [~] `\texttt{}` com `\_` `\#` `\%` `\&` escapados
 - [x] `\verb|…|` e `\verb*|…|` (qualquer delimitador; o `%` de dentro é texto)
-- [ ] `\url{}` com `%` e `#` dentro
+- [x] `\url{}` com `%` e `#` dentro — o `%` do endereço (e do `\href`) não é comentário
 
 ## 5. Símbolos de texto, acentos e caracteres (13 / 59)
 
@@ -611,7 +611,7 @@
 - [~] `longtable`: `\endfirsthead` `\endhead` `\endfoot` `\endlastfoot` (cabeçalho repetido)
 - [x] `longtable`: `\caption` e `\label` dentro da tabela · `\caption*`
 - [~] `longtable`: `\LTleft` `\LTright` `\LTpre` `\LTpost` `\LTcapwidth` · `\setcounter{LTchunksize}`
-- [ ] `supertabular` / `xtab` (alternativas)
+- [x] `supertabular` / `xtab` (alternativas) — viram tabela comum (a quebra entre páginas é do FeatherDocs)
 - [x] `makecell`: `\makecell{A\\B}`
 - [~] `makecell`: `\thead{}` `\Gape` `\makecell[l]{}` `\rowcolors`
 - [x] `diagbox`: `\diagbox{A}{B}` (célula diagonal)
