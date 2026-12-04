@@ -1945,6 +1945,10 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     macros.entry(chave_de_ambiente("list")).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{itemize}".into(), fim: Some("\\end{itemize}".into()), ..MacroDef::default() });
     macros.entry(chave_de_ambiente("paracol")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{featherbloco}".into(), fim: Some("\\end{featherbloco}".into()), ..MacroDef::default() });
     macros.entry("switchcolumn".into()).or_insert_with(|| MacroDef { corpo: "\\par ".into(), ..MacroDef::default() });
+    // `setspace`: os ambientes são a declaração num bloco (a entrelinha volta no fim).
+    for (amb, args, decl) in [("spacing", 1, "\\setstretch{#1}"), ("singlespace", 0, "\\singlespacing"), ("onehalfspace", 0, "\\onehalfspacing"), ("doublespace", 0, "\\doublespacing")] {
+        macros.entry(chave_de_ambiente(amb)).or_insert_with(|| MacroDef { args, corpo: format!("\\begin{{featherbloco}}{decl} "), fim: Some("\\end{featherbloco}".into()), ..MacroDef::default() });
+    }
     macros.entry("resumoname".into()).or_insert_with(|| MacroDef { corpo: "Resumo".into(), ..MacroDef::default() });
     macros.entry(chave_de_ambiente("resumoumacoluna")).or_insert_with(|| MacroDef { corpo: "\\begin{center}\\textbf{\\resumoname}\\end{center}\\begin{featherbloco}".into(), fim: Some("\\end{featherbloco}".into()), ..MacroDef::default() });
     // O `framed` por dentro (`\MakeFramed{…}` … `\endMakeFramed`, de um ambiente novo): a moldura, com o
@@ -7973,6 +7977,18 @@ Texto.
         let Conteudo::Tabela { linhas, .. } = &l.documento.blocos[0].conteudo else { panic!("{:?}", l.documento.blocos) };
         let celulas: Vec<Vec<(String, bool)>> = linhas.iter().map(|r| r.iter().map(|c| (c.iter().map(|t| t.texto.as_str()).collect(), c.iter().all(|t| t.estilo & NEGRITO != 0))).collect()).collect();
         assert_eq!(celulas, [[("a kg".to_string(), true), ("b".into(), false)], [("c kg".into(), true), ("d".into(), false)]]);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn ambientes_do_setspace() {
+        let l = ler_com_avisos("\\documentclass{article}\\usepackage{setspace}\\begin{document}\\begin{spacing}{1.5}a\\end{spacing}\n\n\\begin{doublespace}b\\end{doublespace}\n\nc\\end{document}");
+        let p: Vec<(String, f32)> = l.documento.blocos.iter().filter_map(|b| match &b.conteudo {
+            Conteudo::Paragrafo { texto } => Some((texto.iter().map(|t| t.texto.as_str()).collect(), b.atrib.entrelinha)),
+            _ => None,
+        }).collect();
+        assert_eq!(p.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert!(p[0].1 > p[2].1 && p[1].1 > p[0].1, "{p:?}");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }

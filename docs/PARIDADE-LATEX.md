@@ -465,7 +465,7 @@
 - [x] `\doublespacing`
 - [x] `\singlespacing`
 - [x] `\setstretch{1.2}`
-- [ ] `spacing` (ambiente) / `singlespace` / `onehalfspace` / `doublespace` (conferido em 04/12: vazam o "1.5" e dão aviso)
+- [x] `spacing` (ambiente) / `singlespace` / `onehalfspace` / `doublespace` (a entrelinha volta no fim do ambiente)
 - [~] `\setSingleSpace` `\SetSinglespace` `\vspace{\baselineskip}`
 - [~] `parskip` — parágrafos sem recuo e com espaço entre eles
 - [~] `\setlength{\parskip}{\baselineskip}`
