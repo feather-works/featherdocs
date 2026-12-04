@@ -475,6 +475,16 @@ fn linguagem_do_listings(l: &str) -> Option<&'static str> {
 /// As divisões do LaTeX por nível de título; com capítulos, o nível 1 é `\\chapter`.
 const DIVISOES: [&str; 7] = ["chapter", "section", "subsection", "subsubsection", "paragraph", "subparagraph", "subparagraph"];
 
+/// O `\item`, com o rótulo dado no `\item[…]` do LaTeX (`b|Beispiel 1:`) quando é um texto fixo:
+/// sem o `#1` da contagem e sem o marcador que o LaTeX já põe pela profundidade (`–`, `∗`, `·`).
+fn item_tex(b: &Bloco, texto: &[Trecho]) -> String {
+    match b.latex.split_once('|').filter(|(_, m)| !m.contains('#') && !matches!(*m, "•" | "–" | "∗" | "·")) {
+        Some((e, m)) if e.contains('b') && !m.is_empty() => format!("\\item[{{\\textbf{{{}}}}}] {}", escapar_tex(m), texto_tex(texto)),
+        Some((_, m)) => format!("\\item[{{{}}}] {}", escapar_tex(m), texto_tex(texto)),
+        None => format!("\\item {}", texto_tex(texto)),
+    }
+}
+
 /// O LaTeX de um bloco sozinho (a "impressão digital" que o modo dividido compara).
 pub fn bloco_tex(b: &Bloco, numeracao: Numeracao) -> String {
     let c = &b.conteudo;
@@ -497,7 +507,7 @@ pub fn bloco_tex(b: &Bloco, numeracao: Numeracao) -> String {
             let contador = ["enumi", "enumii", "enumiii", "enumiv"][usize::from(*nivel).min(3)];
             format!("\\setcounter{{{contador}}}{{{}}}\\item {}", b.atrib.mais.inicio.unwrap_or(1).saturating_sub(1), texto_tex(texto))
         }
-        Conteudo::Item { texto, .. } => format!("\\item {}", texto_tex(texto)),
+        Conteudo::Item { texto, .. } => item_tex(b, texto),
         Conteudo::Citacao { texto } => format!("\\begin{{quote}}\n{}\n\\end{{quote}}", texto_tex(texto)),
         Conteudo::Codigo { codigo, linguagem } => match linguagem_do_listings(linguagem) {
             Some(l) => format!("\\begin{{lstlisting}}[language={l}]\n{codigo}\n\\end{{lstlisting}}"),

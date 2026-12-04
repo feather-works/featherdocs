@@ -8255,4 +8255,12 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         assert!(l.documento.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Titulo { .. })));
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
+
+    #[test]
+    fn rotulo_do_item_volta_no_tex() {
+        let d = ler("\\begin{document}\\begin{itemize}\\item[{\\textbf{Ex 1:}}] T \\item[a)] u \\item v \\end{itemize}\\end{document}");
+        let tex = crate::exportar::latex(&d);
+        assert!(tex.contains("\\item[{\\textbf{Ex 1:}}] T"), "{tex}");
+        assert!(tex.contains("\\item[{a)}] u") && tex.contains("\\item v"), "{tex}");
+    }
 }
