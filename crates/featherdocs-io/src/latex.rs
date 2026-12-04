@@ -29,6 +29,15 @@ fn chave_de_ambiente(nome: &str) -> String {
     format!("@env:{nome}")
 }
 
+/// Guarda a definição; a do `\providecommand` não troca a que já existe.
+fn definir(macros: &mut HashMap<String, MacroDef>, codigo: &str, chave: String, def: MacroDef) {
+    if codigo.starts_with("\\provide") || codigo.starts_with("\\ProvideDocument") {
+        macros.entry(chave).or_insert(def);
+    } else {
+        macros.insert(chave, def);
+    }
+}
+
 /// `\newcommand`/`\newenvironment` (e as variantes `re…`, `provide…`, `…x` do `xargs`): a chave no mapa,
 /// a definição e quanto foi lido. As definições dentro do corpo (com `##1`) vêm em `dentro`.
 fn definicao_latex(r: &str) -> Option<(String, MacroDef, usize)> {
@@ -1608,7 +1617,7 @@ fn extrair_definicoes(src: &str) -> (HashMap<String, u32>, HashMap<String, Macro
                     macros.entry(n).or_insert(d);
                 }
             }
-            macros.insert(chave, def);
+            definir(&mut macros, r, chave, def);
             i += k;
             continue;
         } else if r.starts_with('\\') {
@@ -2091,7 +2100,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
             if resto.starts_with('\\') {
                 let definicao = definicao_tex(resto).map(|(nome, args, corpo, k)| (nome.to_string(), MacroDef { args, corpo: corpo.to_string(), ..MacroDef::default() }, k));
                 if let Some((chave, def, k)) = definicao.or_else(|| definicao_latex(resto)) {
-                    macros.insert(chave, def);
+                    definir(&mut macros, resto, chave, def);
                     i += k;
                     continue;
                 }
@@ -8130,5 +8139,11 @@ Texto.
         assert!(texto.iter().any(|t| t.texto == "2" && t.fmt.posicao > 0), "{texto:?}");
         assert_eq!(fim.texto, ".");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn providecommand_nao_troca_a_macro_que_existe() {
+        let d = ler("\\documentclass{article}\\newcommand{\\nome}{A}\\providecommand{\\nome}{B}\\providecommand{\\outro}{C}\\begin{document}\\nome\\outro\\end{document}");
+        assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "AC"), "{:?}", d.blocos[0].conteudo);
     }
 }

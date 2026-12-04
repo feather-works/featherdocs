@@ -774,7 +774,7 @@
 - [~] `\newcommand{\cmd}[n][padrão]{…}` (argumento opcional)
 - [x] `\newcommand*` (versão curta, sem `\par`)
 - [x] `\renewcommand{\cmd}{…}`
-- [x] `\providecommand{\cmd}{…}`
+- [x] `\providecommand{\cmd}{…}` (não troca a macro que o documento já definiu; os comandos de dentro do leitor, como o `\textbf`, ainda são trocados)
 - [x] `\DeclareRobustCommand`
 - [~] `\newenvironment{env}{início}{fim}`
 - [~] `\newenvironment{env}[n][padrão]` e `\renewenvironment`
