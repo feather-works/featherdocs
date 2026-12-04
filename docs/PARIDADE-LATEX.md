@@ -985,7 +985,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `siunitx`: `\ohm` `\celsius` `\micro` `\degree` `\kilo` `\milli` `\mega` `\giga` `\per` `\squared` `\cubed` `\tothe{}` · abreviações (`\kg` `\cm` `\us` `\kHz` `\kohm`…) · `\DeclareSIUnit`
 - [x] `physics`: `\abs{}` `\norm{}` `\order{}` `\ket{}` `\bra{}` `\braket{}{}` `\dd` `\dv{}{}` `\pdv{}{}` `\grad` `\div` `\curl` `\laplacian` `\qty()` `\mqty()` `\Tr` `\rank` `\expval{}` `\comm{}{}`
 - [x] `braket`: `\bra{}` `\ket{}` `\braket{}{}` `\Set{}` `\Bra{}` `\Ket{}`
-- [x] `mhchem`: `\ce{H2O}` · `\ce{A + B -> C}` · `\ce{^{14}C}` · `\ce{Fe^{3+}}` · `\ce{<=>}` · `\cee{}`
+- [x] `mhchem`: `\ce{H2O}` · `\ce{A + B -> C}` · `\ce{^{14}C}` · `\ce{Fe^{3+}}` · `\ce{<=>}` · `\cee{}` (conferido em 04/12: só agora funciona; sem o texto sobre a seta `->[calor]`)
 - [x] `chemformula`: `\ch{H2O}` · `\chlabel` · `\chlewis` (alternativa ao mhchem)
 - [ ] `chemfig`: `\chemfig{*6(-=-=-=)}` (estruturas moleculares, TikZ)
 - [x] `tensor`: `\tensor{T}{^a_b}` · `\tensor*` · `\indices` · `\Tensor`

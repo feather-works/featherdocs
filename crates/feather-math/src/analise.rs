@@ -814,6 +814,11 @@ impl Analisador {
                 return Some(No::ord(Nucleo::Grupo(self.texto(a))));
             }
             "textbf" => return Some(No::ord(Nucleo::Grupo(self.texto(Alfabeto::Negrito)))),
+            // `mhchem`: `\ce{H2SO4 -> 2H+ + SO4^2-}`, em letras em pé.
+            "ce" | "cee" => {
+                let t = self.cru();
+                return Some(No::ord(Nucleo::Grupo(self.sub(&quimica(&t), Alfabeto::Romano))));
+            }
             "textit" => return Some(No::ord(Nucleo::Grupo(self.texto(Alfabeto::Italico)))),
             "textsf" => return Some(No::ord(Nucleo::Grupo(self.texto(Alfabeto::SemSerifa)))),
             "texttt" => return Some(No::ord(Nucleo::Grupo(self.texto(Alfabeto::Mono)))),
@@ -1285,8 +1290,84 @@ fn numerar(m: &mut Matriz, base: &str, estrela: bool) {
     }
 }
 
+/// A fórmula química do `\ce{…}` (mhchem) em LaTeX de fórmula: o número depois do elemento é
+/// índice (`H2O`), o da frente é coeficiente (`2H2`), o `+`/`-` colado no fim é carga (`Na+`,
+/// `SO4^2-`), e as setas (`->`, `<-`, `<->`, `<=>`) viram as do LaTeX.
+/// shortcut: sem o texto sobre a seta (`->[calor]`) nem os isótopos `^{14}_{6}C`; fazer se aparecer.
+pub fn quimica(ce: &str) -> String {
+    let c: Vec<char> = ce.chars().collect();
+    let mut s = String::new();
+    let mut i = 0;
+    // O que veio antes aceita índice: uma letra ou o fim de um parêntese.
+    let mut depois_de_elemento = false;
+    let fim_de_formula = |j: usize| c.get(j).is_none_or(|x| x.is_whitespace() || *x == ')');
+    while i < c.len() {
+        let resto: String = c[i..].iter().take(3).collect();
+        if let Some((seta, latex)) = [("<=>", "\\rightleftharpoons"), ("<->", "\\leftrightarrow"), ("->", "\\rightarrow"), ("<-", "\\leftarrow")].iter().find(|(seta, _)| resto.starts_with(seta)) {
+            s.push_str(&format!("\\;{latex}\\;"));
+            i += seta.len();
+            depois_de_elemento = false;
+            continue;
+        }
+        let ch = c[i];
+        match ch {
+            '0'..='9' if depois_de_elemento => {
+                let ini = i;
+                while c.get(i).is_some_and(char::is_ascii_digit) {
+                    i += 1;
+                }
+                let n: String = c[ini..i].iter().collect();
+                if matches!(c.get(i), Some('+' | '-')) && fim_de_formula(i + 1) {
+                    s.push_str(&format!("^{{{n}{}}}", c[i]));
+                    i += 1;
+                } else {
+                    s.push_str(&format!("_{{{n}}}"));
+                }
+                continue;
+            }
+            '+' | '-' if depois_de_elemento && fim_de_formula(i + 1) => s.push_str(&format!("^{{{ch}}}")),
+            '+' => s.push_str("\\;+\\;"),
+            // `^{3+}`: o expoente como está.
+            '^' | '_' if c.get(i + 1) == Some(&'{') => {
+                let fim = c[i..].iter().position(|x| *x == '}').map_or(c.len(), |p| i + p + 1);
+                s.extend(&c[i..fim]);
+                i = fim;
+                depois_de_elemento = false;
+                continue;
+            }
+            '^' => {
+                let mut j = i + 1;
+                while c.get(j).is_some_and(|x| x.is_ascii_digit() || matches!(x, '+' | '-')) {
+                    j += 1;
+                }
+                s.push_str(&format!("^{{{}}}", c[i + 1..j].iter().collect::<String>()));
+                i = j;
+                depois_de_elemento = false;
+                continue;
+            }
+            '*' => s.push_str("\\cdot "),
+            _ => s.push(ch),
+        }
+        depois_de_elemento = ch.is_alphabetic() || ch == ')' || ch == ']';
+        i += 1;
+    }
+    s
+}
+
 #[cfg(test)]
 mod testes {
+    #[test]
+    fn quimica_do_mhchem() {
+        assert_eq!(quimica("H2O"), "H_{2}O");
+        assert_eq!(quimica("2H2 + O2 -> 2H2O"), "2H_{2} \\;+\\; O_{2} \\;\\rightarrow\\; 2H_{2}O");
+        assert_eq!(quimica("Na+ + Cl-"), "Na^{+} \\;+\\; Cl^{-}");
+        assert_eq!(quimica("Fe3+"), "Fe^{3+}");
+        assert_eq!(quimica("SO4^2-"), "SO_{4}^{2-}");
+        assert_eq!(quimica("Fe^{3+}"), "Fe^{3+}");
+        assert_eq!(quimica("Ca(OH)2"), "Ca(OH)_{2}");
+        assert!(crate::desconhecidos("\\ce{H2SO4 -> 2H+ + SO4^2-}").is_empty());
+    }
+
     use super::*;
 
     #[test]

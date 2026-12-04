@@ -12,6 +12,12 @@ impl Inline<'_> {
             return Some(k);
         }
         match nome {
+            // `mhchem` fora de `$…$`: a fórmula química é uma fórmula (o feather-math abre o `\ce`).
+            "ce" | "cee" => {
+                let (g, k) = grupo(depois)?;
+                self.texto(&format!("\\ce{{{g}}}"), super::MATEMATICA);
+                Some(k)
+            }
             // A data de hoje e o total de páginas são campos: o FeatherDocs os preenche ao compor.
             "today" => {
                 self.campo("data");

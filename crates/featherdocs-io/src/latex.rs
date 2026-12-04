@@ -8146,4 +8146,14 @@ Texto.
         let d = ler("\\documentclass{article}\\newcommand{\\nome}{A}\\providecommand{\\nome}{B}\\providecommand{\\outro}{C}\\begin{document}\\nome\\outro\\end{document}");
         assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "AC"), "{:?}", d.blocos[0].conteudo);
     }
+
+    #[test]
+    fn ce_do_mhchem_vira_formula() {
+        let l = ler_com_avisos("\\documentclass{article}\\usepackage{mhchem}\\begin{document}A \\ce{H2O} e $\\ce{Fe^{3+}}$.\\end{document}");
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[0].conteudo else { panic!() };
+        let formulas: Vec<&str> = texto.iter().filter(|t| t.estilo & MATEMATICA != 0).map(|t| t.texto.as_str()).collect();
+        assert_eq!(formulas, ["\\ce{H2O}", "\\ce{Fe^{3+}}"]);
+        assert!(formulas.iter().all(|f| feather_math::desconhecidos(f).is_empty()));
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
 }
