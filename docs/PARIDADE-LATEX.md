@@ -1298,7 +1298,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [ ] `changepage`/`chngpage`: `\begin{adjustwidth}{2cm}{2cm}` · `\strictpagecheck` · `\checkoddpage`
 - [~] `lineno`: `\linenumbers` · `\nolinenumbers` · `\pagewiselinenumbers` · `\begin{linenumbers}` · `\modulolinenumbers[5]` · `\setcounter{linenumber}`
 - [~] `lettrine`: `\lettrine[lines=3]{A}{o começo}` (capitular) · `\lhang` · `\loversize` · `\lraise` (letra grande e versalete na linha; a capitular não desce as linhas)
-- [ ] `hanging`/`hangparas`: `\hangpara{}{}` · `\begin{hangparas}{1cm}{1}` (recuo suspenso) · `\hangindent` · `\hangafter`
+- [~] `hanging`/`hangparas`: `\hangpara{}{}` · `\begin{hangparas}{1cm}{1}` (recuo suspenso) · `\hangindent` · `\hangafter` (`\hangpara` e o `\hangindent=` do TeX; falta o ambiente `hangparas`)
 - [ ] `tabto`: `\tabto{2cm}` · `\NumTabs{}` · `\tab` · `\tabto*`
 - [~] `setspace`: `\setstretch` · `\onehalfspacing` · `\doublespacing` · `\singlespacing` · `\begin{spacing}{1.5}` · `\SetSinglespace` · `\setdisplayskipstretch`
 - [~] `datetime`/`datetime2`/`isodate`/`scrdate`: `\today` · `\formatdate{}{}{}` · `\DTMtoday` · `\newdateformat` · `\ddmmyyyydate` · `\currenttime`

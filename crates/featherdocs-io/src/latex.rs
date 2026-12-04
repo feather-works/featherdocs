@@ -2936,6 +2936,13 @@ impl Inline<'_> {
             }
             return k;
         }
+        // O recuo suspenso é lido pelo parágrafo (`recuo_suspenso`); no texto, some.
+        if matches!(nome, "hangindent" | "hangafter") {
+            return n + valor_tex(depois).unwrap_or(0);
+        }
+        if nome == "hangpara" {
+            return n + grupos(depois, 2).map_or(0, |g| g.1);
+        }
         if let Some(r) = self.simbolo(nome, depois) {
             return n + r;
         }
@@ -4976,6 +4983,11 @@ impl<'a> Analisador<'a> {
         let so_espaco = texto.iter().all(|t| t.marca.is_none() && t.texto.chars().all(|c| c == '\t' || c == ' '));
         if !texto.is_empty() && !so_espaco {
             self.push_bloco(Conteudo::Paragrafo { texto });
+            if let Some(d) = recuo_suspenso(&self.s[inicio..fim], self.ctx.classe) {
+                if let Some(b) = self.saida.last_mut() {
+                    (b.atrib.recuo_esq, b.atrib.primeira) = (d, -d);
+                }
+            }
             // O `\label` e o `\hypertarget` no meio do texto levam o `\ref`/`\hyperlink` a este parágrafo.
             for alvo in ["\\label", "\\hypertarget"] {
                 let mut r = &self.s[inicio..fim];
@@ -5040,6 +5052,19 @@ impl<'a> Analisador<'a> {
         }
         (j, j)
     }
+}
+
+/// O recuo suspenso do parágrafo: `\\hangindent=1cm` (TeX) ou `\\hangpara{1cm}{1}` (pacote `hanging`).
+/// O parágrafo inteiro vai para a direita e a primeira linha volta à margem.
+/// shortcut: o `\\hangafter`/o segundo argumento (quantas linhas ficam de fora) é sempre 1.
+fn recuo_suspenso(texto: &str, classe: Classe) -> Option<f32> {
+    if let Some(p) = texto.find("\\hangpara") {
+        return grupo(&texto[p + 9..]).and_then(|(g, _)| dimensao(g, classe)).filter(|d| *d > 0.0);
+    }
+    let p = texto.find("\\hangindent")?;
+    let resto = texto[p + 11..].trim_start().trim_start_matches('=').trim_start();
+    let fim = resto.find(|c: char| c.is_whitespace() || c == '\\').unwrap_or(resto.len());
+    dimensao(&resto[..fim], classe).filter(|d| *d > 0.0)
 }
 
 /// Há bloco neste texto (no nível de cima ou dentro de um grupo)?
@@ -6922,6 +6947,18 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         assert!(textos[g + 1].starts_with("API") && textos[g + 2].starts_with("Rust") && textos[g + 2].contains("linguagem"), "{textos:?}");
         let s = textos.iter().position(|t| t == "Siglas").unwrap();
         assert!(textos[s + 1].starts_with("IA") && textos.len() == s + 2, "{textos:?}");
+    }
+
+    #[test]
+    fn recuo_suspenso_do_hangindent_e_do_hangpara() {
+        let tex = "\\documentclass{article}\n\\begin{document}\n\\hangindent=1cm SILVA, A. Livro.\n\n\\hangpara{2cm}{1}SOUZA, B. Outro.\n\n\\noindent Normal.\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        assert_eq!(textos, ["SILVA, A. Livro.", "SOUZA, B. Outro.", "Normal."]);
+        let cm = 72.0 / 2.54;
+        assert!((d.blocos[0].atrib.recuo_esq - cm).abs() < 0.5 && (d.blocos[0].atrib.primeira + cm).abs() < 0.5, "{:?}", d.blocos[0].atrib);
+        assert!((d.blocos[1].atrib.recuo_esq - 2.0 * cm).abs() < 0.5);
+        assert_eq!(d.blocos[2].atrib.recuo_esq, 0.0);
     }
 
     #[test]
