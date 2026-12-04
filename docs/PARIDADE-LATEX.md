@@ -133,7 +133,7 @@
 - [x] `\newpage`
 - [~] `\clearpage`
 - [ ] `\cleardoublepage` (para página ímpar)
-- [~] `\pagebreak[n]` / `\nopagebreak[n]`
+- [x] `\pagebreak[n]` / `\nopagebreak[n]`
 - [x] `\FloatBarrier` (placeins)
 
 ### Frente e verso, numeração
@@ -790,7 +790,7 @@
 - [x] `\NewExpandableDocumentCommand` · `\IfBooleanTF` · `\IfValueTF` · `\IfNoValueTF` · `\IfBlankTF`
 - [~] `\newrobustcmd` (etoolbox) · `\robustify` · `\preto` `\apptocmd` `\patchcmd` `\pretocmd` `\csdef` `\csuse` `\ifdef` `\ifundef` `\ifstrequal` `\ifblank`
 - [x] `\ifthenelse{cond}{sim}{não}` (ifthen)
-- [~] `\ifthenelse` com `\equal{}{}` `\isodd{}` `\lengthtest{}` `\boolean{}` `\and` `\or` `\not` — falta `\lengthtest` e `\boolean`
+- [x] `\ifthenelse` com `\equal{}{}` `\isodd{}` `\lengthtest{}` `\boolean{}` `\and` `\or` `\not` (`\lengthtest` só com medidas escritas)
 - [x] `\newboolean{b}` · `\setboolean{b}{true}` · `\provideboolean`
 - [~] `\newif\ifx` · `\iftrue \iffalse` · `\ifx` · `\ifnum` · `\ifdim` · `\ifodd` · `\else` · `\or` · `\fi` (faltam `\ifdim`, `\ifodd` e `\or`)
 - [~] `\ifdefined` · `\ifcsname` · `\ifcat` · `\ifvoid` · `\ifhmode` · `\ifvmode` · `\ifmmode` — `\ifdefined`/`\ifcsname` olham as macros do documento (as do LaTeX contam como não definidas); `\ifmmode` falso, `\ifhmode` verdadeiro; falta `\ifcat`/`\ifvoid`
@@ -1104,7 +1104,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 ### parskip, indentfirst, setspace, ragged2e, microtype
 - [x] `parskip`: `[parfill]` `[skip=]` `[indent=]` · `\parskip` · `\parindent`
 - [~] `ragged2e`: `\RaggedRight` `\RaggedLeft` `\Centering` `\justifying` · `\setlength{\RaggedRightRightskip}{}` · `\DelayedRaggedRight`
-- [~] `ifthen`: `\ifthenelse` · `\whiledo` · `\newboolean` · `\setboolean` · `\equal` · `\lengthtest` · `\isodd`
+- [~] `ifthen`: `\ifthenelse` · `\whiledo` (não) · `\newboolean` · `\setboolean` · `\equal` · `\lengthtest` · `\isodd`
 - [~] `calc`: `\setcounter{c}{2*3+1}` · `\setlength{\a}{(\textwidth-1cm)/2}` · `\widthof` · `\heightof` · `\depthof` · `\ratio` · `\real`
 - [x] `lipsum`: `\lipsum` · `\lipsum[1-3]` · `\lipsum[2][1-2]` · `\setlipsum`
 - [~] `blindtext`: `\blindtext` · `\Blindtext` · `\blindmathtrue` · `\blinddocument`

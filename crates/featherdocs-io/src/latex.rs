@@ -2385,6 +2385,21 @@ fn condicao(c: &str, macros: &HashMap<String, MacroDef>) -> Option<bool> {
             let (a, k) = grupo(depois)?;
             depois[k..].trim().is_empty().then(|| valor_de(a, macros).is_empty())
         }
+        // `\lengthtest{1cm < 20pt}`: só com medidas escritas (não `\textwidth`).
+        "lengthtest" => {
+            let (t, k) = grupo(depois)?;
+            let p = t.find(['<', '=', '>'])?;
+            let (a, b) = (dimensao(&t[..p], Classe::default())?, dimensao(&t[p + 1..], Classe::default())?);
+            depois[k..].trim().is_empty().then(|| match &t[p..=p] {
+                "<" => a < b,
+                "=" => (a - b).abs() < 0.01,
+                _ => a > b,
+            })
+        }
+        "boolean" => {
+            let (b, k) = grupo(depois)?;
+            depois[k..].trim().is_empty().then_some(!macros.get(&format!("@if:{}", b.trim()))?.corpo.is_empty())
+        }
         _ => None,
     }
 }
@@ -2500,6 +2515,9 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
         "lower" | "raise" | "moveleft" | "moveright" => Passo::Pular(valor_tex(depois)?),
         // `\rule[elevação]{l}{a}`: a elevação não muda o traço no FeatherDocs.
         "rule" if depois.starts_with('[') => Passo::Trocar("\\rule".into(), opcional(depois)?.1),
+        // `\pagebreak[2]`: a força da sugestão não muda a quebra; `\nopagebreak`/`\nolinebreak` somem.
+        "pagebreak" if depois.starts_with('[') => Passo::Trocar("\\pagebreak".into(), opcional(depois)?.1),
+        "nopagebreak" | "nolinebreak" => Passo::Pular(opcional(depois).filter(|_| depois.starts_with('[')).map_or(0, |o| o.1)),
         "lipsum" => {
             let (faixa, k) = opcional(depois).unwrap_or(("1-7", 0));
             let (a, b) = faixa.split_once('-').unwrap_or((faixa, faixa));
@@ -2760,6 +2778,17 @@ fn condicional_newif(nome: &str, depois: &str, macros: &mut HashMap<String, Macr
         let (cond, k) = comando(depois.trim_start());
         macros.insert(chave(cond.strip_prefix("if")?), MacroDef::default());
         return Some(Passo::Pular(espacos + k));
+    }
+    // Os booleanos do `ifthen` são os do `\newif`: `\newboolean{b}` = `\newif\ifb`.
+    if matches!(nome, "newboolean" | "provideboolean") {
+        let (b, k) = grupo(depois)?;
+        macros.entry(chave(b.trim())).or_default();
+        return Some(Passo::Pular(k));
+    }
+    if nome == "setboolean" {
+        let (g, k) = grupos(depois, 2)?;
+        macros.insert(chave(g[0].trim()), MacroDef { corpo: if g[1].trim() == "true" { "1".into() } else { String::new() }, ..MacroDef::default() });
+        return Some(Passo::Pular(k));
     }
     if nome == "selectlanguage" {
         let (g, _) = grupo(depois)?;
@@ -7825,6 +7854,16 @@ Texto.
             _ => None,
         }).collect();
         assert_eq!(textos, ["Teorema 1. A", "Lema 2. B", "Obs. C"], "{:?}", l.avisos);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn booleanos_do_ifthen_e_quebras_com_opcao() {
+        let tex = "\\documentclass{article}\n\\usepackage{ifthen}\n\\newboolean{b}\\newboolean{n}\n\\setboolean{b}{true}\n\\begin{document}\n\\ifthenelse{\\boolean{b}}{S}{N}\\ifthenelse{\\boolean{n}}{S}{N}\\ifthenelse{\\lengthtest{1cm < 20pt}}{S}{N}\\ifthenelse{\\lengthtest{1in > 2cm}}{S}{N}\\nolinebreak[2]!\\nopagebreak\n\n\\pagebreak[3]\nE\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let c: Vec<&Conteudo> = l.documento.blocos.iter().map(|b| &b.conteudo).collect();
+        assert!(matches!(c.as_slice(), [Conteudo::Paragrafo { texto: a }, Conteudo::QuebraDePagina, Conteudo::Paragrafo { texto: e }]
+            if a.iter().map(|t| t.texto.as_str()).collect::<String>() == "SNNS!" && e[0].texto == "E"), "{c:?}");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
