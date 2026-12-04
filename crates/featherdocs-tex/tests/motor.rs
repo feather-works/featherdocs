@@ -72,3 +72,24 @@ fn macro_que_chama_a_si_mesma_termina() {
 fn o_que_o_motor_nao_conhece_sai_na_ordem() {
     assert_eq!(rodar(r"\def\titulo{Introdução}\section{\titulo} Texto \textbf{forte}."), "\\section {Introdução} Texto \\textbf {forte}.");
 }
+
+#[test]
+fn medidas_e_espacamentos_como_o_tex_escreve() {
+    // As contas inteiras do TeX: `1in` sai `72.26999pt`, como no TeX de verdade.
+    assert_eq!(rodar(r"\dimendef\d=1 \d=2.5cm \the\d;\d=-3pt \the\d;\d=1in \the\d"), "71.13188pt;-3.0pt;72.26999pt");
+    assert_eq!(rodar(r"\dimen0=10pt \dimen1=.5\dimen0 \the\dimen1;\advance\dimen1 by 1pt \the\dimen1;\multiply\dimen1 2 \the\dimen1"), "5.0pt;6.0pt;12.0pt");
+    assert_eq!(rodar(r"\skipdef\s=2 \s=12pt plus 2pt minus 1fil\relax \the\s"), "12.0pt");
+    // A medida dentro de um teste de número vale em `sp`.
+    assert_eq!(rodar(r"\dimen0=1pt \ifnum\dimen0=65536 sim\fi"), "sim");
+}
+
+#[test]
+fn listas_de_tokens_caixa_e_input() {
+    assert_eq!(rodar(r"\toksdef\t=0 \t={a \x b}\def\x{X}\edef\y{\the\t}\def\x{Z}\y"), "a Zb");
+    assert_eq!(rodar(r"\uppercase{abc\relax d}\lowercase{XY}"), "ABCDxy");
+    let mut m = Motor::novo();
+    m.arquivos = Some(Box::new(|nome: &str| (nome == "cap1.tex").then(|| "\\def\\c{C}dentro\n\\endinput\nnão lido\n".to_string())));
+    m.ler(r"antes \input cap1 \c depois \input{cap1}");
+    m.executar();
+    assert_eq!(como_texto(&m.saida).trim_end(), "antes dentro Cdepois dentro");
+}

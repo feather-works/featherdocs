@@ -94,7 +94,8 @@ impl Motor {
                 return Some(t);
             }
             if matches!(self.significado(&t), Some(Sig::Prim(Prim::The))) {
-                for v in self.tokens_do_the() {
+                // Cada um é lido sem expandir; na ordem (a pilha devolve o último primeiro).
+                for v in self.tokens_do_the().into_iter().rev() {
                     self.devolver_cru(v);
                 }
                 continue;
@@ -153,7 +154,7 @@ impl Motor {
     }
 
     /// Os tokens até a chave que fecha o grupo já aberto (sem ela).
-    fn grupo_ate_fechar(&mut self) -> Vec<Token> {
+    pub(crate) fn grupo_ate_fechar(&mut self) -> Vec<Token> {
         let mut v = Vec::new();
         let mut nivel = 0usize;
         while let Some(t) = self.token() {

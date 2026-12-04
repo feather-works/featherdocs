@@ -1,7 +1,11 @@
-//! Os números: ler um inteiro (com sinal, dígitos, contadores e `` `c ``), os contadores e o `\catcode`.
+//! Os números e os registradores: inteiros, medidas (em `sp`), espaçamentos e listas de tokens;
+//! o `\the`, as atribuições, o `\advance`/`\multiply`/`\divide` e o `\catcode`.
 
-use crate::motor::{Chave, Motor, Prim, Sig, Valor};
+use crate::motor::{Chave, Motor, Prim, Sig, Tipo, Valor};
 use crate::token::{Cat, Token};
+
+/// Pontos escalados por ponto.
+const PT: i64 = 65536;
 
 impl Motor {
     /// O `=` opcional depois de um registrador (e os espaços antes dele).
@@ -25,40 +29,64 @@ impl Motor {
         }
     }
 
-    /// Um inteiro do TeX: sinais, e dígitos (um espaço depois é engolido), `` `c `` ou um contador.
-    pub(crate) fn inteiro(&mut self) -> i64 {
+    /// Os sinais antes de um número (e os espaços entre eles): `-1` ou `1`.
+    fn sinais(&mut self) -> i64 {
         let mut sinal = 1;
         while let Some(t) = self.token_x() {
-            match &t {
+            match t {
                 t if t.e(Cat::Espaco) => {}
                 Token::Car('+', Cat::Outro) => {}
                 Token::Car('-', Cat::Outro) => sinal = -sinal,
-                Token::Car('`', Cat::Outro) => {
-                    let v = match self.token() {
-                        Some(Token::Car(c, _)) => c as i64,
-                        Some(Token::Cs(n)) => n.chars().last().map_or(0, |c| c as i64),
-                        None => 0,
-                    };
-                    self.espaco_opcional();
-                    return sinal * v;
-                }
-                Token::Car(d, _) if d.is_ascii_digit() => return sinal * self.digitos(i64::from(*d as u8 - b'0')),
-                _ => {
-                    return match self.significado(&t) {
-                        Some(Sig::Contador(n)) => sinal * self.contador(n),
-                        Some(Sig::Prim(Prim::Count)) => {
-                            let n = self.inteiro();
-                            sinal * self.contador(u16::try_from(n).unwrap_or(0))
-                        }
-                        _ => {
-                            self.devolver(vec![t]);
-                            0
-                        }
-                    }
+                t => {
+                    self.devolver(vec![t]);
+                    break;
                 }
             }
         }
-        0
+        sinal
+    }
+
+    /// O registrador que o token seguinte nomeia (`\x` do `\countdef`, ou `\count5`), sem consumir outra coisa.
+    fn registro(&mut self, t: &Token) -> Option<(Tipo, u16)> {
+        let tipo = match self.significado(t)? {
+            Sig::Registro(tipo, n) => return Some((tipo, n)),
+            Sig::Prim(Prim::Count) => Tipo::Contador,
+            Sig::Prim(Prim::Dimen) => Tipo::Medida,
+            Sig::Prim(Prim::Skip) => Tipo::Espaco,
+            Sig::Prim(Prim::Toks) => Tipo::Tokens,
+            _ => return None,
+        };
+        Some((tipo, u16::try_from(self.inteiro()).unwrap_or(0)))
+    }
+
+    fn numero_de(&self, tipo: Tipo, n: u16) -> i64 {
+        self.numeros.get(&(tipo, n)).copied().unwrap_or(0)
+    }
+
+    /// Um inteiro do TeX: sinais, e dígitos (um espaço depois é engolido), `` `c `` ou um registrador.
+    pub(crate) fn inteiro(&mut self) -> i64 {
+        let sinal = self.sinais();
+        let Some(t) = self.token_x() else { return 0 };
+        match &t {
+            Token::Car('`', Cat::Outro) => {
+                let v = match self.token() {
+                    Some(Token::Car(c, _)) => c as i64,
+                    Some(Token::Cs(n)) => n.chars().last().map_or(0, |c| c as i64),
+                    None => 0,
+                };
+                self.espaco_opcional();
+                sinal * v
+            }
+            Token::Car(d, _) if d.is_ascii_digit() => sinal * self.digitos(i64::from(*d as u8 - b'0')),
+            _ => match self.registro(&t) {
+                // Uma medida onde se pede um número vale em `sp`, como no TeX.
+                Some((tipo, n)) if tipo != Tipo::Tokens => sinal * self.numero_de(tipo, n),
+                _ => {
+                    self.devolver(vec![t]);
+                    0
+                }
+            },
+        }
     }
 
     fn digitos(&mut self, mut v: i64) -> i64 {
@@ -75,26 +103,126 @@ impl Motor {
         v
     }
 
-    fn contador(&self, n: u16) -> i64 {
-        self.contadores.get(&n).copied().unwrap_or(0)
+    /// Uma medida, em `sp`: `2.5cm`, `-3pt`, `.5\dimen0`, `\x` (um registrador de medida ou espaçamento).
+    pub(crate) fn medida(&mut self) -> i64 {
+        let sinal = self.sinais();
+        let Some(t) = self.token_x() else { return 0 };
+        // Um registrador sozinho.
+        if !matches!(t, Token::Car(..)) {
+            if let Some((tipo, n)) = self.registro(&t) {
+                return sinal * self.numero_de(tipo, n);
+            }
+        }
+        let (inteira, fracao) = match t {
+            Token::Car(c, _) if c.is_ascii_digit() || c == '.' || c == ',' => self.decimal(c),
+            t => {
+                self.devolver(vec![t]);
+                return 0;
+            }
+        };
+        sinal * self.unidade(inteira, fracao)
     }
 
-    /// O texto do `\the`: o valor do contador seguinte (o resto, por enquanto, nada).
+    /// O número com a parte decimal (`.` ou `,`), já com o primeiro caractere lido: a parte inteira e a
+    /// fração em `sp`, arredondada como o TeX (`round_decimals`, até 17 casas).
+    fn decimal(&mut self, primeiro: char) -> (i64, i64) {
+        let mut inteira = 0i64;
+        let mut casas: Vec<i64> = Vec::new();
+        let mut na_fracao = !primeiro.is_ascii_digit();
+        if primeiro.is_ascii_digit() {
+            inteira = i64::from(primeiro as u8 - b'0');
+        }
+        while let Some(t) = self.token_x() {
+            match t {
+                Token::Car(c, _) if c.is_ascii_digit() && na_fracao => {
+                    if casas.len() < 17 {
+                        casas.push(i64::from(c as u8 - b'0'));
+                    }
+                }
+                Token::Car(c, _) if c.is_ascii_digit() => inteira = inteira.saturating_mul(10).saturating_add(i64::from(c as u8 - b'0')),
+                Token::Car('.' | ',', _) if !na_fracao => na_fracao = true,
+                t => {
+                    self.devolver(vec![t]);
+                    break;
+                }
+            }
+        }
+        let mut a = 0i64;
+        for d in casas.iter().rev() {
+            a = (a + d * 0x20000) / 10;
+        }
+        (inteira, (a + 1) / 2)
+    }
+
+    /// A unidade depois do número (ou um registrador de medida, como em `.5\textwidth`), em `sp`, com a
+    /// aritmética inteira do TeX (`xn_over_d`), para dar o mesmo `sp` que ele.
+    fn unidade(&mut self, inteira: i64, fracao: i64) -> i64 {
+        // Os espaços antes da unidade.
+        let mut t = self.token_x();
+        while t.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+            t = self.token_x();
+        }
+        if let Some(t) = t {
+            if let Some((tipo, n)) = self.registro(&t) {
+                let v = self.numero_de(tipo, n);
+                return inteira.saturating_mul(v).saturating_add(xn_sobre_d(v, fracao, PT).0);
+            }
+            self.devolver(vec![t]);
+        }
+        self.palavra_chave("true");
+        if self.palavra_chave("sp") {
+            self.espaco_opcional();
+            return inteira;
+        }
+        // `em` e `ex` são da fonte: os da Computer Modern de 10 pt.
+        const UNIDADES: [(&str, i64, i64); 10] = [
+            ("pt", 1, 1), ("in", 7227, 100), ("cm", 7227, 254), ("mm", 7227, 2540), ("bp", 7227, 7200), ("pc", 12, 1),
+            ("dd", 1238, 1157), ("cc", 14856, 1157), ("em", 10, 1), ("ex", 43, 10),
+        ];
+        let (mut i, mut f) = (inteira, fracao);
+        for (u, num, den) in UNIDADES {
+            if self.palavra_chave(u) {
+                self.espaco_opcional();
+                if (num, den) != (1, 1) {
+                    let (v, resto) = xn_sobre_d(i, num, den);
+                    f = (num * f + PT * resto) / den;
+                    i = v + f / PT;
+                    f %= PT;
+                }
+                break;
+            }
+        }
+        i.saturating_mul(PT).saturating_add(f)
+    }
+
+    /// Um espaçamento: a medida natural; o `plus`/`minus` (com `fil`, `fill`…) é lido e descartado.
+    pub(crate) fn espacamento(&mut self) -> i64 {
+        let natural = self.medida();
+        for chave in ["plus", "minus"] {
+            if self.palavra_chave(chave) {
+                let _ = self.medida();
+                // `1fil`, `2fill`, `-1filll`: a elasticidade infinita.
+                if self.palavra_chave("fil") {
+                    while self.palavra_chave("l") {}
+                }
+            }
+        }
+        natural
+    }
+
+    /// O texto do `\the`: o valor do registrador (a medida em `pt`, como o TeX escreve) ou a lista de tokens.
     pub(crate) fn tokens_do_the(&mut self) -> Vec<Token> {
         let Some(t) = self.token_x() else { return Vec::new() };
-        let v = match self.significado(&t) {
-            Some(Sig::Contador(n)) => self.contador(n),
-            Some(Sig::Prim(Prim::Count)) => {
-                let n = self.inteiro();
-                self.contador(u16::try_from(n).unwrap_or(0))
-            }
-            Some(Sig::Prim(Prim::Catcode)) => {
-                let c = self.inteiro();
-                char::from_u32(u32::try_from(c).unwrap_or(0)).map_or(12, |c| self.categoria(c) as i64)
-            }
-            _ => return Vec::new(),
-        };
-        texto(&v.to_string())
+        if self.significado(&t) == Some(Sig::Prim(Prim::Catcode)) {
+            let c = char::from_u32(u32::try_from(self.inteiro()).unwrap_or(0)).unwrap_or('\0');
+            return texto(&(self.categoria(c) as u8).to_string());
+        }
+        match self.registro(&t) {
+            Some((Tipo::Contador, n)) => texto(&self.numero_de(Tipo::Contador, n).to_string()),
+            Some((tipo @ (Tipo::Medida | Tipo::Espaco), n)) => texto(&format!("{}pt", pontos(self.numero_de(tipo, n)))),
+            Some((Tipo::Tokens, n)) => self.listas.get(&n).cloned().unwrap_or_default(),
+            None => Vec::new(),
+        }
     }
 
     /// `\number`, `\romannumeral`, `\the`: o valor como caracteres, na entrada.
@@ -107,45 +235,89 @@ impl Motor {
         self.devolver(tokens);
     }
 
-    /// `\count n = v`, `\countdef\x = n`, `\advance\x by v` (e `\multiply`, `\divide`), `\catcode c = k`.
-    pub(crate) fn atribuicao_numerica(&mut self, p: Prim) {
-        match p {
-            Prim::Count => {
-                let n = u16::try_from(self.inteiro()).unwrap_or(0);
-                self.igual_opcional();
-                let v = self.inteiro();
-                self.atribuir(Chave::Cont(n), Valor::Cont(v));
-            }
-            Prim::Countdef => {
-                let global = std::mem::take(&mut self.global);
-                let Some(Token::Cs(nome)) = self.token() else { return };
-                self.igual_opcional();
-                let n = u16::try_from(self.inteiro()).unwrap_or(0);
-                self.global = global;
-                self.definir(nome, Sig::Contador(n));
-            }
-            Prim::Catcode => {
-                let global = std::mem::take(&mut self.global);
-                let c = char::from_u32(u32::try_from(self.inteiro()).unwrap_or(0)).unwrap_or('\0');
-                self.igual_opcional();
-                let k = self.inteiro();
-                self.global = global;
-                self.atribuir(Chave::Cat(c), Valor::Cat(Some(Cat::de(k))));
-            }
-            _ => self.conta(p),
+    /// Depois de `\x` (um registrador): `= valor`.
+    pub(crate) fn atribuir_registro(&mut self, tipo: Tipo, n: u16) {
+        let global = std::mem::take(&mut self.global);
+        self.igual_opcional();
+        let valor = match tipo {
+            Tipo::Contador => Valor::Num(self.inteiro()),
+            Tipo::Medida => Valor::Num(self.medida()),
+            Tipo::Espaco => Valor::Num(self.espacamento()),
+            Tipo::Tokens => Valor::Toks(self.lista_de_tokens()),
+        };
+        self.global = global;
+        self.atribuir(Chave::Reg(tipo, n), valor);
+    }
+
+    /// `{…}` de um `\toks` (sem expandir), ou outro registrador de tokens.
+    fn lista_de_tokens(&mut self) -> Vec<Token> {
+        let mut t = self.token();
+        while t.as_ref().is_some_and(|t| t.e(Cat::Espaco) || self.significado(t) == Some(Sig::Prim(Prim::Relax))) {
+            t = self.token();
+        }
+        match t {
+            Some(t) if t.e(Cat::Abre) => self.grupo_ate_fechar(),
+            Some(t) => match self.registro(&t) {
+                Some((Tipo::Tokens, m)) => self.listas.get(&m).cloned().unwrap_or_default(),
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
         }
     }
 
+    /// `\count n = v` (e `\dimen`, `\skip`, `\toks`), `\countdef\x = n` (e os outros `…def`),
+    /// `\advance\x by v` (e `\multiply`, `\divide`), `\catcode c = k`.
+    pub(crate) fn atribuicao_numerica(&mut self, p: Prim) {
+        let def = match p {
+            Prim::Countdef => Some(Tipo::Contador),
+            Prim::Dimendef => Some(Tipo::Medida),
+            Prim::Skipdef => Some(Tipo::Espaco),
+            Prim::Toksdef => Some(Tipo::Tokens),
+            _ => None,
+        };
+        let direto = match p {
+            Prim::Count => Some(Tipo::Contador),
+            Prim::Dimen => Some(Tipo::Medida),
+            Prim::Skip => Some(Tipo::Espaco),
+            Prim::Toks => Some(Tipo::Tokens),
+            _ => None,
+        };
+        if let Some(tipo) = def {
+            let global = std::mem::take(&mut self.global);
+            let Some(Token::Cs(nome)) = self.token() else { return };
+            self.igual_opcional();
+            let n = u16::try_from(self.inteiro()).unwrap_or(0);
+            self.global = global;
+            self.definir(nome, Sig::Registro(tipo, n));
+        } else if let Some(tipo) = direto {
+            let global = std::mem::take(&mut self.global);
+            let n = u16::try_from(self.inteiro()).unwrap_or(0);
+            self.global = global;
+            self.atribuir_registro(tipo, n);
+        } else if p == Prim::Catcode {
+            let global = std::mem::take(&mut self.global);
+            let c = char::from_u32(u32::try_from(self.inteiro()).unwrap_or(0)).unwrap_or('\0');
+            self.igual_opcional();
+            let k = self.inteiro();
+            self.global = global;
+            self.atribuir(Chave::Cat(c), Valor::Cat(Some(Cat::de(k))));
+        } else {
+            self.conta(p);
+        }
+    }
+
+    /// `\advance\x by v` (uma medida, se `\x` é de medida), `\multiply\x by n`, `\divide\x by n`.
     fn conta(&mut self, p: Prim) {
         let global = std::mem::take(&mut self.global);
-        let n = match self.token_x().and_then(|t| self.significado(&t)) {
-            Some(Sig::Contador(n)) => n,
-            Some(Sig::Prim(Prim::Count)) => u16::try_from(self.inteiro()).unwrap_or(0),
-            _ => return,
-        };
+        let Some(t) = self.token_x() else { return };
+        let Some((tipo, n)) = self.registro(&t).filter(|(t, _)| *t != Tipo::Tokens) else { return };
         self.palavra_chave("by");
-        let v = self.inteiro();
-        let atual = self.contador(n);
+        let v = match (p, tipo) {
+            (Prim::Advance, Tipo::Medida) => self.medida(),
+            (Prim::Advance, Tipo::Espaco) => self.espacamento(),
+            _ => self.inteiro(),
+        };
+        let atual = self.numero_de(tipo, n);
         let novo = match p {
             Prim::Advance => atual.saturating_add(v),
             Prim::Multiply => atual.saturating_mul(v),
@@ -153,11 +325,11 @@ impl Motor {
             _ => atual,
         };
         self.global = global;
-        self.atribuir(Chave::Cont(n), Valor::Cont(novo));
+        self.atribuir(Chave::Reg(tipo, n), Valor::Num(novo));
     }
 
-    /// Lê a palavra-chave (`by`, `to`…) se ela vier; senão devolve o que leu.
-    fn palavra_chave(&mut self, palavra: &str) -> bool {
+    /// Lê a palavra-chave (`by`, `pt`, `plus`…) se ela vier, sem diferença de maiúsculas; senão devolve o que leu.
+    pub(crate) fn palavra_chave(&mut self, palavra: &str) -> bool {
         let mut lidos = Vec::new();
         for esperado in palavra.chars() {
             loop {
@@ -165,6 +337,7 @@ impl Motor {
                     self.devolver(lidos);
                     return false;
                 };
+                // Os espaços antes da palavra são descartados, como no `scan_keyword` do TeX.
                 if lidos.is_empty() && t.e(Cat::Espaco) {
                     continue;
                 }
@@ -181,8 +354,42 @@ impl Motor {
     }
 }
 
+/// `x·n/d` e o resto, em inteiros (o `xn_over_d` do TeX).
+fn xn_sobre_d(x: i64, n: i64, d: i64) -> (i64, i64) {
+    let v = i128::from(x) * i128::from(n);
+    let q = v / i128::from(d);
+    let r = v % i128::from(d);
+    (i64::try_from(q).unwrap_or(i64::MAX), i64::try_from(r).unwrap_or(0))
+}
+
 fn texto(s: &str) -> Vec<Token> {
     s.chars().map(|c| Token::Car(c, Cat::Outro)).collect()
+}
+
+/// A medida em `pt` como o TeX escreve (`print_scaled`): o menor número de casas que volta ao mesmo `sp`.
+fn pontos(sp: i64) -> String {
+    let mut s = String::new();
+    let mut v = sp;
+    if v < 0 {
+        s.push('-');
+        v = -v;
+    }
+    s.push_str(&(v / PT).to_string());
+    s.push('.');
+    let mut resto = 10 * (v % PT) + 5;
+    let mut delta = 10;
+    loop {
+        if delta > PT {
+            resto += 0x8000 - 50000;
+        }
+        s.push(char::from(b'0' + u8::try_from(resto / PT).unwrap_or(0)));
+        resto = 10 * (resto % PT);
+        delta *= 10;
+        if resto <= delta {
+            break;
+        }
+    }
+    s
 }
 
 /// O `\romannumeral`: em minúsculas; zero ou negativo, nada.

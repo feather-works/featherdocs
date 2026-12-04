@@ -31,6 +31,16 @@ pub enum Prim {
     Multiply,
     Divide,
     Catcode,
+    Dimen,
+    Dimendef,
+    Skip,
+    Skipdef,
+    Toks,
+    Toksdef,
+    Uppercase,
+    Lowercase,
+    Input,
+    Endinput,
     Begingroup,
     Endgroup,
     Se(crate::condicionais::Teste),
@@ -42,7 +52,7 @@ pub enum Prim {
 impl Prim {
     /// As que se expandem (o resto é executado no laço principal).
     pub fn expansiva(self) -> bool {
-        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or)
+        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or | Prim::Input | Prim::Endinput)
     }
 }
 
@@ -53,8 +63,19 @@ pub enum Sig {
     Prim(Prim),
     /// `\let\x=a`: o caractere.
     Car(char, Cat),
-    /// `\countdef\x=5`: o contador 5.
-    Contador(u16),
+    /// `\countdef\x=5`: o contador 5 (e `\dimendef`, `\skipdef`, `\toksdef`).
+    Registro(Tipo, u16),
+}
+
+/// Os tipos de registrador.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tipo {
+    Contador,
+    /// Medida, em pontos escalados (`sp`, 65536 por `pt`).
+    Medida,
+    /// Espaçamento (`\skip`): só a medida natural (o `plus`/`minus` é lido e não guardado).
+    Espaco,
+    Tokens,
 }
 
 enum Fonte {
@@ -69,21 +90,28 @@ enum Fonte {
 pub(crate) enum Chave {
     Sig(Rc<str>),
     Cat(char),
-    Cont(u16),
+    Reg(Tipo, u16),
 }
 
 #[derive(Clone)]
 pub(crate) enum Valor {
     Sig(Option<Sig>),
     Cat(Option<Cat>),
-    Cont(i64),
+    Num(i64),
+    Toks(Vec<Token>),
 }
+
+/// Abre um arquivo pelo nome; `None` se ele não existe.
+pub type AbrirArquivo = Box<dyn Fn(&str) -> Option<String>>;
 
 pub struct Motor {
     entrada: Vec<Fonte>,
     sig: HashMap<Rc<str>, Sig>,
     cats: HashMap<char, Cat>,
-    pub(crate) contadores: HashMap<u16, i64>,
+    pub(crate) numeros: HashMap<(Tipo, u16), i64>,
+    pub(crate) listas: HashMap<u16, Vec<Token>>,
+    /// Abre o arquivo do `\input` (o nome como foi escrito); sem isto, o `\input` não lê nada.
+    pub arquivos: Option<AbrirArquivo>,
     salvos: Vec<Vec<(Chave, Valor)>>,
     /// Condicionais abertos cujo ramo está sendo lido (o `\else`/`\fi` que vier fecha um deles).
     pub(crate) condicionais: usize,
@@ -113,7 +141,9 @@ impl Motor {
             ("relax", Prim::Relax), ("expandafter", Prim::Expandafter), ("noexpand", Prim::Noexpand), ("csname", Prim::Csname),
             ("endcsname", Prim::Endcsname), ("string", Prim::String), ("number", Prim::Number), ("romannumeral", Prim::Romannumeral),
             ("the", Prim::The), ("count", Prim::Count), ("countdef", Prim::Countdef), ("advance", Prim::Advance), ("multiply", Prim::Multiply),
-            ("divide", Prim::Divide), ("catcode", Prim::Catcode), ("begingroup", Prim::Begingroup), ("endgroup", Prim::Endgroup),
+            ("divide", Prim::Divide), ("catcode", Prim::Catcode), ("dimen", Prim::Dimen), ("dimendef", Prim::Dimendef), ("skip", Prim::Skip),
+            ("skipdef", Prim::Skipdef), ("toks", Prim::Toks), ("toksdef", Prim::Toksdef), ("uppercase", Prim::Uppercase), ("lowercase", Prim::Lowercase),
+            ("input", Prim::Input), ("endinput", Prim::Endinput), ("begingroup", Prim::Begingroup), ("endgroup", Prim::Endgroup),
             ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)),
             ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
             ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
@@ -122,7 +152,7 @@ impl Motor {
         for (n, p) in prims {
             sig.insert(n.into(), Sig::Prim(p));
         }
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), contadores: HashMap::new(), salvos: Vec::new(), condicionais: 0, global: false, cru: false, passos: 0, saida: Vec::new() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros: HashMap::new(), listas: HashMap::new(), arquivos: None, salvos: Vec::new(), condicionais: 0, global: false, cru: false, passos: 0, saida: Vec::new() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -244,6 +274,12 @@ impl Motor {
             Prim::Se(teste) => self.se(teste),
             Prim::Else | Prim::Or => self.fim_do_ramo(),
             Prim::Fi => self.condicionais = self.condicionais.saturating_sub(1),
+            Prim::Input => self.input(),
+            Prim::Endinput => {
+                if let Some(Fonte::Arquivo(l)) = self.entrada.iter_mut().rev().find(|f| matches!(f, Fonte::Arquivo(_))) {
+                    l.encerrar();
+                }
+            }
             _ => {}
         }
     }
@@ -267,11 +303,7 @@ impl Motor {
     fn comando(&mut self, t: Token) {
         match self.significado(&t) {
             Some(Sig::Prim(p)) => self.primitiva(p, t),
-            Some(Sig::Contador(n)) => {
-                self.igual_opcional();
-                let v = self.inteiro();
-                self.atribuir(Chave::Cont(n), Valor::Cont(v));
-            }
+            Some(Sig::Registro(tipo, n)) => self.atribuir_registro(tipo, n),
             Some(Sig::Car(c, k)) => self.saida_de(Token::Car(c, k)),
             _ => self.saida_de(t),
         }
@@ -296,7 +328,8 @@ impl Motor {
             Prim::Let => self.let_(),
             Prim::Global => self.global = true,
             Prim::Relax | Prim::Endcsname => {}
-            Prim::Count | Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode => self.atribuicao_numerica(p),
+            Prim::Count | Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimen | Prim::Dimendef | Prim::Skip | Prim::Skipdef | Prim::Toks | Prim::Toksdef => self.atribuicao_numerica(p),
+            Prim::Uppercase | Prim::Lowercase => self.caixa(p == Prim::Uppercase),
             Prim::Begingroup => self.salvos.push(Vec::new()),
             Prim::Endgroup => self.fechar_grupo(),
             _ => self.saida_de(t),
@@ -349,7 +382,8 @@ impl Motor {
         match chave {
             Chave::Sig(n) => Valor::Sig(self.sig.get(n).cloned()),
             Chave::Cat(c) => Valor::Cat(self.cats.get(c).copied()),
-            Chave::Cont(n) => Valor::Cont(self.contadores.get(n).copied().unwrap_or(0)),
+            Chave::Reg(Tipo::Tokens, n) => Valor::Toks(self.listas.get(n).cloned().unwrap_or_default()),
+            Chave::Reg(t, n) => Valor::Num(self.numeros.get(&(*t, *n)).copied().unwrap_or(0)),
         }
     }
 
@@ -367,8 +401,11 @@ impl Motor {
             (Chave::Cat(c), Valor::Cat(None)) => {
                 self.cats.remove(&c);
             }
-            (Chave::Cont(n), Valor::Cont(v)) => {
-                self.contadores.insert(n, v);
+            (Chave::Reg(_, n), Valor::Toks(v)) => {
+                self.listas.insert(n, v);
+            }
+            (Chave::Reg(t, n), Valor::Num(v)) => {
+                self.numeros.insert((t, n), v);
             }
             _ => {}
         }
@@ -380,6 +417,56 @@ impl Motor {
                 self.escrever(k, v);
             }
         }
+    }
+
+    /// `\input arquivo` ou `\input{arquivo}`: o texto dele entra aqui (com `.tex` se o nome não acha).
+    fn input(&mut self) {
+        let mut nome = String::new();
+        let mut t = self.token_x();
+        while t.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+            t = self.token_x();
+        }
+        if t.as_ref().is_some_and(|t| t.e(Cat::Abre)) {
+            while let Some(t) = self.token_x() {
+                match t {
+                    t if t.e(Cat::Fecha) => break,
+                    Token::Car(c, _) => nome.push(c),
+                    Token::Cs(_) => {}
+                }
+            }
+        } else {
+            while let Some(Token::Car(c, k)) = t {
+                if k == Cat::Espaco {
+                    break;
+                }
+                nome.push(c);
+                t = self.token_x();
+            }
+            if let Some(t) = t.filter(|t| !t.e(Cat::Espaco)) {
+                self.devolver(vec![t]);
+            }
+        }
+        let texto = self.arquivos.as_ref().and_then(|abrir| abrir(&nome).or_else(|| abrir(&format!("{nome}.tex"))));
+        if let Some(texto) = texto {
+            self.ler(&texto);
+        }
+    }
+
+    /// `\uppercase{…}`/`\lowercase{…}`: as letras do grupo trocam de caixa (as sequências de controle não).
+    fn caixa(&mut self, maiusculas: bool) {
+        let mut t = self.token_x();
+        while t.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+            t = self.token_x();
+        }
+        if !t.is_some_and(|t| t.e(Cat::Abre)) {
+            return;
+        }
+        let grupo = self.grupo_ate_fechar();
+        let trocar = |c: char| if maiusculas { c.to_uppercase().next().unwrap_or(c) } else { c.to_lowercase().next().unwrap_or(c) };
+        self.devolver(grupo.into_iter().map(|t| match t {
+            Token::Car(c, k) => Token::Car(trocar(c), k),
+            t => t,
+        }).collect());
     }
 
     pub(crate) fn definir(&mut self, nome: Rc<str>, s: Sig) {

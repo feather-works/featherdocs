@@ -34,6 +34,11 @@ impl Leitor {
         Leitor { linhas, l: 0, c: 0, estado: Estado::NovaLinha }
     }
 
+    /// `\endinput`: o arquivo acaba no fim da linha atual.
+    pub fn encerrar(&mut self) {
+        self.linhas.truncate(self.l + 1);
+    }
+
     fn proxima_linha(&mut self) {
         self.l += 1;
         self.c = 0;
