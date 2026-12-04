@@ -2808,7 +2808,7 @@ fn condicional_newif(nome: &str, depois: &str, macros: &mut HashMap<String, Macr
     }
     if nome == "setboolean" {
         let (g, k) = grupos(depois, 2)?;
-        macros.insert(chave(g[0].trim()), MacroDef { corpo: if g[1].trim() == "true" { "1".into() } else { String::new() }, ..MacroDef::default() });
+        macros.insert(chave(g[0].trim()), MacroDef { corpo: if g[1].trim().eq_ignore_ascii_case("true") { "1".into() } else { String::new() }, ..MacroDef::default() });
         return Some(Passo::Pular(k));
     }
     if nome == "selectlanguage" {
@@ -3159,8 +3159,9 @@ impl Inline<'_> {
                     n
                 }
                 _ => {
-                    let n = resto.find(['\\', '$', '~', '{', '}', '-', '`', '\'']).filter(|&n| n > 0).unwrap_or(c.len_utf8());
-                    let n = resto[..n].find(char::is_whitespace).filter(|&k| k > 0).unwrap_or(n);
+                    // Até o primeiro especial ou espaço numa busca só (buscar o especial no resto todo a cada
+                    // palavra deixava um parágrafo longo quadrático).
+                    let n = resto.find(|c: char| matches!(c, '\\' | '$' | '~' | '{' | '}' | '-' | '`' | '\'') || c.is_whitespace()).filter(|&n| n > 0).unwrap_or(resto.len());
                     self.texto(&resto[..n], 0);
                     n
                 }
@@ -7902,5 +7903,15 @@ Texto.
         assert_eq!((p[2].0.as_str(), p[2].1), ("d", Alinhamento::Direita));
         assert_eq!((p[3].0.as_str(), p[3].1), ("c", Alinhamento::Centro));
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn paragrafo_longo_le_em_tempo_linear() {
+        // Antes, cada palavra buscava o próximo comando no resto do parágrafo: 120 KB levavam segundos.
+        let x = "xy ".repeat(60_000);
+        let t0 = std::time::Instant::now();
+        let d = ler(&format!("\\begin{{document}}{x}\\end{{document}}"));
+        assert!(t0.elapsed() < std::time::Duration::from_secs(5), "{:?}", t0.elapsed());
+        assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.len()).sum::<usize>() == x.len() - 1));
     }
 }
