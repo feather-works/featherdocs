@@ -691,3 +691,17 @@ pub(super) fn scshape(corpo: &str) -> String {
     }
     saida
 }
+
+/// O `alltt`: como o `verbatim` (letra de máquina, uma linha por linha, os espaços mantidos), mas os
+/// comandos valem (`\\textbf{…}` dentro sai em negrito).
+pub(super) fn alltt(corpo: &str) -> String {
+    let (abre, fecha) = ("\\begin{alltt}", "\\end{alltt}");
+    let mut saida = corpo.to_string();
+    while let Some(i) = saida.find(abre) {
+        let Some(f) = saida[i..].find(fecha).map(|f| i + f) else { break };
+        let dentro = saida[i + abre.len()..f].trim_start_matches([' ', '\t']).strip_prefix('\n').unwrap_or(&saida[i + abre.len()..f]);
+        let linhas: String = dentro.trim_end().lines().map(|l| format!("\\noindent{{\\ttfamily {}}}\\par\n", l.replace(' ', "~"))).collect();
+        saida.replace_range(i..f + fecha.len(), &format!("\n{linhas}\n"));
+    }
+    saida
+}

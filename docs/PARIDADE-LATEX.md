@@ -561,7 +561,7 @@
 - [x] `\begin{lstlisting}`
 - [x] `\mintinline{}{}` / `\begin{minted}{linguagem}`
 - [ ] `\texttt{}` com caracteres especiais e `\detokenize`
-- [ ] `alltt` (`alltt`)
+- [x] `alltt` (`alltt`)
 - [x] `\begin{lstlisting}[language=Python]` com linguagem
 
 ## 8. Tabelas (33 / 70)

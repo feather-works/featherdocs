@@ -272,7 +272,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo)))));
+    let corpo_expandido = pacotes::alltt(&pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo))))));
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -6884,6 +6884,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let trechos: Vec<_> = d.blocos[0].conteudo.textos().into_iter().flatten().collect();
         assert_eq!(trechos.iter().filter(|t| matches!(t.marca.as_deref(), Some(Marca::Nota { .. }))).count(), 1);
         assert_eq!(texto_puro(&trechos.into_iter().cloned().collect::<Vec<_>>()).trim(), "Texto fim. †");
+    }
+
+    #[test]
+    fn alltt_mantem_linhas_e_espacos_com_comandos() {
+        let tex = "\\documentclass{article}\n\\usepackage{alltt}\n\\begin{document}\n\\begin{alltt}\nse x:\n  \\textbf{faz} y\n\\end{alltt}\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        assert_eq!(textos, ["se\u{a0}x:", "\u{a0}\u{a0}faz\u{a0}y"]);
+        let trechos: Vec<_> = d.blocos[1].conteudo.textos().into_iter().flatten().collect();
+        assert!(trechos.iter().all(|t| t.estilo & CODIGO != 0) && trechos.iter().any(|t| t.texto == "faz" && t.estilo & NEGRITO != 0), "{trechos:?}");
     }
 
     #[test]
