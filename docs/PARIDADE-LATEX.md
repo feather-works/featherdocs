@@ -1112,7 +1112,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [x] `footmisc`: `[bottom]` `[perpage]` `[symbol]` `[para]` `[hang]` `[stable]` `[multiple]` · `\footnotelayout` · `\setfnsymbol`
 - [~] `etoolbox`: `\AtEndPreamble` · `\AtBeginEnvironment{}{}` · `\AtEndEnvironment` · `\BeforeBeginEnvironment` · `\apptocmd` · `\patchcmd` · `\csdef` · `\ifdef` · `\ifdefstring` · `\forcsvlist` · `\newtoggle` `\toggletrue` `\iftoggle`
 - [~] `xparse`: `\NewDocumentCommand` · `\NewDocumentEnvironment` · `\DeclareDocumentCommand` · `\IfNoValueTF` · `\IfBooleanTF` · `\IfValueT` · `\ProcessKeyOptions` · `\SplitList` · `\TrimSpaces`
-- [ ] `xstring`: `\IfSubStr{}{}{}{}` · `\IfBeginWith` · `\IfEndWith` · `\IfEq` · `\IfStrEq` · `\StrBefore` · `\StrBehind` · `\StrBetween` · `\StrChar` · `\StrCut` · `\StrLen` · `\StrMid` · `\StrRemoveBraces` · `\StrSubstitute` · `\StrCount` · `\StrGobbleLeft` · `\StrLeft` · `\StrRight`
+- [~] `xstring`: `\IfSubStr{}{}{}{}` · `\IfBeginWith` · `\IfEndWith` · `\IfEq` · `\IfStrEq` · `\StrBefore` · `\StrBehind` · `\StrBetween` · `\StrChar` · `\StrCut` · `\StrLen` · `\StrMid` · `\StrRemoveBraces` · `\StrSubstitute` · `\StrCount` · `\StrGobbleLeft` · `\StrLeft` · `\StrRight` (os testes `\If…`, `\StrBefore` e `\StrBehind`; o resto falta)
 - [~] `catchfile` · `readarray` · `datatool` · `csvsimple` · `pgfplotstable` · `filecontents` (arquivo de dados/macros)
 
 ## 14. Bibliografia e citações (BibTeX, natbib, biblatex) (21 / 52)

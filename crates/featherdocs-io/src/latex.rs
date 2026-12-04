@@ -1991,7 +1991,7 @@ fn expandir_macros(mut texto: String, macros: &HashMap<String, MacroDef>) -> Str
                 if matches!(nome, "chapter" | "section" | "subsection") && !texto[i + n..].starts_with('*') {
                     passar_contador(&mut contadores, &macros, nome);
                 }
-                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)) {
+                if let Some(passo) = contador(nome, &texto[i + n..], &mut contadores, &macros).or_else(|| etoolbox(nome, &texto[i + n..], &mut macros, decidir)).or_else(|| condicional_xparse(nome, &texto[i + n..])).or_else(|| condicional_newif(nome, &texto[i + n..], &mut macros)).or_else(|| xstring(nome, &texto[i + n..])) {
                     match passo {
                         Passo::Pular(k) => i += n + k,
                         Passo::Copiar(k) => {
@@ -2495,6 +2495,34 @@ fn decidir_ifnum(texto: &str) -> Option<(String, usize)> {
         _ => a > b,
     };
     ramo_do_if(texto, ka + espacos + 1 + kb, verdade)
+}
+
+/// `xstring`: `\\IfSubStr{texto}{pedaço}{sim}{não}`, `\\IfStrEq`/`\\IfEq`, `\\IfBeginWith`, `\\IfEndWith`
+/// (o `#1` de uma macro já chega trocado; uma macro dentro do argumento não é aberta antes) e `\\StrBefore`/`\\StrBehind{texto}{pedaço}`.
+/// shortcut: o `\\IfEq` compara como texto (o `xstring` compara números como números: "1.0" = "1").
+fn xstring(nome: &str, depois: &str) -> Option<Passo> {
+    let testes = ["IfSubStr", "IfStrEq", "IfEq", "IfBeginWith", "IfEndWith"];
+    if testes.contains(&nome) {
+        let (g, k) = grupos(depois, 4)?;
+        let (a, b) = (g[0].trim(), g[1].trim());
+        let verdade = match nome {
+            "IfSubStr" => a.contains(b),
+            "IfBeginWith" => a.starts_with(b),
+            "IfEndWith" => a.ends_with(b),
+            _ => a == b,
+        };
+        return Some(Passo::Trocar(if verdade { g[2] } else { g[3] }.to_string(), k));
+    }
+    if matches!(nome, "StrBefore" | "StrBehind") && !depois.trim_start().starts_with('[') {
+        let (g, k) = grupos(depois, 2)?;
+        let parte = match g[0].split_once(g[1]) {
+            Some((antes, _)) if nome == "StrBefore" => antes,
+            Some((_, resto)) => resto,
+            None => "",
+        };
+        return Some(Passo::Trocar(parte.to_string(), k));
+    }
+    None
 }
 
 /// `\\newif\\ifrascunho`, `\\rascunhotrue`/`\\rascunhofalse` e o `\\ifrascunho … \\else … \\fi` (e o
@@ -6962,6 +6990,14 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let d = ler("\\documentclass{article}\n\\begin{document}\n\\begin{hangparas}{1cm}{1}\nUm.\n\nDois.\n\\end{hangparas}\nFora.\n\\end{document}\n");
         let recuos: Vec<f32> = d.blocos.iter().map(|b| b.atrib.recuo_esq).collect();
         assert!(recuos[0] > 20.0 && recuos[1] > 20.0 && recuos[2] == 0.0, "{recuos:?}");
+    }
+
+    #[test]
+    fn testes_do_xstring() {
+        let tex = "\\documentclass{article}\n\\usepackage{xstring}\n\\newcommand{\\tipo}[1]{\\IfSubStr{#1}{.pdf}{documento}{outro}}\n\\begin{document}\n\\tipo{a.pdf} \\tipo{b.png} \\IfStrEq{x}{x}{igual}{diferente} \\IfBeginWith{abc}{ab}{sim}{nao} \\StrBefore{nome@site}{@} \\StrBehind{nome@site}{@}\n\\end{document}\n";
+        let d = ler(tex);
+        let t: String = d.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t, "documento outro igual sim nome site");
     }
 
     #[test]
