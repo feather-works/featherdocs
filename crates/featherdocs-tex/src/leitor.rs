@@ -45,9 +45,31 @@ impl Leitor {
         self.estado = Estado::NovaLinha;
     }
 
+    /// `^^` (dois caracteres de expoente iguais): `^^41` (dois dígitos hexadecimais minúsculos) é o `A`,
+    /// `^^M` é o caractere 13 (o código ±64). Troca na linha, como o TeX, e repete (`^^5e^5e…`).
+    fn circunflexos(&mut self, i: usize, cat: &dyn Fn(char) -> Cat) {
+        let linha = &mut self.linhas[self.l];
+        while let (Some(&a), Some(&b), Some(&c)) = (linha.get(i), linha.get(i + 1), linha.get(i + 2)) {
+            if a != b || cat(a) != Cat::Sobrescrito {
+                return;
+            }
+            let hex = |x: char| x.is_ascii_digit() || ('a'..='f').contains(&x);
+            let (novo, n) = match linha.get(i + 3) {
+                Some(&d) if hex(c) && hex(d) => (u32::from_str_radix(&format!("{c}{d}"), 16).unwrap_or(0), 4),
+                _ if (c as u32) < 64 => (c as u32 + 64, 3),
+                _ if (c as u32) < 128 => (c as u32 - 64, 3),
+                _ => return,
+            };
+            linha.splice(i..i + n, char::from_u32(novo));
+        }
+    }
+
     /// O próximo token, com as categorias de `cat`; `None` no fim do texto.
     pub fn proximo(&mut self, cat: &dyn Fn(char) -> Cat) -> Option<Token> {
         loop {
+            if self.l < self.linhas.len() {
+                self.circunflexos(self.c, cat);
+            }
             let linha = self.linhas.get(self.l)?;
             let Some(&ch) = linha.get(self.c) else {
                 self.proxima_linha();
@@ -85,15 +107,19 @@ impl Leitor {
 
     /// Depois do `\`: a palavra de controle (letras, e os espaços seguintes pulados) ou o símbolo de controle.
     fn sequencia(&mut self, cat: &dyn Fn(char) -> Cat) -> Token {
-        let linha = &self.linhas[self.l];
-        let Some(&p) = linha.get(self.c) else { return Token::cs("") };
+        self.circunflexos(self.c, cat);
+        let Some(&p) = self.linhas[self.l].get(self.c) else { return Token::cs("") };
         if cat(p) == Cat::Letra {
             let ini = self.c;
-            while linha.get(self.c).is_some_and(|&c| cat(c) == Cat::Letra) {
+            loop {
+                self.circunflexos(self.c, cat);
+                if !self.linhas[self.l].get(self.c).is_some_and(|&c| cat(c) == Cat::Letra) {
+                    break;
+                }
                 self.c += 1;
             }
             self.estado = Estado::PulandoEspacos;
-            return Token::Cs(linha[ini..self.c].iter().collect::<String>().into());
+            return Token::Cs(self.linhas[self.l][ini..self.c].iter().collect::<String>().into());
         }
         self.c += 1;
         self.estado = if cat(p) == Cat::Espaco { Estado::PulandoEspacos } else { Estado::Meio };
@@ -116,5 +142,12 @@ mod testes {
         let t = tokens("\\foo  bar\\%x % comentário\n\n a  b\n");
         assert_eq!(t[0], Token::cs("foo"));
         assert_eq!(como_texto(&t), "\\foo bar\\%x \\par a b ");
+    }
+
+    #[test]
+    fn circunflexos_viram_o_caractere() {
+        assert_eq!(como_texto(&tokens(r"^^41^^5e^5e42 \^^41BC x^^Jy")), "A^42 \\ABC x\ny ");
+        // Como no TeX: `^^` no fim da linha pega o caractere 13 do fim de linha e vira `M`; `^^z` é o `:`.
+        assert_eq!(como_texto(&tokens("a^^\n^^z")), "aM: ");
     }
 }

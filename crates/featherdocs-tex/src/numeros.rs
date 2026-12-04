@@ -82,7 +82,10 @@ impl Motor {
                 self.espaco_opcional();
                 sinal * v
             }
-            Token::Car(d, _) if d.is_ascii_digit() => sinal * self.digitos(i64::from(*d as u8 - b'0')),
+            Token::Car(d, _) if d.is_ascii_digit() => sinal * self.digitos(d.to_digit(10).map_or(0, i64::from), 10),
+            // `'177` (octal) e `"7FFF` (hexadecimal, com as letras maiúsculas).
+            Token::Car('\'', Cat::Outro) => sinal * self.digitos(0, 8),
+            Token::Car('"', Cat::Outro) => sinal * self.digitos(0, 16),
             _ => match self.registro(&t) {
                 // Uma medida onde se pede um número vale em `sp`, como no TeX.
                 Some((tipo, n)) if tipo != Tipo::Tokens => sinal * self.numero_de(tipo, n),
@@ -94,10 +97,13 @@ impl Motor {
         }
     }
 
-    fn digitos(&mut self, mut v: i64) -> i64 {
+    fn digitos(&mut self, mut v: i64, base: u32) -> i64 {
+        let digito = |d: char| if d.is_ascii_lowercase() { None } else { d.to_digit(base) };
         while let Some(t) = self.token_x() {
             match t {
-                Token::Car(d, _) if d.is_ascii_digit() => v = v.saturating_mul(10).saturating_add(i64::from(d as u8 - b'0')),
+                Token::Car(d, Cat::Outro | Cat::Letra) if digito(d).is_some() => {
+                    v = v.saturating_mul(i64::from(base)).saturating_add(digito(d).map_or(0, i64::from));
+                }
                 t if t.e(Cat::Espaco) => break,
                 t => {
                     self.devolver(vec![t]);

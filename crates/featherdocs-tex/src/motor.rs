@@ -54,6 +54,11 @@ pub enum Prim {
     Unexpanded,
     Protected,
     Unless,
+    Long,
+    Outer,
+    Immediate,
+    Write,
+    Message,
     Se(crate::condicionais::Teste),
     Else,
     Fi,
@@ -169,6 +174,8 @@ impl Motor {
             ("afterassignment", Prim::Afterassignment), ("aftergroup", Prim::Aftergroup),
             ("numexpr", Prim::Numexpr), ("dimexpr", Prim::Dimexpr), ("detokenize", Prim::Detokenize), ("unexpanded", Prim::Unexpanded),
             ("protected", Prim::Protected), ("unless", Prim::Unless),
+            ("long", Prim::Long), ("outer", Prim::Outer), ("immediate", Prim::Immediate), ("write", Prim::Write), ("message", Prim::Message),
+            ("errmessage", Prim::Message),
             ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)), ("ifdim", Prim::Se(Teste::Dim)),
             ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
             ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
@@ -394,6 +401,15 @@ impl Motor {
             Prim::Let => self.let_(),
             Prim::Global => self.global = true,
             Prim::Protected => self.protegida = true,
+            // Os prefixos que não mudam o que o motor faz.
+            Prim::Long | Prim::Outer | Prim::Immediate => {}
+            // O texto vai para o terminal ou para um arquivo: aqui, fora.
+            Prim::Write | Prim::Message => {
+                if p == Prim::Write {
+                    let _ = self.inteiro();
+                }
+                let _ = self.texto_geral();
+            }
             Prim::Relax | Prim::Endcsname => {}
             Prim::Count | Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimen | Prim::Dimendef | Prim::Skip | Prim::Skipdef | Prim::Toks | Prim::Toksdef => self.atribuicao_numerica(p),
             Prim::Uppercase | Prim::Lowercase => self.caixa(p == Prim::Uppercase),
