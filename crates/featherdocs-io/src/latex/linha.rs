@@ -61,6 +61,8 @@ impl Inline<'_> {
             "makebox" | "framebox" if depois.starts_with('[') => self.caixa_com_opcoes(depois, false),
             // `\parbox[pos]{largura}{texto}` no meio do texto: só o texto.
             "parbox" => self.caixa_com_opcoes(depois, true),
+            // `\shortstack[l]{a\\b}`: o que o FeatherDocs grava na célula com quebra de linha.
+            "shortstack" => self.caixa_com_opcoes(depois, false),
             // `makecell`: `\makecell[l]{a\\\\b}`, `\thead{…}` — o texto, com o `\\\\` de quebra de linha.
             "makecell" | "thead" | "Gape" => self.caixa_com_opcoes(depois, false),
             // `\fontsize{12}{14}\selectfont`: o corpo vale até o fim do grupo (a entrelinha não).

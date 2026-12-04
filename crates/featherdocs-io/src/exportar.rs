@@ -316,6 +316,13 @@ fn trecho_tex(t: &Trecho) -> String {
     if let Some(m) = t.marca.as_deref() {
         return objeto_tex(t, m);
     }
+    // A quebra de linha fica fora do `\textbf{…}` (no `\shortstack` da célula, um `\\` dentro do
+    // argumento não compila): cada linha leva a formatação dela.
+    let quebra = featherdocs_core::modelo::QUEBRA_DE_LINHA;
+    if t.estilo & MATEMATICA == 0 && t.texto.contains(quebra) {
+        let partes: Vec<String> = t.texto.split(quebra).map(|p| trecho_tex(&Trecho { texto: p.to_string(), ..t.clone() })).collect();
+        return partes.join("\\\\\n");
+    }
     let mut s = if t.estilo & MATEMATICA != 0 {
         format!("${}$", t.texto)
     } else if t.estilo & CODIGO != 0 {
@@ -842,6 +849,15 @@ fn pacotes_dos_blocos(doc: &Documento) -> String {
     }
     if doc.blocos.iter().any(|b| b.latex.split_once('\n').is_some_and(|(_, f)| f.contains(['T', 'M', 'B', 'c']))) {
         s.push_str("\\usepackage{booktabs}\n");
+    }
+    // `\ce{…}` numa fórmula (vindo do `mhchem` de um .tex): sem o pacote, o LaTeX não compila.
+    let quimica = |f: &str| f.contains("\\ce{");
+    let tem_quimica = doc.blocos.iter().any(|b| match &b.conteudo {
+        Conteudo::Equacao { latex } => quimica(latex),
+        c => c.textos().into_iter().flatten().any(|t| t.estilo & MATEMATICA != 0 && quimica(&t.texto)),
+    });
+    if tem_quimica {
+        s.push_str("\\usepackage[version=4]{mhchem}\n");
     }
     if doc.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Item { .. }) && rotulo_da_lista(b).is_some()) {
         s.push_str("\\usepackage{enumitem}\n");

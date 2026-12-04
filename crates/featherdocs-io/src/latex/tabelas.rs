@@ -199,6 +199,23 @@ fn em_volta_das_colunas(regua: &str) -> Vec<(String, String)> {
     saida
 }
 
+/// A régua sem os `>{…}`/`<{…}`: eles já foram para o texto das células (gravá-los de novo os dobraria).
+pub(super) fn regua_sem_em_volta(regua: &str) -> String {
+    let mut saida = String::new();
+    let mut r = regua;
+    while let Some(c) = r.chars().next() {
+        r = &r[c.len_utf8()..];
+        if matches!(c, '>' | '<') {
+            if let Some((_, k)) = grupo(r).filter(|_| r.trim_start().starts_with('{')) {
+                r = &r[k..];
+                continue;
+            }
+        }
+        saida.push(c);
+    }
+    saida
+}
+
 /// O corpo da tabela partido nos `\\\\` de fora de chaves: o de dentro (`\makecell{a\\\\b}`,
 /// `\parbox{…}{a\\\\b}`) é a quebra de linha dentro da célula.
 fn linhas_cruas(corpo: &str) -> Vec<&str> {
@@ -250,6 +267,7 @@ mod testes {
 
     #[test]
     fn celulas_mescladas() {
+        assert_eq!(regua_sem_em_volta(">{\\bfseries}l<{ kg}|p{2cm}"), "l|p{2cm}");
         assert_eq!(celula("\\multicolumn{2}{c|}{\\textbf{Geração}}"), ("\\textbf{Geração}", 2));
         assert_eq!(celula(" \\multirow{2}{*}{Cenário} "), ("Cenário", 1));
         let mut s = "a & b \\\\ \\cline{2-3} c".to_string();

@@ -6298,7 +6298,7 @@ impl Analisador<'_> {
             self.push_bloco(Conteudo::Tabela { cabecalho, linhas });
             if let Some(b) = self.saida.last_mut() {
                 b.mesclagens = mesclagens;
-                b.latex = format!("{}\n{}", colunas.trim(), fios.join(";"));
+                b.latex = format!("{}\n{}", tabelas::regua_sem_em_volta(colunas.trim()), fios.join(";"));
             }
         }
     }
@@ -8175,5 +8175,38 @@ Texto.
         let f = feather_math::compor(&formula.texto, feather_math::Modo::Linha, 10.0);
         assert_eq!(f.glifos.len(), 3, "u + T, sem os outros ramos");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn ida_e_volta_com_os_pacotes_novos() {
+        // O .tex que o FeatherDocs grava de um .tex lido: compila (conferido com o pdflatex em 04/12),
+        // sem comando interno do leitor, e é lido de volta sem aviso.
+        let t = r"\documentclass{article}
+\usepackage{amsmath,mhchem,makecell,array,setspace,forloop,etoolbox,ifthen,siunitx,thmtools,comment,url}
+\newcommand{\vet}[1]{\ifmmode\mathbf{#1}\else\textbf{#1}\fi}
+\declaretheorem[name=Lema]{lema}
+\newboolean{b}\setboolean{b}{true}
+\newcounter{i}
+\specialcomment{nota}{\begin{center}}{\end{center}}
+\makeatletter\newcommand{\f}{\@ifstar{E}{N}}\makeatother
+\begin{document}
+Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
+\begin{tabular}{>{\bfseries}l<{ kg}c}\thead{A\\B} & \makecell{c\\d}\\ e & f\\\end{tabular}
+
+\begin{spacing}{1.5}Esp\end{spacing}
+\forloop{i}{1}{\value{i} < 3}{x\arabic{i} }\ifthenelse{\boolean{b}}{S}{N} \f* \f{}
+\begin{lema}L\end{lema}
+\begin{nota}Nota\end{nota}
+\foreach \a/\b in {1/x,2/y}{(\a\b)} \nolinkurl{a/b} A\footnote{n\label{fn}} B\footref{fn}
+\end{document}";
+        let l = ler_com_avisos(t);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let tex = crate::exportar::latex(&l.documento);
+        assert!(!tex.contains("feather") && !tex.contains("Arroba"), "{tex}");
+        assert!(tex.contains("\\usepackage[version=4]{mhchem}"));
+        assert!(tex.contains("\\begin{tabular}{lc}"), "a régua sem o >{{…}} que já está nas células");
+        assert!(tex.contains("\\textbf{A}\\\\"), "a quebra fora do \\textbf");
+        let volta = ler_com_avisos(&tex);
+        assert!(volta.avisos.is_empty(), "{:?}", volta.avisos);
     }
 }
