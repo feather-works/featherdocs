@@ -653,7 +653,7 @@
 - [x] `\includegraphics` de `.pdf` `.eps` `.jpg` `.svg` (`svg`) · `\graphicspath{}` · `\DeclareGraphicsExtensions`
 - [x] `\includegraphics[draft]` · `\setkeys{Gin}{width=\linewidth}`
 - [~] `\rotatebox[origin=c]{90}{texto}` (o conteúdo sai sem girar)
-- [ ] `\scalebox{sx}[sy]{texto}` · `\reflectbox{}`
+- [~] `\scalebox{sx}[sy]{texto}` · `\reflectbox{}` — o texto, sem escala nem espelho
 - [~] `\resizebox{larg}{alt}{texto}` · `\resizebox*` (o conteúdo sai no tamanho dele)
 - [x] `\graphicspath` com várias pastas · `\includegraphics*`
 - [x] `\includegraphics` em linha (dentro de parágrafo, `\raisebox`)
@@ -696,8 +696,8 @@
 
 ### Caixas do LaTeX2e
 - [~] `\mbox{}` · `\makebox[larg][pos]{}`
-- [ ] `\fbox{}` (moldura)
-- [ ] `\framebox[larg][pos]{}`
+- [~] `\fbox{}` (moldura)
+- [~] `\framebox[larg][pos]{}` — no meio da linha, o texto (sem moldura)
 - [ ] `\parbox[pos][alt][int]{larg}{}`
 - [ ] `\raisebox{alt}[prof][alt]{}`
 - [x] `\sbox` `\savebox` `\usebox` `\newsavebox` (caixa guardada) (a largura do `\savebox` não é seguida)
@@ -1209,7 +1209,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 ### todonotes, comentários e revisão
 - [~] `todonotes`: `\todo{}` (nota na margem) · `\todo[inline]{}` · `\todo[color=,author=,size=,caption=,noline,fancyline,prepend]{}` · `\missingfigure{}` · `\listoftodos` · `\todototoc` · `\setuptodonotes{}` · `[disable]` `[colorinlistoftodos]`
 - [~] `changes`/`trackchanges`/`xcolor`: `\added{}` `\deleted{}` `\replaced{}{}` `\highlight{}` `\comment{}` · `\listofchanges` · `\definechangesauthor`
-- [ ] `comment`: `\begin{comment}…\end{comment}` · `\excludecomment{nome}` · `\includecomment` · `\specialcomment` · `\comment`
+- [~] `comment`: `\begin{comment}…\end{comment}` · `\excludecomment{nome}` · `\includecomment` · `\specialcomment` · `\comment` — falta `\specialcomment`
 - [~] `fixme`/`easy-todo`/`pdfcomment` (`\pdfcomment{}` · `\pdfmargincomment{}`) · `marginnote` · `soul` para realçar · `\hl{}`
 
 ### ulem, soul, outros

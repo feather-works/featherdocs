@@ -45,6 +45,16 @@ impl Inline<'_> {
                 self.com_link(&format!("#rotulo:{}", alvo.trim()), texto);
                 Some(k0 + k)
             }
+            // `\makebox[larg][pos]{texto}` e `\framebox[…]{…}`: só o texto (a moldura de uma linha não sai).
+            "makebox" | "framebox" if depois.starts_with('[') => {
+                let mut k = 0;
+                while let Some((_, n)) = opcional(&depois[k..]) {
+                    k += n;
+                }
+                let (arg, a) = grupo(&depois[k..])?;
+                self.corre(arg);
+                Some(k + a)
+            }
             // `\parbox[pos]{largura}{texto}` no meio do texto: só o texto.
             "parbox" => {
                 let mut k = 0;
@@ -67,7 +77,7 @@ impl Inline<'_> {
             }
             // Texto como está (`amsmath`, `\mbox`): o argumento sai no estilo em volta.
             // `\so{…}` (letras espaçadas do `soul`) e `\textlarger{…}` (`relsize`): o texto, sem o efeito.
-            "text" | "mbox" | "textrm" | "textnormal" | "textup" | "makebox" | "so" | "textlarger" | "textsmaller" | "detokenize" => {
+            "text" | "mbox" | "textrm" | "textnormal" | "textup" | "reflectbox" | "so" | "textlarger" | "textsmaller" | "detokenize" => {
                 let (arg, k) = grupo(depois)?;
                 self.grupo(arg);
                 Some(k)

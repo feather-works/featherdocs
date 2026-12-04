@@ -1842,6 +1842,14 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     let mut macros = macros.clone();
     macros.entry("Arrobaempty".into()).or_default();
     macros.entry("Arrobadate".into()).or_insert_with(|| MacroDef { corpo: "\\today".into(), ..MacroDef::default() });
+    // `comment`: o `\excludecomment{x}` esconde o ambiente `x`; o `\includecomment{x}` o mostra.
+    for (cmd, abre, fecha) in [("\\excludecomment", "\\begin{comment}", "\\end{comment}"), ("\\includecomment", "\\begin{featherbloco}", "\\end{featherbloco}")] {
+        for (p, _) in texto.match_indices(cmd) {
+            if let Some((nome, _)) = grupo(&texto[p + cmd.len()..]) {
+                macros.insert(chave_de_ambiente(nome.trim()), MacroDef { corpo: abre.into(), fim: Some(fecha.into()), ..MacroDef::default() });
+            }
+        }
+    }
     // `epigraph`: o texto e a fonte embaixo, encostados à direita; a dedicatória do mesmo jeito, em itálico.
     // `\\rotatebox[origin=c]{90}{…}` e `\\resizebox{larg}{alt}{…}`: o conteúdo no tamanho e na direção dele
     // (uma tabela larga cabe pela largura das colunas; o texto girado fica deitado).
@@ -7351,6 +7359,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let l = ler_com_avisos(tex);
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.trim(), "A3BabCdDbcEaYaFabcGyH3IbcJ");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn excludecomment_e_caixas_com_opcoes() {
+        let tex = "\\documentclass{article}\n\\usepackage{comment,graphicx}\n\\excludecomment{oculto}\n\\includecomment{visivel}\n\\begin{document}\nA\\framebox[3cm][c]{f}G\\makebox[2cm]{h}I\\reflectbox{j}K\n\\begin{oculto}\nsegredo\n\\end{oculto}\n\\begin{visivel}\ny\n\\end{visivel}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>().trim().to_string()).filter(|t| !t.is_empty()).collect();
+        assert_eq!(t, ["AfGhIjK", "y"]);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
