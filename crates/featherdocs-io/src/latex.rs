@@ -2315,11 +2315,27 @@ fn valor_de(s: &str, macros: &HashMap<String, MacroDef>) -> String {
     v.trim().to_string()
 }
 
-/// `\equal{a}{b}`, `\isempty{x}` e o `\NOT` do `ifthen`; `None` se a condição não é dessas.
+/// `\equal{a}{b}`, `\isempty{x}`, `\isodd{n}`, `n<m`/`n=m`/`n>m`, com `\not`, `\and` e `\or`, do
+/// `ifthen`; `None` se a condição não é dessas.
 fn condicao(c: &str, macros: &HashMap<String, MacroDef>) -> Option<bool> {
     let c = c.trim();
-    if let Some(resto) = c.strip_prefix("\\NOT") {
+    for (op, e) in [("\\or", false), ("\\OR", false), ("\\and", true), ("\\AND", true)] {
+        if let Some((a, b)) = c.split_once(op).filter(|(_, b)| !b.starts_with(char::is_alphabetic)) {
+            let (a, b) = (condicao(a, macros)?, condicao(b, macros)?);
+            return Some(if e { a && b } else { a || b });
+        }
+    }
+    if let Some(resto) = c.strip_prefix("\\NOT").or_else(|| c.strip_prefix("\\not")) {
         return condicao(resto, macros).map(|v| !v);
+    }
+    if !c.starts_with('\\') {
+        let p = c.find(['<', '=', '>'])?;
+        let (a, b) = (valor_de(&c[..p], macros).trim().parse::<i64>().ok()?, valor_de(&c[p + 1..], macros).trim().parse::<i64>().ok()?);
+        return Some(match &c[p..=p] {
+            "<" => a < b,
+            "=" => a == b,
+            _ => a > b,
+        });
     }
     let (nome, n) = comando(c);
     let depois = &c[n..];
@@ -2328,6 +2344,10 @@ fn condicao(c: &str, macros: &HashMap<String, MacroDef>) -> Option<bool> {
             let (a, k) = grupo(depois)?;
             let (b, j) = grupo(&depois[k..])?;
             depois[k + j..].trim().is_empty().then(|| valor_de(a, macros) == valor_de(b, macros))
+        }
+        "isodd" => {
+            let (a, k) = grupo(depois)?;
+            depois[k..].trim().is_empty().then_some(valor_de(a, macros).trim().parse::<i64>().ok()? % 2 != 0)
         }
         "isempty" => {
             let (a, k) = grupo(depois)?;
@@ -2624,12 +2644,26 @@ fn condicional_newif(nome: &str, depois: &str, macros: &mut HashMap<String, Macr
         m.corpo = if valor { "1".into() } else { String::new() };
         return Some(Passo::Pular(0));
     }
-    let verdade = match nome {
-        "iftrue" => true,
-        "iffalse" => false,
-        _ => !macros.get(&chave(nome.strip_prefix("if")?))?.corpo.is_empty(),
+    // `\ifdefined\x` e `\ifcsname x\endcsname`: se a macro existe (as do LaTeX que o leitor
+    // conhece por dentro contam como não definidas).
+    let (verdade, inicio) = match nome {
+        "iftrue" => (true, 0),
+        "iffalse" => (false, 0),
+        "ifdefined" => {
+            let t = depois.trim_start().strip_prefix('\\')?;
+            let (alvo, k) = comando(&depois[depois.len() - t.len() - 1..]);
+            (macros.contains_key(alvo), depois.len() - t.len() - 1 + k)
+        }
+        "ifcsname" => {
+            let fim = depois.find("\\endcsname")?;
+            (macros.contains_key(depois[..fim].trim()), fim + "\\endcsname".len())
+        }
+        // Fora de fórmula, no meio do parágrafo.
+        "ifmmode" | "ifvmode" | "ifinner" => (false, 0),
+        "ifhmode" => (true, 0),
+        _ => (!macros.get(&chave(nome.strip_prefix("if")?))?.corpo.is_empty(), 0),
     };
-    ramo_do_if(depois, 0, verdade).map(|(ramo, k)| Passo::Trocar(ramo, k))
+    ramo_do_if(depois, inicio, verdade).map(|(ramo, k)| Passo::Trocar(ramo, k))
 }
 
 /// O ramo do `\if` cujo teste acabou em `inicio`: até o `\else` ou o `\fi` dele, pulando os de dentro.
@@ -2638,7 +2672,7 @@ fn ramo_do_if(texto: &str, inicio: usize, verdade: bool) -> Option<(String, usiz
     while j < texto.len() {
         if texto[j..].starts_with('\\') {
             let (n, k) = comando(&texto[j..]);
-            if n.starts_with("if") {
+            if n.starts_with("if") && n != "ifthenelse" {
                 prof += 1;
             } else if n == "fi" {
                 if prof == 0 {
@@ -7270,6 +7304,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let t: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect::<String>().trim().to_string()).filter(|t| !t.is_empty()).collect();
         assert_eq!(t, ["x", "y", "z", "P", "Q"]);
         assert_eq!(l.documento.blocos.iter().filter(|b| matches!(b.conteudo, Conteudo::Item { ordenado: false, .. })).count(), 2);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn condicionais_do_tex_e_do_ifthen() {
+        let tex = "\\documentclass{article}\n\\usepackage{ifthen}\n\\newcommand{\\foo}{}\n\\begin{document}\nA\\ifdefined\\foo S\\else N\\fi B\\ifdefined\\nada S\\else N\\fi C\\ifcsname foo\\endcsname S\\else N\\fi D\\ifmmode M\\else T\\fi E\\ifthenelse{\\isodd{3}}{I}{P}F\\ifthenelse{1>2 \\and 2>1}{X}{Y}G\\ifthenelse{\\not 1=2 \\or 3<2}{V}{W}H\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.split_whitespace().collect::<String>(), "ASBNCSDTEIFYGVH");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 

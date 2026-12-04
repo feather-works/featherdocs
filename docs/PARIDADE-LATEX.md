@@ -789,11 +789,11 @@
 - [~] `\NewDocumentEnvironment` · `\RenewDocumentCommand` · `\ProvideDocumentCommand` · `\DeclareDocumentCommand` · tipos `s m o O{} d<> v` (tipos `m o O{}` e `s` no começo; com `d`, `v` a macro não é definida)
 - [x] `\NewExpandableDocumentCommand` · `\IfBooleanTF` · `\IfValueTF` · `\IfNoValueTF` · `\IfBlankTF`
 - [~] `\newrobustcmd` (etoolbox) · `\robustify` · `\preto` `\apptocmd` `\patchcmd` `\pretocmd` `\csdef` `\csuse` `\ifdef` `\ifundef` `\ifstrequal` `\ifblank`
-- [ ] `\ifthenelse{cond}{sim}{não}` (ifthen)
-- [ ] `\ifthenelse` com `\equal{}{}` `\isodd{}` `\lengthtest{}` `\boolean{}` `\and` `\or` `\not`
+- [x] `\ifthenelse{cond}{sim}{não}` (ifthen)
+- [~] `\ifthenelse` com `\equal{}{}` `\isodd{}` `\lengthtest{}` `\boolean{}` `\and` `\or` `\not` — falta `\lengthtest` e `\boolean`
 - [x] `\newboolean{b}` · `\setboolean{b}{true}` · `\provideboolean`
 - [~] `\newif\ifx` · `\iftrue \iffalse` · `\ifx` · `\ifnum` · `\ifdim` · `\ifodd` · `\else` · `\or` · `\fi` (faltam `\ifdim`, `\ifodd` e `\or`)
-- [ ] `\ifdefined` · `\ifcsname` · `\ifcat` · `\ifvoid` · `\ifhmode` · `\ifvmode` · `\ifmmode`
+- [~] `\ifdefined` · `\ifcsname` · `\ifcat` · `\ifvoid` · `\ifhmode` · `\ifvmode` · `\ifmmode` — `\ifdefined`/`\ifcsname` olham as macros do documento (as do LaTeX contam como não definidas); `\ifmmode` falso, `\ifhmode` verdadeiro; falta `\ifcat`/`\ifvoid`
 - [x] `\@ifstar` · `\@ifnextchar` · `\@ifundefined` · `\@ifpackageloaded` · `\IfFileExists` · `\@ifclassloaded`
 - [x] `\@gobble` · `\@firstofone` · `\@firstoftwo` · `\@secondoftwo` · `\@empty` · `\@tempa`
 - [x] `\ifpdf` · `\ifxetex` · `\ifluatex` (`ifpdf`/`iftex`)
