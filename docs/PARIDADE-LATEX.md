@@ -81,7 +81,7 @@
 - [~] `\RequirePackage`
 - [~] `\PassOptionsToPackage`
 - [x] `\begin{document}` … `\end{document}`
-- [ ] `\AtBeginDocument` / `\AtEndDocument`
+- [~] `\AtBeginDocument` / `\AtEndDocument` — o `\AtBeginDocument{…}` vale como escrito ali; o `\AtEndDocument` é descartado
 - [x] `\input{arquivo}` — conteúdo de outro `.tex`
 - [x] `\include{arquivo}` — capítulo em outro `.tex`
 - [~] `\includeonly{lista}`
@@ -326,7 +326,7 @@
 ### Acentos e letras especiais
 - [~] `\'` `\`` `\^` `\"` `\~` `\=` `\.` (acentos agudo, grave, circunflexo, trema, til, macro, ponto)
 - [x] `\u{}` `\v{}` `\H{}` `\r{}` `\k{}` (breve, caron, trema húngaro, anel, ogonek) — forma pronta (ă č ő å ę…); sem ela, a marca combinante
-- [x] `\c{}` (cedilha) `\d{}` `\b{}` `\t{}` (ponto embaixo, barra, tie)
+- [x] `\c{}` (cedilha) `\d{}` `\b{}` `\t{}` (ponto embaixo, barra, tie) — e `\=` (mácron), `\.` (ponto em cima)
 - [x] `\'{a}` com chaves e `\'\i` (i sem ponto)
 - [x] `\i` `\j` (i e j sem ponto)
 - [~] `\ae` `\AE` `\oe` `\OE` `\aa` `\AA`

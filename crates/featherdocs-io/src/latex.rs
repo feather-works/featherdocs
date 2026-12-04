@@ -2418,6 +2418,10 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
             macros.insert(format!("Arroba{nome}"), MacroDef { corpo: g.to_string(), ..MacroDef::default() });
             Passo::Pular(k)
         }
+        // Os ganchos do começo valem como escritos ali (depois do `\begin{document}`, rodam na hora).
+        "AtBeginDocument" | "AtEndPreamble" | "AfterEndPreamble" => grupo(depois).map(|(g, k)| Passo::Trocar(g.to_string(), k))?,
+        // shortcut: o `\AtEndDocument{…}` é descartado; tratar se aparecer conteúdo visível no fim.
+        "AtEndDocument" => Passo::Pular(grupo(depois)?.1),
         "advance" => {
             let (_, k) = alvo(depois)?;
             Passo::Pular(k + valor_tex(&depois[k..])?)
@@ -3646,8 +3650,19 @@ fn acento(nome: &str, depois: &str) -> Option<(String, usize)> {
         "H" => '\u{30B}',
         "r" => '\u{30A}',
         "k" => '\u{328}',
+        "=" => '\u{304}',
+        "." => '\u{307}',
+        "d" => '\u{323}',
+        "b" => '\u{331}',
+        "t" => '\u{361}',
         _ => return None,
     };
+    // `\t{oo}`: a ligadura vai entre as duas letras.
+    if marca == '\u{361}' {
+        let (g, k) = grupo(depois)?;
+        let mut c = g.chars();
+        return Some((format!("{}{marca}{}", c.next()?, c.as_str()), k));
+    }
     // `\'{\i}` e `\'\i`: o "i sem pingo" leva o acento (í).
     let sem_pingo = |t: &str| ["\\i", "\\j"].iter().find(|p| t.starts_with(**p) && !t[2..].starts_with(|c: char| c.is_ascii_alphabetic())).map(|p| if *p == "\\i" { 'i' } else { 'j' });
     let (base, lido) = if let Some((g, n)) = grupo(depois) { (sem_pingo(g.trim()).or_else(|| g.chars().next())?, n) } else {
@@ -3696,9 +3711,11 @@ fn compor(base: char, marca: char) -> String {
         '\u{328}' => "aąeęAĄEĘ",
         '\u{30A}' => "aåuůAÅUŮ",
         '\u{30B}' => "oőuűOŐUŰ",
+        '\u{304}' => "aāeēiīoōuūAĀEĒIĪOŌUŪ",
+        '\u{307}' => "zżeėgġcċZŻEĖIİ",
         _ => "",
     };
-    if !pares.is_empty() {
+    if !pares.is_empty() || matches!(marca, '\u{323}' | '\u{331}') {
         let v: Vec<char> = pares.chars().collect();
         return v.chunks(2).find(|p| p[0] == base).map_or_else(|| format!("{base}{marca}"), |p| p[1].to_string());
     }
@@ -7167,10 +7184,10 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
 
     #[test]
     fn acentos_letras_e_codigos_de_caractere() {
-        let corpo = r#"A\u{a}\v{c}\H{o}\r{a}\k{e}\v z B\i\j\SS\dh\th\ng\DJ C\slash D\char"41 \char65\char'101 E\symbol{66}\unichar{"263A}F"#;
+        let corpo = r#"A\u{a}\v{c}\H{o}\r{a}\k{e}\={o}\.z\d{o}\b{o}\t{oo}\v z B\i\j\SS\dh\th\ng\DJ C\slash D\char"41 \char65\char'101 E\symbol{66}\unichar{"263A}F"#;
         let l = ler_com_avisos(&format!("\\documentclass{{article}}\n\\begin{{document}}\n{corpo}\n\\end{{document}}\n"));
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
-        assert_eq!(t.trim(), "Aăčőåęž BıȷSSðþŋĐC/DAAAEB☺F");
+        assert_eq!(t.trim(), "Aăčőåęōżo\u{323}o\u{331}o\u{361}ož BıȷSSðþŋĐC/DAAAEB☺F");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
@@ -7192,6 +7209,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let t: String = trechos.iter().map(|t| t.texto.as_str()).collect();
         assert_eq!(t.split_whitespace().collect::<String>(), "AbCdEFGhIjK“l”M“n”OPqRsTU");
         assert!(trechos.iter().any(|t| t.texto == "h" && t.fmt.realce != 0), "{trechos:?}");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn ganchos_do_documento() {
+        let tex = "\\documentclass{article}\n\\AtBeginDocument{\\newcommand{\\x}{X}}\n\\AtEndDocument{fim}\n\\begin{document}\nA\\x B\\AtBeginDocument{c}D\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
+        assert_eq!(t.split_whitespace().collect::<String>(), "AXBcD");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
@@ -7487,4 +7513,3 @@ Texto.
         assert_eq!((x.cabecalho.centro.as_str(), x.cabecalho.fio, x.rodape.centro.as_str()), ("Topo", 0.0, "{pagina}"));
     }
 }
-
