@@ -1175,7 +1175,7 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [~] `csquotes`: `\MakeOuterQuote{"}` · `\SetCiteCommand{\parencite}` · `\DeclareQuoteStyle` · `\ExecuteQuoteOptions{style=}` · `\setquotestyle` · `\csq@`
 - [~] `csquotes`: `\begin{displayquote}[fonte]` · `quote`/`quotation` com fonte · citação longa ABNT (recuo 4 cm, corpo menor)
 - [~] `csquotes`: `\mkbegdispquote` · `\mkccitation` · `\mkcitation` · `\textcquote` · `\blockcquote` (citação com `\cite`)
-- [ ] `quoting` · `epigraph` (`\epigraph{texto}{fonte}`) · `dedication` (`\dedication{}`)
+- [x] `quoting` · `epigraph` (`\epigraph{texto}{fonte}`) · `dedication` (`\dedication{}`)
 
 ## 15. Pacotes — código, algoritmos, anotações e desenho (8 / 46)
 

@@ -1791,6 +1791,9 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     let mut macros = macros.clone();
     macros.entry("Arrobaempty".into()).or_default();
     macros.entry("Arrobadate".into()).or_insert_with(|| MacroDef { corpo: "\\today".into(), ..MacroDef::default() });
+    // `epigraph`: o texto e a fonte embaixo, encostados à direita; a dedicatória do mesmo jeito, em itálico.
+    macros.entry("epigraph".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\begin{flushright}#1\\par #2\\end{flushright}".into(), ..MacroDef::default() });
+    macros.entry("dedication".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{flushright}\\emph{#1}\\end{flushright}".into(), ..MacroDef::default() });
     macros.entry("mdfsubtitle".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\par\\textbf{#1}\\par ".into(), ..MacroDef::default() });
     // O que a classe `abntex2` define (`abntex2.cls`), se o documento não definiu outra coisa.
     let curta = |corpo: &str| MacroDef { corpo: corpo.into(), ..MacroDef::default() };
@@ -5074,7 +5077,7 @@ impl Analisador<'_> {
             "equation" | "align" | "eqnarray" | "multline" | "gather" | "flalign" | "alignat" | "xalignat" | "dmath" | "dgroup" | "dseries" | "empheq" => self.equacao(nome, base, corpo),
             // O resumo da classe `article`: "Resumo" em negrito, centrado, e o texto recuado.
             "abstract" => self.resumo(corpo),
-            "quote" | "quotation" => {
+            "quote" | "quotation" | "quoting" => {
                 let de = self.saida.len();
                 self.citacao(corpo);
                 self.espaco_em_volta(de, self.topsep());
@@ -6653,6 +6656,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         assert_eq!(textos[0], "As opções (a) azul, (b) verde e (c) roxo.");
         assert_eq!(textos[1..], ["Um", "Dois"]);
         assert!(d.blocos[1].atrib.lista == featherdocs_core::modelo::Lista::RomanaMinuscula, "{:?}", d.blocos[1].atrib.lista);
+    }
+
+    #[test]
+    fn epigraph_dedication_e_quoting() {
+        let tex = "\\documentclass{article}\n\\usepackage{epigraph,quoting}\n\\begin{document}\n\\epigraph{Só sei que nada sei.}{Sócrates}\n\\dedication{Aos meus pais.}\n\\begin{quoting}\nCitado.\n\\end{quoting}\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        assert_eq!(textos, ["Só sei que nada sei.", "Sócrates", "Aos meus pais.", "Citado."]);
+        assert!(d.blocos[..3].iter().all(|b| b.atrib.alinhamento == Alinhamento::Direita));
+        assert!(matches!(d.blocos[3].conteudo, Conteudo::Citacao { .. }), "{:?}", d.blocos[3].conteudo);
     }
 
     #[test]
