@@ -213,11 +213,11 @@
 - [x] `\printindex`
 - [x] `\printindex[nome]` (`imakeidx`, vários índices)
 - [~] `\indexspace` `\indexentry` `\see` `\seealso`
-- [~] `\makeglossaries` + `\newglossaryentry{}{name,description}`
-- [~] `\gls{}` `\Gls{}` `\glspl{}` `\glsdesc{}` `\glssymbol{}` (falta `\glsdesc` e `\glssymbol`)
-- [x] `\printglossary` / `\printglossaries`
+- [x] `\makeglossaries` + `\newglossaryentry{}{name,description}`
+- [x] `\gls{}` `\Gls{}` `\glspl{}` `\glsdesc{}` `\glssymbol{}`
+- [~] `\printglossary` / `\printglossaries` (aceito sem efeito: a lista do glossário ainda não é gerada)
 - [x] `\newacronym{}{}{}` + `\gls` (primeira vez por extenso)
-- [~] `\glsresetall` `\glsunset` `\acrshort` `\acrlong` `\acrfull` (falta `\glsunset`)
+- [x] `\glsresetall` `\glsunset` `\acrshort` `\acrlong` `\acrfull`
 - [x] `acro`: `\DeclareAcronym{}{short=,long=}` + `\ac{}`
 - [x] `\printacronyms` / `\acs` `\acl` `\acf` `\acp`
 - [x] `acronym`: `\acro{}[]{}` `\ac{}` `\acf{}` + ambiente `acronym`

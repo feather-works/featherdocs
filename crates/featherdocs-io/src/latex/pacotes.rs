@@ -503,11 +503,21 @@ fn opcional_aqui(r: &str) -> Option<(&str, usize)> {
     if r.trim_start().starts_with('[') { opcional(r) } else { None }
 }
 
-/// As siglas do documento: chave → (curta, longa). `glossaries` (`\\newacronym[…]{chave}{curta}{longa}`),
-/// `acro` (`\\DeclareAcronym{chave}{short=…, long=…}`) e `acronym` (`\\acro{chave}[curta]{longa}`).
-pub(super) fn siglas(texto: &str) -> HashMap<String, (String, String)> {
+/// Uma sigla (ou entrada de glossário: sem `longa`, o `\\gls` mostra só o nome).
+#[derive(Clone, Debug, Default)]
+pub(super) struct Sigla {
+    pub curta: String,
+    pub longa: String,
+    pub descricao: String,
+    pub simbolo: String,
+}
+
+/// As siglas do documento. `glossaries` (`\\newacronym[…]{chave}{curta}{longa}` e o
+/// `\\newglossaryentry{chave}{name=…, description=…, symbol=…}`), `acro` (`\\DeclareAcronym{chave}{short=…,
+/// long=…}`) e `acronym` (`\\acro{chave}[curta]{longa}`).
+pub(super) fn siglas(texto: &str) -> HashMap<String, Sigla> {
     let mut siglas = HashMap::new();
-    for (nome, i) in ["\\newacronym", "\\DeclareAcronym", "\\acrodef", "\\acro"].iter().flat_map(|n| texto.match_indices(n).map(move |(i, _)| (*n, i))) {
+    for (nome, i) in ["\\newacronym", "\\DeclareAcronym", "\\newglossaryentry", "\\acrodef", "\\acro"].iter().flat_map(|n| texto.match_indices(n).map(move |(i, _)| (*n, i))) {
         let mut r = &texto[i + nome.len()..];
         if r.starts_with(char::is_alphabetic) {
             continue;
@@ -517,21 +527,26 @@ pub(super) fn siglas(texto: &str) -> HashMap<String, (String, String)> {
         }
         let Some((chave, k)) = grupo(r) else { continue };
         r = &r[k..];
-        let par = if nome == "\\DeclareAcronym" {
-            grupo(r).map(|(g, _)| {
+        let sigla = match nome {
+            "\\DeclareAcronym" | "\\newglossaryentry" => grupo(r).map(|(g, _)| {
                 let o = opcoes_chave_valor(g);
-                let valor = |c: &str| o.iter().find(|(k, _)| k == c).map(|(_, v)| v.trim_matches(['{', '}']).to_string());
-                (valor("short").unwrap_or_else(|| chave.to_string()), valor("long").unwrap_or_default())
-            })
-        } else if nome == "\\newacronym" {
-            grupo(r).and_then(|(curta, k)| grupo(&r[k..]).map(|(longa, _)| (curta.to_string(), longa.to_string())))
-        } else {
+                let valor = |c: &str| o.iter().find(|(k, _)| k == c).map(|(_, v)| v.trim_matches(['{', '}']).trim().to_string()).unwrap_or_default();
+                if nome == "\\DeclareAcronym" {
+                    let curta = Some(valor("short")).filter(|c| !c.is_empty()).unwrap_or_else(|| chave.trim().to_string());
+                    Sigla { curta, longa: valor("long"), ..Sigla::default() }
+                } else {
+                    Sigla { curta: valor("name"), descricao: valor("description"), simbolo: valor("symbol"), ..Sigla::default() }
+                }
+            }),
+            "\\newacronym" => grupo(r).and_then(|(curta, k)| grupo(&r[k..]).map(|(longa, _)| Sigla { curta: curta.trim().into(), longa: longa.trim().into(), ..Sigla::default() })),
             // `\\acro{chave}[curta]{longa}`: sem a curta, a chave é a sigla.
-            let (curta, k) = opcional_aqui(r).unwrap_or((chave, 0));
-            grupo(&r[k..]).map(|(longa, _)| (curta.to_string(), longa.to_string()))
+            _ => {
+                let (curta, k) = opcional_aqui(r).unwrap_or((chave, 0));
+                grupo(&r[k..]).map(|(longa, _)| Sigla { curta: curta.trim().into(), longa: longa.trim().into(), ..Sigla::default() })
+            }
         };
-        if let Some((curta, longa)) = par {
-            siglas.entry(chave.trim().to_string()).or_insert((curta.trim().to_string(), longa.trim().to_string()));
+        if let Some(s) = sigla {
+            siglas.entry(chave.trim().to_string()).or_insert(s);
         }
     }
     siglas
@@ -543,8 +558,8 @@ pub(super) fn lista_de_siglas(corpo: &str, texto_todo: &str) -> String {
     if !corpo.contains("\\begin{acronym}") && !corpo.contains("\\printacronyms") {
         return corpo.to_string();
     }
-    let lista = |chaves: &[(String, (String, String))]| {
-        let itens: String = chaves.iter().map(|(_, (curta, longa))| format!("\\item[{curta}] {longa}\n")).collect();
+    let lista = |chaves: &[(String, Sigla)]| {
+        let itens: String = chaves.iter().filter(|(_, s)| !s.longa.is_empty()).map(|(_, s)| format!("\\item[{}] {}\n", s.curta, s.longa)).collect();
         format!("\\begin{{description}}\n{itens}\\end{{description}}")
     };
     let mut saida = corpo.to_string();
@@ -561,7 +576,7 @@ pub(super) fn lista_de_siglas(corpo: &str, texto_todo: &str) -> String {
         let depois = i + "\\printacronyms".len();
         let fim = depois + opcional_aqui(&saida[depois..]).map_or(0, |o| o.1);
         let mut chaves: Vec<_> = siglas(texto_todo).into_iter().collect();
-        chaves.sort_by_key(|a| a.1 .0.to_lowercase());
+        chaves.sort_by_key(|a| a.1.curta.to_lowercase());
         saida.replace_range(i..fim, &format!("\\section*{{Siglas}}\n{}", lista(&chaves)));
     }
     saida

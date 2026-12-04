@@ -3240,7 +3240,7 @@ impl Inline<'_> {
             // O alvo prende o nome ao parágrafo (em `paragrafo`); aqui só o texto aparece.
             "hypertarget" => self.grupo(grupo(depois).map_or("", |g| g.0)),
             "hyperlink" => self.com_link(&format!("#rotulo:{}", arg.trim()), grupo(depois).map_or("", |g| g.0)),
-            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" | "gls" | "Gls" | "glspl" | "Glspl" | "ac" | "Ac" | "acp" | "Acp" | "acs" | "acsp" | "acl" | "Acl" | "aclp" | "acf" | "Acf" | "acfp" | "acrshort" | "acrlong" | "Acrlong" | "acrfull" | "Acrfull" => return self.referencia(nome, arg),
+            "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" | "gls" | "Gls" | "glspl" | "Glspl" | "ac" | "Ac" | "acp" | "Acp" | "acs" | "acsp" | "acl" | "Acl" | "aclp" | "acf" | "Acf" | "acfp" | "acrshort" | "acrlong" | "Acrlong" | "acrfull" | "Acrfull" | "glsdesc" | "Glsdesc" | "glssymbol" | "glsunset" => return self.referencia(nome, arg),
             "citeauthor" | "citeyear" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => {
                 let partes: Vec<String> = arg.split(',').map(|k| {
                     let (autores, ano) = &self.ctx.fontes[k.trim()];
@@ -3364,13 +3364,20 @@ impl Inline<'_> {
     /// `\gls`/`\ac` (a primeira vez "longa (curta)", depois a curta), `\acs`/`\acrshort`, `\acl`/`\acrlong`,
     /// `\acf`/`\acrfull`; com `p`/`pl` no plural e com maiúscula no começo (`\Gls`, `\Ac`).
     fn sigla(&mut self, nome: &str, chave: &str) {
-        let (curta, longa) = &self.ctx.siglas[chave];
+        let s = &self.ctx.siglas[chave];
+        let (curta, longa) = (&s.curta, &s.longa);
         let plural = if nome.ends_with('p') || nome.ends_with("pl") { "s" } else { "" };
         let base = nome.to_ascii_lowercase();
         // Só o `\gls`/`\ac` e o `\acf` contam como uso (o `\acs` e o `\acrfull` não gastam a primeira vez).
-        let conta = !matches!(base.as_str(), "acs" | "acsp" | "acrshort" | "acl" | "aclp" | "acrlong" | "acrfull");
+        let conta = !matches!(base.as_str(), "acs" | "acsp" | "acrshort" | "acl" | "aclp" | "acrlong" | "acrfull" | "glsdesc" | "glssymbol");
         let primeira = conta && self.ctx.siglas_usadas.borrow_mut().insert(chave.to_string());
         let mut texto = match base.as_str() {
+            // `\glsunset`: conta como usada, sem escrever nada.
+            "glsunset" => return,
+            "glsdesc" => s.descricao.clone(),
+            "glssymbol" => s.simbolo.clone(),
+            // A entrada de glossário (sem forma longa) é sempre o nome.
+            _ if longa.is_empty() => format!("{curta}{plural}"),
             "acs" | "acsp" | "acrshort" => format!("{curta}{plural}"),
             "acl" | "aclp" | "acrlong" => format!("{longa}{plural}"),
             "acf" | "acfp" | "acrfull" => format!("{longa}{plural} ({curta}{plural})"),
@@ -3598,7 +3605,7 @@ struct Ctx {
     nomes_rotulos: std::rc::Rc<HashMap<String, String>>,
     /// Sigla (`\newacronym`, `\DeclareAcronym`, `\acro`) → (curta, longa), e as já usadas: o `\gls`
     /// da primeira vez sai por extenso.
-    siglas: std::rc::Rc<HashMap<String, (String, String)>>,
+    siglas: std::rc::Rc<HashMap<String, pacotes::Sigla>>,
     siglas_usadas: std::rc::Rc<std::cell::RefCell<std::collections::HashSet<String>>>,
     /// A largura do texto em pontos (o `\linewidth` das imagens).
     largura_util: f32,
@@ -6894,6 +6901,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         assert_eq!(textos, ["se\u{a0}x:", "\u{a0}\u{a0}faz\u{a0}y"]);
         let trechos: Vec<_> = d.blocos[1].conteudo.textos().into_iter().flatten().collect();
         assert!(trechos.iter().all(|t| t.estilo & CODIGO != 0) && trechos.iter().any(|t| t.texto == "faz" && t.estilo & NEGRITO != 0), "{trechos:?}");
+    }
+
+    #[test]
+    fn entradas_de_glossario_e_glsunset() {
+        let tex = "\\documentclass{article}\n\\usepackage{glossaries}\n\\newglossaryentry{latex}{name={LaTeX}, description={sistema de composição}, symbol={\\ensuremath{\\lambda}}}\n\\newacronym{ufpe}{UFPE}{Universidade Federal de Pernambuco}\n\\begin{document}\n\\gls{latex}, \\gls{latex}: \\glsdesc{latex}. \\glsunset{ufpe}\\gls{ufpe}.\n\\printacronyms\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        assert_eq!(textos[0], "LaTeX, LaTeX: sistema de composição. UFPE.");
+        // A lista de siglas não leva a entrada de glossário.
+        assert!(textos.iter().any(|t| t.starts_with("UFPE")) && !textos[1..].iter().any(|t| t.contains("LaTeX")), "{textos:?}");
     }
 
     #[test]
