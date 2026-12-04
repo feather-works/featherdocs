@@ -3624,11 +3624,23 @@ impl Inline<'_> {
     fn desenho_na_linha(&mut self, nome: &str, depois: &str) -> Option<usize> {
         // `\faCircleInfo`, `\faLightbulb[regular]`: o ícone, do tamanho da letra e na cor do texto.
         let cor = if self.e.cor == 0 { 0x000000FF } else { self.e.cor };
+        // `\faIcon[regular]{map-marker-alt}` (fontawesome5/6): o mesmo que `\faMapMarkerAlt`.
+        let mut extra = 0;
+        let pelo_nome;
+        let nome = if nome == "faIcon" {
+            extra = opcional(depois).filter(|_| depois.starts_with('[')).map_or(0, |o| o.1);
+            let (g, k) = grupo(&depois[extra..])?;
+            extra += k;
+            pelo_nome = std::iter::once("fa".to_string()).chain(g.trim().split('-').map(maiuscula_inicial)).collect::<String>();
+            pelo_nome.as_str()
+        } else {
+            nome
+        };
         if let Some(svg) = icones::svg(nome, &format!("#{:06x}", cor >> 8)) {
             let lado = 0.9 * if self.e.tamanho > 0.0 { self.e.tamanho } else { self.ctx.classe.tamanhos[4] };
             let origem = crate::base64::para_data_url("image/svg+xml", svg.as_bytes());
             self.saida.push(Trecho { estilo: self.e.estilo | self.ctx.classe.familia, ..Trecho::objeto(Marca::Imagem { origem, largura: lado, altura: lado }) });
-            return Some(if depois.starts_with('[') { opcional(depois).map_or(0, |o| o.1) } else { 0 });
+            return Some(if extra > 0 { extra } else if depois.starts_with('[') { opcional(depois).map_or(0, |o| o.1) } else { 0 });
         }
         // `\tikz[opções] …;` ou `\tikz{…}` no meio do texto: o desenho vira imagem na linha.
         if nome == "tikz" {
@@ -7143,6 +7155,12 @@ Como diz \cite[p.~4]{silva2023} e \parencite{a, b}.
         let svg = String::from_utf8(crate::base64::de_data_url(imagens[0]).unwrap().1).unwrap();
         assert!(svg.contains("#e03030"), "{svg}");
         assert_eq!(texto_puro(t), "Texto  e  fim.");
+        // Os do cabeçalho de currículo, também pelo `\faIcon{nome}` (o nome vazava no texto).
+        let l = ler_com_avisos("\\begin{document}\\faPhone{} 1 \\faEnvelope{} a \\faIcon{map-marker-alt} b \\faIcon[regular]{star}\\end{document}");
+        let t = &l.documento.blocos[0].conteudo.textos()[0];
+        assert_eq!(t.iter().filter(|x| matches!(x.marca.as_deref(), Some(Marca::Imagem { .. }))).count(), 4);
+        assert_eq!(texto_puro(t).trim(), "1  a  b");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
     #[test]
