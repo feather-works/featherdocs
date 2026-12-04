@@ -733,3 +733,17 @@ pub(super) fn alltt(corpo: &str) -> String {
     }
     saida
 }
+
+/// O `hangparas{recuo}{linhas}` (pacote `hanging`): cada parágrafo de dentro ganha o `\\hangpara`.
+pub(super) fn hangparas(corpo: &str) -> String {
+    let (abre, fecha) = ("\\begin{hangparas}", "\\end{hangparas}");
+    let mut saida = corpo.to_string();
+    while let Some(i) = saida.find(abre) {
+        let depois = i + abre.len();
+        let Some((args, k)) = grupo(&saida[depois..]).and_then(|(r, a)| grupo(&saida[depois + a..]).map(|(l, b)| ((r.to_string(), l.to_string()), a + b))) else { break };
+        let Some(f) = saida[depois + k..].find(fecha).map(|f| depois + k + f) else { break };
+        let paragrafos: Vec<String> = saida[depois + k..f].split("\n\n").filter(|p| !p.trim().is_empty()).map(|p| format!("\\hangpara{{{}}}{{{}}}{}", args.0, args.1, p.trim())).collect();
+        saida.replace_range(i..f + fecha.len(), &format!("\n\n{}\n\n", paragrafos.join("\n\n")));
+    }
+    saida
+}

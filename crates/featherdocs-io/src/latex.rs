@@ -272,7 +272,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let junto = expandir_macros(format!("{preambulo}{INICIO_DO_CORPO}{corpo}"), &macros);
     let corpo_expandido = junto.split_once(INICIO_DO_CORPO).map_or(junto.clone(), |(_, c)| c.to_string());
     let corpo_expandido = if avisos::classe_do_preambulo(preambulo).as_deref() == Some("exam") { exam::reescrever(&corpo_expandido, preambulo, Classe::do_preambulo(preambulo)) } else { corpo_expandido };
-    let corpo_expandido = pacotes::alltt(&pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo))))));
+    let corpo_expandido = pacotes::hangparas(&pacotes::alltt(&pacotes::scshape(&pacotes::tabbing(&pacotes::paralist(&pacotes::nomenclatura(&pacotes::lista_de_siglas(&notas_separadas(&bibliografia_manual(&corpo_expandido, preambulo)), &limpo)))))));
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
@@ -6959,6 +6959,9 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         assert!((d.blocos[0].atrib.recuo_esq - cm).abs() < 0.5 && (d.blocos[0].atrib.primeira + cm).abs() < 0.5, "{:?}", d.blocos[0].atrib);
         assert!((d.blocos[1].atrib.recuo_esq - 2.0 * cm).abs() < 0.5);
         assert_eq!(d.blocos[2].atrib.recuo_esq, 0.0);
+        let d = ler("\\documentclass{article}\n\\begin{document}\n\\begin{hangparas}{1cm}{1}\nUm.\n\nDois.\n\\end{hangparas}\nFora.\n\\end{document}\n");
+        let recuos: Vec<f32> = d.blocos.iter().map(|b| b.atrib.recuo_esq).collect();
+        assert!(recuos[0] > 20.0 && recuos[1] > 20.0 && recuos[2] == 0.0, "{recuos:?}");
     }
 
     #[test]
