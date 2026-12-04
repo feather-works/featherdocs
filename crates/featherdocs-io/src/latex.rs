@@ -1886,6 +1886,10 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     }
     // `pdfpages`: o `\includepdf[pages=…]{anexo.pdf}` é uma página só com o PDF, como imagem na largura do texto.
     // shortcut: só a primeira página do PDF; as `pages=` e o `nup=` não são seguidos.
+    // `geometry`: o `\newgeometry{…}` e o `\restoregeometry` começam página nova; as margens do meio do
+    // documento não são seguidas (as do preâmbulo valem para tudo).
+    macros.entry("newgeometry".into()).or_insert_with(|| MacroDef { args: 1, corpo: "\\clearpage ".into(), ..MacroDef::default() });
+    macros.entry("restoregeometry".into()).or_insert_with(|| curta("\\clearpage "));
     macros.entry("includepdf".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\clearpage\\begin{center}\\includegraphics[width=\\linewidth]{#2}\\end{center}\\clearpage ".into(), padroes: vec![Some(String::new())], fim: None });
     macros.entry("marginpar".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\footnote{#2}".into(), padroes: vec![Some(String::new())], fim: None });
     for nome in ["reversemarginpar", "normalmarginpar"] {
@@ -3570,7 +3574,7 @@ const SIMBOLOS_DE_TEXTO: &[(&str, &str)] = &[
     ("textpm", "±"), ("texttimes", "×"), ("textdiv", "÷"), ("textminus", "−"), ("textonehalf", "½"), ("textonequarter", "¼"), ("textthreequarters", "¾"),
     ("textordfeminine", "ª"), ("textordmasculine", "º"), ("textnumero", "№"), ("textreferencemark", "※"),
     ("textless", "<"), ("textgreater", ">"), ("textleftarrow", "←"), ("textrightarrow", "→"), ("textuparrow", "↑"), ("textdownarrow", "↓"),
-    ("textlnot", "¬"), ("textbrokenbar", "¦"), ("textlozenge", "◊"), ("textinterrobang", "‽"), ("textdied", "†"), ("texttildelow", "˜"), ("textbardbl", "‖"),
+    ("textlnot", "¬"), ("textbrokenbar", "¦"), ("textlozenge", "◊"), ("textinterrobang", "‽"), ("textborn", "*"), ("textdied", "†"), ("texttildelow", "˜"), ("textbardbl", "‖"),
     ("checkmark", "✓"), ("cmark", "✓"), ("xmark", "✗"),
 ];
 
@@ -7086,6 +7090,15 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
             _ => None,
         });
         assert_eq!(img.as_deref(), Some("anexo.pdf"), "{:?}", d.blocos.iter().map(|b| &b.conteudo).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn newgeometry_aceito_sem_efeito() {
+        let l = ler_com_avisos("\\documentclass{article}\n\\usepackage{geometry}\n\\begin{document}\n\\newgeometry{margin=1cm}\nLargo \\textborn{} 1900.\n\\restoregeometry\nFim.\n\\end{document}\n");
+        // Os vazios são as quebras de página do `\\newgeometry` e do `\\restoregeometry`.
+        let textos: Vec<String> = l.documento.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).filter(|t: &String| !t.is_empty()).collect();
+        assert_eq!(textos, ["Largo * 1900.", "Fim."]);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 
     #[test]

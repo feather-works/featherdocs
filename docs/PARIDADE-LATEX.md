@@ -370,7 +370,7 @@
 - [~] `\textbullet` `\textperiodcentered` `\textasteriskcentered` `\textparagraph` `\textsection`
 - [x] `\textless` `\textgreater` `\textleftarrow` `\textrightarrow` `\textuparrow` `\textdownarrow`
 - [x] `\textnumero` `\textreferencemark` `\textcolonmonetary` `\textlira` `\textnaira` `\textwon` `\textbaht`
-- [~] `\textflorin` `\textlnot` `\textbrokenbar` `\textlozenge` `\textinterrobang` `\textborn` `\textdied` (falta `\textborn`)
+- [x] `\textflorin` `\textlnot` `\textbrokenbar` `\textlozenge` `\textinterrobang` `\textborn` `\textdied`
 - [x] `\checkmark` `\ding{}` (`pifont`) `\cmark` `\xmark`
 - [x] `\ldots` em modo texto e `\textellipsis`
 - [~] `\ensuremath{}` (símbolo que funciona em texto e fórmula)
@@ -478,7 +478,7 @@
 - [x] `geometry`: `letterpaper`
 - [~] `geometry`: `a5paper`
 - [~] `geometry`: `twoside` `bindingoffset` `headheight` `footskip` `includehead` `includefoot` `heightrounded` `showframe`
-- [ ] `\newgeometry{}` / `\restoregeometry` (muda no meio)
+- [~] `\newgeometry{}` / `\restoregeometry` (muda no meio) (começa página nova; as margens novas não são seguidas)
 - [~] `\setmarginsrb` (`vmargin`)
 - [~] `\paperwidth` / `\setlength{\paperwidth}{…}`
 - [ ] `\pdfpagewidth` `\pdfpageheight` `\pdfminorversion` `\pdfcompresslevel`
