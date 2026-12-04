@@ -2869,11 +2869,16 @@ fn laco(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>) -> Option<
 /// o que vem depois; `\@ifundefined{nome}`, `\@ifpackageloaded{p}` e `\@ifclassloaded{c}` escolhem o
 /// ramo; `\IfFileExists{f}` escolhe o "existe" (o arquivo que falta entra no aviso da imagem/`\input`).
 fn testes_do_kernel(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>, preambulo: &str, decidir: bool) -> Option<Passo> {
-    // Os dois ramos `{sim}{não}` depois de `pular` bytes: o escolhido e até onde foi lido.
-    let escolher = |pular: usize, sim: bool| grupos(&depois[pular..], 2).map(|(g, k)| Passo::Trocar(g[usize::from(!sim)].to_string(), pular + k));
+    // Os dois ramos depois de `pular` bytes, `{sim}{não}` ou `\sim\nao` (um comando sem chaves).
+    let ramos = |pular: usize| -> Option<([&str; 2], usize)> {
+        let (a, k) = grupo_ou_comando(&depois[pular..])?;
+        let (b, j) = grupo_ou_comando(&depois[pular + k..])?;
+        Some(([a, b], pular + k + j))
+    };
+    let escolher = |pular: usize, sim: bool| ramos(pular).map(|(g, k)| Passo::Trocar(g[usize::from(!sim)].to_string(), k));
     match nome {
         "Arrobaifstar" => {
-            let (g, k) = grupos(depois, 2)?;
+            let (g, k) = ramos(0)?;
             let resto = depois[k..].trim_start();
             match resto.strip_prefix('*') {
                 Some(r) => Some(Passo::Trocar(g[0].to_string(), depois.len() - r.len())),
@@ -2883,15 +2888,15 @@ fn testes_do_kernel(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>
         "Arrobaifnextchar" => {
             let c = depois.trim_start().chars().next()?;
             let pular = depois.len() - depois.trim_start().len() + c.len_utf8();
-            let k = grupos(&depois[pular..], 2)?.1;
-            escolher(pular, depois[pular + k..].trim_start().starts_with(c))
+            let k = ramos(pular)?.1;
+            escolher(pular, depois[k..].trim_start().starts_with(c))
         }
         "Arrobaifundefined" | "Arrobaifpackageloaded" | "Arrobaifclassloaded" | "IfFileExists" => {
             let (alvo, a) = grupo(depois)?;
             let alvo = alvo.trim();
             let sim = match nome {
                 // Um `\def` ainda pode aparecer: só decide quando o texto parou de mudar (como o `\ifx`).
-                "Arrobaifundefined" if !decidir => return grupos(&depois[a..], 2).map(|(_, k)| Passo::Copiar(a + k)),
+                "Arrobaifundefined" if !decidir => return ramos(a).map(|(_, k)| Passo::Copiar(k)),
                 "Arrobaifundefined" => !macros.contains_key(alvo),
                 "Arrobaifpackageloaded" => avisos::pacotes_do_preambulo(preambulo).iter().any(|p| p == alvo),
                 "Arrobaifclassloaded" => avisos::classe_do_preambulo(preambulo).as_deref() == Some(alvo),
@@ -2901,6 +2906,21 @@ fn testes_do_kernel(nome: &str, depois: &str, macros: &HashMap<String, MacroDef>
         }
         _ => None,
     }
+}
+
+/// Um argumento: o `{grupo}` ou, sem chaves, o comando (`\\x`) ou a letra seguinte.
+fn grupo_ou_comando(s: &str) -> Option<(&str, usize)> {
+    let t = s.trim_start();
+    let ini = s.len() - t.len();
+    if t.starts_with('{') {
+        return grupo(s);
+    }
+    // O `comando` come o `*` do nome; aqui ele é do que vem depois (o `\\@ifstar\\a\\b*`).
+    let n = match comando(t).1 {
+        n if t.starts_with('\\') => n - usize::from(n > 2 && t[..n].ends_with('*')),
+        _ => t.chars().next()?.len_utf8(),
+    };
+    Some((&t[..n], ini + n))
 }
 
 /// `\\newif\\ifrascunho`, `\\rascunhotrue`/`\\rascunhofalse` e o `\\ifrascunho … \\else … \\fi` (e o
@@ -8084,6 +8104,9 @@ Texto.
     fn testes_do_kernel_com_makeatletter() {
         let l = ler_com_avisos("\\documentclass{article}\\usepackage{xcolor}\\makeatletter\\newcommand{\\f}{\\@ifstar{E}{N}}\\newcommand{\\g}{\\@ifnextchar[{O}{S}}\\newcommand{\\h}{\\@ifundefined{zz}{U}{D}\\@ifundefined{f}{U}{D}}\\newcommand{\\p}{\\@ifpackageloaded{xcolor}{P}{Q}\\@ifpackageloaded{tikz}{P}{Q}\\@ifclassloaded{article}{C}{K}}\\makeatother\\begin{document}\\f* \\f{} \\g[x] \\g{} \\h \\p \\IfFileExists{a.tex}{F}{G}\\end{document}");
         assert!(matches!(&l.documento.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "E N O[x] S UD PQC F"), "{:?}", l.documento.blocos[0].conteudo);
+        // Os ramos sem chaves (`\@ifstar\a\b`, o jeito mais comum), com o `*` depois deles.
+        let d = ler("\\documentclass{article}\\makeatletter\\newcommand{\\f}{\\@ifstar\\fa\\fb}\\newcommand{\\fa}{E}\\newcommand{\\fb}{N}\\makeatother\\begin{document}\\f* \\f{}\\end{document}");
+        assert!(matches!(&d.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "E N"), "{:?}", d.blocos[0].conteudo);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 

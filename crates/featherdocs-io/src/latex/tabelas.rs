@@ -161,9 +161,18 @@ pub(super) fn linhas_de_tabela(corpo: &str, colunas: &str, ctx: &Ctx) -> (Vec<Ve
 
 /// O `>{…}` e o `<{…}` (`array`) de cada coluna da régua: `>{\\bfseries}l<{ kg}` = ("\\bfseries", " kg").
 fn em_volta_das_colunas(regua: &str) -> Vec<(String, String)> {
+    // `*{3}{c}` = `ccc`, aberto antes (senão as colunas depois dele ficam no lugar errado).
+    let mut regua = regua.to_string();
+    for _ in 0..16 {
+        let Some(p) = regua.find('*') else { break };
+        let Some((g, k)) = super::grupos(&regua[p + 1..], 2) else { break };
+        let vezes = g[0].trim().parse::<usize>().unwrap_or(1).min(64);
+        let aberta = g[1].repeat(vezes);
+        regua.replace_range(p..p + 1 + k, &aberta);
+    }
     let mut saida: Vec<(String, String)> = Vec::new();
     let mut antes = String::new();
-    let mut r = regua;
+    let mut r = regua.as_str();
     while let Some(c) = r.chars().next() {
         r = &r[c.len_utf8()..];
         let arg = grupo(r).filter(|_| r.trim_start().starts_with('{'));
@@ -247,6 +256,8 @@ mod testes {
         assert!(sem_comando(&mut s, "cline", 1));
         assert_eq!(s, "a & b \\\\  c");
         assert_eq!(fios_de(" \\midrule \\cmidrule(lr){2-3} \\hline\\cline{1-2} "), ["M", "c2-3", "H", "C1-2"]);
+        assert_eq!(em_volta_das_colunas("*{2}{c}>{\\bfseries}l").len(), 3);
+        assert_eq!(em_volta_das_colunas("*{2}{c}>{\\bfseries}l")[2].0, "\\bfseries");
         assert_eq!(em_volta_das_colunas(">{\\bfseries}l<{ kg}|p{2cm}@{}>{\\it}c"), [("\\bfseries".into(), " kg".into()), (String::new(), String::new()), ("\\it".into(), String::new())]);
         assert_eq!(linhas_cruas("a & \\makecell{b\\\\c} \\\\ \\{d\\\\ e"), ["a & \\makecell{b\\\\c} ", " \\{d", " e"]);
         assert_eq!(sem_cabecalho_repetido("A \\\\ \\endfirsthead A \\\\ \\endhead 1 \\\\"), "A \\\\  1 \\\\");
