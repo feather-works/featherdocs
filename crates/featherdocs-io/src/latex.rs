@@ -1825,7 +1825,7 @@ fn altacv(macros: &mut HashMap<String, MacroDef>) {
 /// O que a classe `moderncv` define: o cabeçalho com nome e contatos, as linhas do currículo e a carta.
 fn moderncv(macros: &mut HashMap<String, MacroDef>) {
     let m = |args: usize, corpo: &str, opcional: bool| MacroDef { args, corpo: corpo.into(), padroes: if opcional { vec![Some(String::new())] } else { Vec::new() }, fim: None };
-    for campo in ["cvnome", "cvendereco", "cvfone", "cvemail", "cvsite", "cvnasc", "cvdest", "cvassunto", "cvabertura", "cvfecho", "cvps", "cvanexo", "cvsocial"] {
+    for campo in ["cvnome", "cvendereco", "cvfone", "cvemail", "cvsite", "cvnasc", "cvdest", "cvassunto", "cvabertura", "cvfecho", "cvps", "cvanexo", "cvsocial", "cvextra", "cvcitacao"] {
         macros.entry(format!("feather{campo}")).or_default();
     }
     macros.entry("Arrobatitle".into()).or_default();
@@ -1842,8 +1842,11 @@ fn moderncv(macros: &mut HashMap<String, MacroDef>) {
         ("cvskillhead", m(1, "", true)),
         ("email", m(1, "\\def\\feathercvemail{#1}", false)),
         ("homepage", m(1, "\\def\\feathercvsite{#1}", false)),
+        ("extrainfo", m(1, "\\def\\feathercvextra{#1}", false)),
+        // `\quote{…}` do moderncv é um comando (a frase em itálico debaixo do cabeçalho), não o ambiente.
+        ("quote", m(1, "\\def\\feathercvcitacao{\\par\\textit{#1}}", false)),
         ("born", m(1, "\\def\\feathercvnasc{#1}", false)),
-        ("makecvtitle", m(0, "\\begin{center}{\\Huge\\textbf{\\feathercvnome}}\\par{\\large\\Arrobatitle}\\par \\feathercvendereco\\par \\feathercvfone\\feathercvemail\\quad\\feathercvsite\\quad\\feathercvnasc\\par \\feathercvsocial\\end{center}", false)),
+        ("makecvtitle", m(0, "\\begin{center}{\\Huge\\textbf{\\feathercvnome}}\\par{\\large\\Arrobatitle}\\par \\feathercvendereco\\par \\feathercvfone\\feathercvemail\\quad\\feathercvsite\\quad\\feathercvnasc\\quad\\feathercvextra\\par \\feathercvsocial\\feathercvcitacao\\end{center}", false)),
         // `\cventry[espaço]{anos}{cargo}{empresa}{cidade}{nota}{descrição}`.
         ("cventry", m(7, "\\par\\textbf{#2}\\quad\\textbf{#3}\\quad\\textit{#4}\\quad #5\\quad #6\\par #7\\par ", true)),
         ("cvitem", m(3, "\\par\\textbf{#2}\\quad #3\\par ", true)),
@@ -8366,6 +8369,9 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         let tudo = t.join(" | ");
         assert!(tudo.contains("111") && tudo.contains("222") && tudo.contains("ana") && tudo.contains("0000"), "{tudo}");
         assert!(tudo.contains("Rust") && tudo.contains("3/5"), "{tudo}");
+        let d = ler("\\documentclass{moderncv}\\name{A}{B}\\extrainfo{Mais}\\quote{Frase}\\begin{document}\\makecvtitle\\end{document}");
+        let tudo: String = d.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect::<String>()), _ => None }).collect::<Vec<_>>().join("|");
+        assert!(tudo.contains("Mais") && tudo.contains("Frase"), "{tudo}");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
