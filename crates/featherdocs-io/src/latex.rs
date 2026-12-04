@@ -1929,6 +1929,13 @@ fn caixas_e_idiomas(macros: &mut HashMap<String, MacroDef>, texto: &str) {
     // `boxedminipage{largura}`: a moldura (a largura é a do texto); `\tcbox[opções]{texto}` em linha: o texto.
     macros.entry(chave_de_ambiente("boxedminipage")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{framed}".into(), fim: Some("\\end{framed}".into()), ..MacroDef::default() });
     macros.entry("tcbox".into()).or_insert_with(|| MacroDef { args: 2, corpo: "#2".into(), padroes: vec![Some(String::new())], fim: None });
+    // Comandos que são outro já conhecido: `\includesvg` e `\includestandalone` são a imagem, o `\todo` é a nota
+    // da margem, a parte de baixo do `tcolorbox` começa parágrafo; a fonte da matemática e o `\newcites` não são texto.
+    for (nome, args, corpo) in [("includesvg", 2, "\\includegraphics[#1]{#2}"), ("includestandalone", 2, "\\includegraphics[#1]{#2}"), ("todo", 2, "\\marginpar{#2}"), ("setmathfont", 2, ""), ("newcites", 3, "")] {
+        macros.entry(nome.into()).or_insert_with(|| MacroDef { args, corpo: corpo.into(), padroes: vec![Some(String::new())], fim: None });
+    }
+    macros.entry("tcblower".into()).or_insert_with(|| MacroDef { corpo: "\\par \\hrule\\par ".into(), ..MacroDef::default() });
+    macros.entry(chave_de_ambiente("tcblisting")).or_insert_with(|| MacroDef { args: 1, corpo: "\\begin{verbatim}".into(), fim: Some("\\end{verbatim}".into()), ..MacroDef::default() });
     // A marca-d'água do `draftwatermark` não sai (o texto dela não é do documento).
     for nome in ["SetWatermarkText", "SetWatermarkScale", "SetWatermarkAngle", "SetWatermarkLightness", "SetWatermarkFontSize", "SetWatermarkColor"] {
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, ..MacroDef::default() });
@@ -8452,5 +8459,22 @@ Texto.
         assert!(!textos.contains("0.3") && !textos.contains("colspec"), "{textos}");
         assert!(l.documento.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Imagem { .. })));
         assert!(l.avisos.iter().all(|a| !matches!(a.nome.as_str(), "wrapfigure" | "tblr" | "NiceTabular" | "tabu")), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn includesvg_todo_tcblower_e_tcblisting() {
+        let l = ler_com_avisos(r"\documentclass{article}\usepackage{svg,todonotes,tcolorbox}\setmathfont{XITS Math}\newcites{sec}{Outras}\begin{document}\includesvg[width=3cm]{fig}
+
+a\todo{fazer} b
+
+\begin{tcolorbox}cima\tcblower baixo\end{tcolorbox}
+\begin{tcblisting}{colback=red}x = 1\end{tcblisting}
+\end{document}");
+        let b = &l.documento.blocos;
+        assert!(matches!(&b[0].conteudo, Conteudo::Imagem { origem, .. } if origem == "fig"), "{:?}", b[0].conteudo);
+        assert!(b.iter().any(|b| matches!(&b.conteudo, Conteudo::Codigo { codigo, .. } if codigo == "x = 1")));
+        let t: String = b.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect::<String>()), _ => None }).collect();
+        assert!(!t.contains("fazer") && !t.contains("XITS") && !t.contains("Outras") && t.contains("cima") && t.contains("baixo"), "{t}");
+        assert!(l.avisos.iter().all(|a| !a.nome.starts_with('\\')), "{:?}", l.avisos);
     }
 }
