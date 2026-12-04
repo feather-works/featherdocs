@@ -5826,11 +5826,36 @@ impl Analisador<'_> {
             if let Some((_, grp_len)) = grupo(&apos[extra_p..]) {
                 extra_p += grp_len;
             }
+        } else if matches!(nome, "wrapfigure" | "wraptable" | "tblr" | "longtblr" | "talltblr") {
+            // `\begin{wrapfigure}[linhas]{r}[saliência]{largura}`: a figura fica no próprio parágrafo.
+            // `\begin{tblr}[opções]{…}`: as opções de fora não são da tabela.
+            for i in 0..4 {
+                let k = if i % 2 == 0 { opcional(&apos[extra_p..]).filter(|_| apos[extra_p..].starts_with('[')).map(|o| o.1) } else { grupo(&apos[extra_p..]).map(|g| g.1) };
+                extra_p += k.unwrap_or(0);
+                if nome.contains("tblr") && i == 0 {
+                    break;
+                }
+            }
         }
         apos = &apos[extra_p..];
         let Some((corpo, total)) = corpo_do_ambiente(apos, nome) else { return false };
         self.i += n + k + extra_p + total;
-        let base = nome.trim_end_matches('*');
+        // `tabularray`, `nicematrix`, `tabu`: a tabela comum (do `tblr`, só o `colspec`).
+        let tblr;
+        let corpo = match grupo(corpo).filter(|(g, _)| nome.contains("tblr") && g.contains('=')) {
+            Some((g, k)) => {
+                let spec = opcoes_chave_valor(g).into_iter().find(|(c, _)| c.trim() == "colspec").map_or(String::new(), |(_, v)| v.trim().trim_start_matches('{').trim_end_matches('}').to_string());
+                tblr = format!("{{{spec}}}{}", &corpo[k..]);
+                tblr.as_str()
+            }
+            None => corpo,
+        };
+        let base = match nome.trim_end_matches('*') {
+            "wrapfigure" => "figure",
+            "wraptable" => "table",
+            "tblr" | "longtblr" | "talltblr" | "NiceTabular" | "tabu" | "longtabu" => "tabular",
+            b => b,
+        };
         let antes = self.saida.len();
         self.ambiente_por_nome(nome, base, largura, corpo);
         // O `\vspace` em espera foi junto para os blocos de dentro (na cópia do contexto) e já foi usado.
@@ -8406,5 +8431,26 @@ Texto \vet{v} e $\vet{u} + \ce{H2O}$ e \ce{Na+}. \qty{2}{\km} \numlist{1;2;3}.
         let t: Vec<String> = l.documento.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()), _ => None }).collect();
         assert_eq!(t, ["bm", "tb e hi", "in"], "{t:?}");
         assert!(l.avisos.iter().all(|a| !a.nome.starts_with('\\') && a.nome != "boxedminipage"), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn wrapfigure_e_tabelas_do_tabularray_nicematrix_e_tabu() {
+        let l = ler_com_avisos(r"\documentclass{article}\usepackage{wrapfig,tabularray,nicematrix,tabu}\begin{document}\begin{wrapfigure}{r}{0.3\textwidth}\centering\includegraphics{x}\caption{Leg}\end{wrapfigure}
+Texto.
+
+\begin{tblr}{colspec={lr},hlines}a & b\\ c & d\end{tblr}
+
+\begin{tblr}{cc}a & b\\ c & d\end{tblr}
+
+\begin{NiceTabular}{cc}a & b\\ c & d\end{NiceTabular}
+
+\begin{tabu}{X[2c]X}a & b\\ c & d\end{tabu}
+\end{document}");
+        let tabelas = l.documento.blocos.iter().filter(|b| matches!(&b.conteudo, Conteudo::Tabela { linhas, .. } if linhas.len() == 2 && linhas[0].len() == 2)).count();
+        assert_eq!(tabelas, 4, "{:?}", l.documento.blocos.iter().map(|b| format!("{:.40?}", b.conteudo)).collect::<Vec<_>>());
+        let textos: String = l.documento.blocos.iter().filter_map(|b| match &b.conteudo { Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect::<String>()), _ => None }).collect();
+        assert!(!textos.contains("0.3") && !textos.contains("colspec"), "{textos}");
+        assert!(l.documento.blocos.iter().any(|b| matches!(b.conteudo, Conteudo::Imagem { .. })));
+        assert!(l.avisos.iter().all(|a| !matches!(a.nome.as_str(), "wrapfigure" | "tblr" | "NiceTabular" | "tabu")), "{:?}", l.avisos);
     }
 }
