@@ -202,7 +202,7 @@
 - [~] `\sidenote` / `\marginnote` (`sidenotes`/`marginnote`/`tufte`): viram nota de rodapé (com número); `\newthought` em versalete
 - [x] `\mpfootnote` (nota em `minipage`)
 - [x] `footmisc` — `bottom` `perpage` `symbol` `stable` `hang` `multiple`
-- [x] `\footnote` repetida com `\footref{}`
+- [ ] `\footnote` repetida com `\footref{}` (conferido em 04/12: o rótulo vaza no texto)
 
 ### Índices e glossários
 - [ ] `\makeindex` + `\index{termo}`

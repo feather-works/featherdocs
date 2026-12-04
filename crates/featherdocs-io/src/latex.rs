@@ -361,6 +361,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         }
     }
     titulos_em_bloco(&mut doc, preambulo, capitulo);
+    profundidade_do_sumario(&mut doc, preambulo, capitulo);
     lista_de_referencias_inteira(&mut doc, &corpo_expandido);
     paginas(&mut doc);
     doc
@@ -389,6 +390,16 @@ fn secoes_sem_faixas(doc: &mut Documento) {
     let pagina = doc.pagina;
     for b in doc.blocos.iter_mut().filter(|b| matches!(b.conteudo, Conteudo::QuebraDeSecao { .. }) && b.secao.is_none()) {
         b.secao = Some(Box::new(featherdocs_core::modelo::Secao { pagina, ..Default::default() }));
+    }
+}
+
+/// `\setcounter{tocdepth}{n}`: o sumário vai até o nível n (0 = capítulo nas classes que o têm).
+fn profundidade_do_sumario(doc: &mut Documento, preambulo: &str, capitulo: bool) {
+    let Some(n) = preambulo.find("\\setcounter{tocdepth}").and_then(|p| grupo(&preambulo[p + 21..])).and_then(|(g, _)| g.trim().parse::<i8>().ok()) else { return };
+    for b in &mut doc.blocos {
+        if let Conteudo::Sumario { niveis, lista: 0, .. } = &mut b.conteudo {
+            *niveis = u8::try_from((n + i8::from(capitulo)).clamp(1, 6)).unwrap_or(3);
+        }
     }
 }
 
@@ -1310,7 +1321,7 @@ fn sem_comentarios(fonte: &str) -> String {
                     pular = i + 1 + nome.len() + k;
                 }
                 // O `%` no endereço do `\url{…}`/`\href{…}` é parte dele (`%20`), não comentário.
-                if matches!(nome, "url" | "href") {
+                if matches!(nome, "url" | "href" | "nolinkurl" | "path") {
                     if let Some((_, k)) = grupo(&resto[nome.len()..]) {
                         pular = i + 1 + nome.len() + k;
                     }
@@ -3422,7 +3433,8 @@ impl Inline<'_> {
             let k = opcional(depois).map_or(0, |(_, len)| len);
             if let Some((g, len)) = grupo(&depois[k..]) {
                 if let Some(d) = dimensao(g, self.ctx.classe).filter(|d| *d > 0.0) {
-                    let corpo = if self.e.tamanho > 0.0 { self.e.tamanho } else { self.ctx.classe.corpo };
+                    // Sem `10pt`/`12pt` na classe, o corpo é 0 (o padrão): 10 pt, senão a conta vai ao infinito (200 espaços).
+                    let corpo = [self.e.tamanho, self.ctx.classe.corpo, 10.0].into_iter().find(|t| *t > 0.0).unwrap_or(10.0);
                     let espacos = (d / (corpo * featherdocs_core::medida::largura(" ", 0, 1.0))).round().max(1.0) as usize;
                     self.texto(&"\u{a0}".repeat(espacos.min(200)), 0);
                 }
@@ -3645,7 +3657,8 @@ impl Inline<'_> {
             }
             // O `\\texttt` com comando dentro (`\\texttt{$\\backslash$}`) se lê; sem, fica como está (o `--` não vira travessão).
             "texttt" if arg.contains(['\\', '$']) => self.com_estilo(CODIGO, arg),
-            "texttt" | "code" | "verb" | "Verb" | "lstinline" => self.texto(arg, CODIGO),
+            // `\nolinkurl`/`\path` (`url`): o endereço como no `\url`, sem o link.
+            "texttt" | "code" | "verb" | "Verb" | "lstinline" | "nolinkurl" | "path" => self.texto(arg, CODIGO),
             "MakeUppercase" | "uppercase" => self.trocar_caixa(arg, true),
             "MakeLowercase" | "lowercase" => self.trocar_caixa(arg, false),
             "url" => {
@@ -8037,6 +8050,18 @@ Texto.
     fn testes_do_kernel_com_makeatletter() {
         let l = ler_com_avisos("\\documentclass{article}\\usepackage{xcolor}\\makeatletter\\newcommand{\\f}{\\@ifstar{E}{N}}\\newcommand{\\g}{\\@ifnextchar[{O}{S}}\\newcommand{\\h}{\\@ifundefined{zz}{U}{D}\\@ifundefined{f}{U}{D}}\\newcommand{\\p}{\\@ifpackageloaded{xcolor}{P}{Q}\\@ifpackageloaded{tikz}{P}{Q}\\@ifclassloaded{article}{C}{K}}\\makeatother\\begin{document}\\f* \\f{} \\g[x] \\g{} \\h \\p \\IfFileExists{a.tex}{F}{G}\\end{document}");
         assert!(matches!(&l.documento.blocos[0].conteudo, Conteudo::Paragrafo { texto } if texto.iter().map(|t| t.texto.as_str()).collect::<String>() == "E N O[x] S UD PQC F"), "{:?}", l.documento.blocos[0].conteudo);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn hspace_sem_corpo_tocdepth_e_nolinkurl() {
+        let l = ler_com_avisos("\\documentclass{article}\\usepackage{url}\\setcounter{tocdepth}{1}\\begin{document}\\tableofcontents\na\\hspace{1cm}b \\nolinkurl{x%20y} \\path{/usr/bin}\\end{document}");
+        assert!(matches!(l.documento.blocos[0].conteudo, Conteudo::Sumario { niveis: 1, .. }), "{:?}", l.documento.blocos[0].conteudo);
+        let Conteudo::Paragrafo { texto } = &l.documento.blocos[1].conteudo else { panic!() };
+        let t: String = texto.iter().map(|t| t.texto.as_str()).collect();
+        // 1 cm no corpo de 10 pt são uns 10 espaços (sem o `10pt` na classe saíam 200).
+        assert!((8..=12).contains(&t.matches('\u{a0}').count()), "{t:?}");
+        assert!(t.ends_with("b x%20y /usr/bin"), "{t:?}");
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
 }
