@@ -1,0 +1,388 @@
+//! O estado do motor: a pilha de entrada, os significados, as categorias, os contadores e o escopo dos grupos.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::leitor::Leitor;
+use crate::macros::Macro;
+use crate::token::{Cat, Token};
+
+/// As primitivas que o motor executa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prim {
+    Def,
+    Gdef,
+    Edef,
+    Xdef,
+    Let,
+    Global,
+    Relax,
+    Expandafter,
+    Noexpand,
+    Csname,
+    Endcsname,
+    String,
+    Number,
+    Romannumeral,
+    The,
+    Count,
+    Countdef,
+    Advance,
+    Multiply,
+    Divide,
+    Catcode,
+    Begingroup,
+    Endgroup,
+    Se(crate::condicionais::Teste),
+    Else,
+    Fi,
+    Or,
+}
+
+impl Prim {
+    /// As que se expandem (o resto é executado no laço principal).
+    pub fn expansiva(self) -> bool {
+        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or)
+    }
+}
+
+/// O significado de uma sequência de controle.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sig {
+    Macro(Rc<Macro>),
+    Prim(Prim),
+    /// `\let\x=a`: o caractere.
+    Car(char, Cat),
+    /// `\countdef\x=5`: o contador 5.
+    Contador(u16),
+}
+
+enum Fonte {
+    Arquivo(Leitor),
+    Lista(Vec<Token>, usize),
+    /// O token depois do `\noexpand`: sai sem expandir.
+    Cru(Token),
+}
+
+/// O que um grupo guarda para desfazer no fim.
+#[derive(Clone, PartialEq)]
+pub(crate) enum Chave {
+    Sig(Rc<str>),
+    Cat(char),
+    Cont(u16),
+}
+
+#[derive(Clone)]
+pub(crate) enum Valor {
+    Sig(Option<Sig>),
+    Cat(Option<Cat>),
+    Cont(i64),
+}
+
+pub struct Motor {
+    entrada: Vec<Fonte>,
+    sig: HashMap<Rc<str>, Sig>,
+    cats: HashMap<char, Cat>,
+    pub(crate) contadores: HashMap<u16, i64>,
+    salvos: Vec<Vec<(Chave, Valor)>>,
+    /// Condicionais abertos cujo ramo está sendo lido (o `\else`/`\fi` que vier fecha um deles).
+    pub(crate) condicionais: usize,
+    pub(crate) global: bool,
+    /// O último token veio do `\noexpand`.
+    pub(crate) cru: bool,
+    passos: usize,
+    /// O que sobra depois do motor, na ordem.
+    pub saida: Vec<Token>,
+}
+
+/// Quantos tokens o motor lê antes de desistir (uma macro que chama a si mesma para sempre).
+const LIMITE_DE_PASSOS: usize = 5_000_000;
+
+impl Default for Motor {
+    fn default() -> Self {
+        Self::novo()
+    }
+}
+
+impl Motor {
+    pub fn novo() -> Motor {
+        use crate::condicionais::Teste;
+        let mut sig = HashMap::new();
+        let prims = [
+            ("def", Prim::Def), ("gdef", Prim::Gdef), ("edef", Prim::Edef), ("xdef", Prim::Xdef), ("let", Prim::Let), ("global", Prim::Global),
+            ("relax", Prim::Relax), ("expandafter", Prim::Expandafter), ("noexpand", Prim::Noexpand), ("csname", Prim::Csname),
+            ("endcsname", Prim::Endcsname), ("string", Prim::String), ("number", Prim::Number), ("romannumeral", Prim::Romannumeral),
+            ("the", Prim::The), ("count", Prim::Count), ("countdef", Prim::Countdef), ("advance", Prim::Advance), ("multiply", Prim::Multiply),
+            ("divide", Prim::Divide), ("catcode", Prim::Catcode), ("begingroup", Prim::Begingroup), ("endgroup", Prim::Endgroup),
+            ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)),
+            ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
+            ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
+            ("else", Prim::Else), ("fi", Prim::Fi), ("or", Prim::Or),
+        ];
+        for (n, p) in prims {
+            sig.insert(n.into(), Sig::Prim(p));
+        }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), contadores: HashMap::new(), salvos: Vec::new(), condicionais: 0, global: false, cru: false, passos: 0, saida: Vec::new() }
+    }
+
+    /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
+    pub fn ler(&mut self, texto: &str) {
+        self.entrada.push(Fonte::Arquivo(Leitor::novo(texto)));
+    }
+
+    /// Lê toda a entrada; o que não é do motor vai para a `saida`.
+    pub fn executar(&mut self) {
+        while let Some(t) = self.token_x() {
+            self.comando(t);
+        }
+    }
+
+    pub fn categoria(&self, c: char) -> Cat {
+        self.cats.get(&c).copied().unwrap_or_else(|| Cat::inicial(c))
+    }
+
+    /// O próximo token, sem expandir.
+    pub(crate) fn token(&mut self) -> Option<Token> {
+        self.cru = false;
+        self.passos += 1;
+        if self.passos > LIMITE_DE_PASSOS {
+            self.entrada.clear();
+            return None;
+        }
+        loop {
+            let cats = &self.cats;
+            let cat = |c: char| cats.get(&c).copied().unwrap_or_else(|| Cat::inicial(c));
+            match self.entrada.last_mut()? {
+                Fonte::Arquivo(l) => {
+                    if let Some(t) = l.proximo(&cat) {
+                        return Some(t);
+                    }
+                }
+                Fonte::Lista(v, i) => {
+                    if let Some(t) = v.get(*i) {
+                        *i += 1;
+                        return Some(t.clone());
+                    }
+                }
+                Fonte::Cru(t) => {
+                    let t = t.clone();
+                    self.entrada.pop();
+                    self.cru = true;
+                    return Some(t);
+                }
+            }
+            self.entrada.pop();
+        }
+    }
+
+    /// O próximo token depois de expandir o que se expande.
+    pub(crate) fn token_x(&mut self) -> Option<Token> {
+        loop {
+            let t = self.token()?;
+            if self.cru || !self.expandir(&t) {
+                return Some(t);
+            }
+        }
+    }
+
+    /// Devolve tokens para a entrada (lidos antes dos que já estavam lá).
+    pub(crate) fn devolver(&mut self, tokens: Vec<Token>) {
+        if !tokens.is_empty() {
+            self.entrada.push(Fonte::Lista(tokens, 0));
+        }
+    }
+
+    pub(crate) fn devolver_cru(&mut self, t: Token) {
+        self.entrada.push(Fonte::Cru(t));
+    }
+
+    pub fn significado(&self, t: &Token) -> Option<Sig> {
+        match t {
+            Token::Cs(n) => self.sig.get(n).cloned(),
+            Token::Car(..) => None,
+        }
+    }
+
+    /// Expande `t` uma vez, se ele se expande.
+    pub(crate) fn expandir(&mut self, t: &Token) -> bool {
+        match self.significado(t) {
+            Some(Sig::Macro(m)) => {
+                self.chamar(&m);
+                true
+            }
+            Some(Sig::Prim(p)) if p.expansiva() => {
+                self.primitiva_expansiva(p);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn primitiva_expansiva(&mut self, p: Prim) {
+        match p {
+            Prim::Expandafter => {
+                let (Some(a), Some(b)) = (self.token(), self.token()) else { return };
+                if !self.expandir(&b) {
+                    self.devolver(vec![b]);
+                }
+                self.devolver(vec![a]);
+            }
+            Prim::Noexpand => {
+                if let Some(t) = self.token() {
+                    self.devolver_cru(t);
+                }
+            }
+            Prim::Csname => self.csname(),
+            Prim::String => {
+                if let Some(t) = self.token() {
+                    let texto = crate::token::como_texto(std::slice::from_ref(&t));
+                    let texto = texto.strip_suffix(' ').filter(|_| matches!(t, Token::Cs(_))).unwrap_or(&texto).to_string();
+                    self.devolver(texto.chars().map(|c| Token::Car(c, if c == ' ' { Cat::Espaco } else { Cat::Outro })).collect());
+                }
+            }
+            Prim::Number | Prim::Romannumeral | Prim::The => self.valor(p),
+            Prim::Se(teste) => self.se(teste),
+            Prim::Else | Prim::Or => self.fim_do_ramo(),
+            Prim::Fi => self.condicionais = self.condicionais.saturating_sub(1),
+            _ => {}
+        }
+    }
+
+    /// `\csname … \endcsname`: o nome, com os tokens expandidos; o que não existia vira `\relax`.
+    fn csname(&mut self) {
+        let mut nome = String::new();
+        while let Some(t) = self.token_x() {
+            match t {
+                Token::Cs(n) if self.sig.get(&n) == Some(&Sig::Prim(Prim::Endcsname)) => break,
+                Token::Car(c, _) => nome.push(c),
+                Token::Cs(n) => nome.push_str(&n),
+            }
+        }
+        let nome: Rc<str> = nome.into();
+        self.sig.entry(nome.clone()).or_insert(Sig::Prim(Prim::Relax));
+        self.devolver(vec![Token::Cs(nome)]);
+    }
+
+    /// Um token que não se expande: as atribuições acontecem; o resto vai para a saída.
+    fn comando(&mut self, t: Token) {
+        match self.significado(&t) {
+            Some(Sig::Prim(p)) => self.primitiva(p, t),
+            Some(Sig::Contador(n)) => {
+                self.igual_opcional();
+                let v = self.inteiro();
+                self.atribuir(Chave::Cont(n), Valor::Cont(v));
+            }
+            Some(Sig::Car(c, k)) => self.saida_de(Token::Car(c, k)),
+            _ => self.saida_de(t),
+        }
+    }
+
+    fn saida_de(&mut self, t: Token) {
+        self.global = false;
+        if t.e(Cat::Abre) {
+            self.salvos.push(Vec::new());
+        } else if t.e(Cat::Fecha) {
+            self.fechar_grupo();
+        }
+        self.saida.push(t);
+    }
+
+    fn primitiva(&mut self, p: Prim, t: Token) {
+        match p {
+            Prim::Def | Prim::Gdef | Prim::Edef | Prim::Xdef => {
+                self.global |= matches!(p, Prim::Gdef | Prim::Xdef);
+                self.definir_macro(matches!(p, Prim::Edef | Prim::Xdef));
+            }
+            Prim::Let => self.let_(),
+            Prim::Global => self.global = true,
+            Prim::Relax | Prim::Endcsname => {}
+            Prim::Count | Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode => self.atribuicao_numerica(p),
+            Prim::Begingroup => self.salvos.push(Vec::new()),
+            Prim::Endgroup => self.fechar_grupo(),
+            _ => self.saida_de(t),
+        }
+    }
+
+    /// `\let\a=\b` (ou `\let\a=x`): `\a` passa a ser o que `\b` é agora.
+    fn let_(&mut self) {
+        let Some(Token::Cs(nome)) = self.token() else { return };
+        // O `=` e um espaço depois dele, lidos sem expandir (o `\let\a\iffalse` copia o `\iffalse`, não o executa).
+        let mut alvo = self.token();
+        while alvo.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+            alvo = self.token();
+        }
+        if alvo == Some(Token::Car('=', Cat::Outro)) {
+            alvo = self.token();
+            if alvo.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+                alvo = self.token();
+            }
+        }
+        let valor = match alvo {
+            Some(Token::Car(c, k)) => Some(Sig::Car(c, k)),
+            Some(t) => self.significado(&t),
+            None => None,
+        };
+        self.atribuir(Chave::Sig(nome), Valor::Sig(valor));
+    }
+
+    /// Muda um valor; local ao grupo, ou em todos os níveis com `\global`.
+    pub(crate) fn atribuir(&mut self, chave: Chave, valor: Valor) {
+        if std::mem::take(&mut self.global) {
+            // Os valores guardados pelos grupos abertos passam a ser este (o fim deles não o desfaz).
+            for nivel in &mut self.salvos {
+                for (k, v) in nivel.iter_mut() {
+                    if *k == chave {
+                        *v = valor.clone();
+                    }
+                }
+            }
+        } else if !self.salvos.is_empty() {
+            let antigo = self.ler_valor(&chave);
+            if let Some(nivel) = self.salvos.last_mut() {
+                nivel.push((chave.clone(), antigo));
+            }
+        }
+        self.escrever(chave, valor);
+    }
+
+    fn ler_valor(&self, chave: &Chave) -> Valor {
+        match chave {
+            Chave::Sig(n) => Valor::Sig(self.sig.get(n).cloned()),
+            Chave::Cat(c) => Valor::Cat(self.cats.get(c).copied()),
+            Chave::Cont(n) => Valor::Cont(self.contadores.get(n).copied().unwrap_or(0)),
+        }
+    }
+
+    fn escrever(&mut self, chave: Chave, valor: Valor) {
+        match (chave, valor) {
+            (Chave::Sig(n), Valor::Sig(Some(s))) => {
+                self.sig.insert(n, s);
+            }
+            (Chave::Sig(n), Valor::Sig(None)) => {
+                self.sig.remove(&n);
+            }
+            (Chave::Cat(c), Valor::Cat(Some(k))) => {
+                self.cats.insert(c, k);
+            }
+            (Chave::Cat(c), Valor::Cat(None)) => {
+                self.cats.remove(&c);
+            }
+            (Chave::Cont(n), Valor::Cont(v)) => {
+                self.contadores.insert(n, v);
+            }
+            _ => {}
+        }
+    }
+
+    fn fechar_grupo(&mut self) {
+        if let Some(nivel) = self.salvos.pop() {
+            for (k, v) in nivel.into_iter().rev() {
+                self.escrever(k, v);
+            }
+        }
+    }
+
+    pub(crate) fn definir(&mut self, nome: Rc<str>, s: Sig) {
+        self.atribuir(Chave::Sig(nome), Valor::Sig(Some(s)));
+    }
+}

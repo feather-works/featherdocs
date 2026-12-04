@@ -1,0 +1,17 @@
+[package]
+name = "featherdocs-tex"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+description = "Motor TeX do FeatherDocs: lê o .tex como o TeX lê (catcodes, expansão, registradores, grupos) e entrega o que sobra para a camada do documento."
+
+# Sem dependências, como o Falcão: o motor é escrito do zero.
+[dependencies]
+
+[lib]
+name = "featherdocs_tex"
+
+[lints.clippy]
+too_many_lines = "deny"
+cognitive_complexity = "deny"
