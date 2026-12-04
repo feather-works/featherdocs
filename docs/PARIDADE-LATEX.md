@@ -215,7 +215,7 @@
 - [~] `\indexspace` `\indexentry` `\see` `\seealso`
 - [x] `\makeglossaries` + `\newglossaryentry{}{name,description}`
 - [x] `\gls{}` `\Gls{}` `\glspl{}` `\glsdesc{}` `\glssymbol{}`
-- [~] `\printglossary` / `\printglossaries` (aceito sem efeito: a lista do glossário ainda não é gerada)
+- [x] `\printglossary` / `\printglossaries` (título "Glossário"; `type=\acronymtype` dá a lista de siglas)
 - [x] `\newacronym{}{}{}` + `\gls` (primeira vez por extenso)
 - [x] `\glsresetall` `\glsunset` `\acrshort` `\acrlong` `\acrfull`
 - [x] `acro`: `\DeclareAcronym{}{short=,long=}` + `\ac{}`

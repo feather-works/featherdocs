@@ -6914,6 +6914,17 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
     }
 
     #[test]
+    fn printglossary_lista_as_entradas() {
+        let tex = "\\documentclass{article}\n\\usepackage{glossaries}\n\\makeglossaries\n\\newglossaryentry{rust}{name={Rust}, description={linguagem de programação}}\n\\newglossaryentry{api}{name={API}, description={interface de programação}}\n\\newacronym{ia}{IA}{inteligência artificial}\n\\begin{document}\n\\gls{rust}.\n\\printglossary\n\\printglossary[type=\\acronymtype]\n\\end{document}\n";
+        let d = ler(tex);
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().into_iter().flatten().map(|t| t.texto.as_str()).collect()).collect();
+        let g = textos.iter().position(|t| t == "Glossário").unwrap();
+        assert!(textos[g + 1].starts_with("API") && textos[g + 2].starts_with("Rust") && textos[g + 2].contains("linguagem"), "{textos:?}");
+        let s = textos.iter().position(|t| t == "Siglas").unwrap();
+        assert!(textos[s + 1].starts_with("IA") && textos.len() == s + 2, "{textos:?}");
+    }
+
+    #[test]
     fn tcc_na_abntex2() {
         let tex = "\\documentclass[12pt,a4paper,section=TITLE,brazil]{abntex2}\n\\usepackage{fancyhdr}\n\\usepackage[alf]{abntex2cite}\n\\fancyhf{}\n\\fancyhead[R]{\\fontsize{10}{12}\\selectfont\\thepage}\n\\begin{filecontents*}{x.bib}\n@misc{edp2024, author={EDP}, title={Mapa}, year={2024}}\n@article{ab, author={Oliveira, Ana and Ferreira, Bia}, title={T}, year={2022}}\n\\end{filecontents*}\n\\begin{document}\n\\pagenumbering{arabic}\n\\pagestyle{fancy}\n{\\fontsize{12}{14}\\selectfont \\textbf{TÍTULO}}\n\n\\section{Introdução}\nVer a Figura \\ref{fig:a} e \\citeauthor{ab} (\\citeyear{ab}).\\\\\nOutra linha.\n\\begin{figure}[h]\n\\centering\n\\caption{Mapa}\n\\includegraphics[width=1\\linewidth]{mapa.png}\n\\small{Fonte: \\citeauthor{edp2024}, \\citeyear{edp2024}.}\n\\label{fig:a}\n\\end{figure}\n\\begin{table}[!htpb]\n\\renewcommand{\\arraystretch}{1.5}\n\\begin{tabular}{cc}\n\\hline\na & b \\\\ \\hline\n\\end{tabular}\n\\end{table}\n\\end{document}\n";
         let l = ler_com_avisos(tex);

@@ -555,7 +555,7 @@ pub(super) fn siglas(texto: &str) -> HashMap<String, Sigla> {
 /// O ambiente `acronym` (do pacote `acronym`) e o `\\printacronyms` (do `acro`) viram a lista de siglas:
 /// uma `description` com a sigla e o nome por extenso, na ordem do ambiente ou em ordem alfabética.
 pub(super) fn lista_de_siglas(corpo: &str, texto_todo: &str) -> String {
-    if !corpo.contains("\\begin{acronym}") && !corpo.contains("\\printacronyms") {
+    if !corpo.contains("\\begin{acronym}") && !corpo.contains("\\printacronyms") && !corpo.contains("\\printglossar") {
         return corpo.to_string();
     }
     let lista = |chaves: &[(String, Sigla)]| {
@@ -572,12 +572,25 @@ pub(super) fn lista_de_siglas(corpo: &str, texto_todo: &str) -> String {
         chaves.sort_by_key(|(k, _)| corpo_amb.find(&format!("{{{k}}}")).unwrap_or(usize::MAX));
         saida.replace_range(i..f + "\\end{acronym}".len(), &lista(&chaves));
     }
-    if let Some(i) = saida.find("\\printacronyms") {
-        let depois = i + "\\printacronyms".len();
-        let fim = depois + opcional_aqui(&saida[depois..]).map_or(0, |o| o.1);
-        let mut chaves: Vec<_> = siglas(texto_todo).into_iter().collect();
-        chaves.sort_by_key(|a| a.1.curta.to_lowercase());
-        saida.replace_range(i..fim, &format!("\\section*{{Siglas}}\n{}", lista(&chaves)));
+    let mut todas: Vec<_> = siglas(texto_todo).into_iter().collect();
+    todas.sort_by_key(|a| a.1.curta.to_lowercase());
+    // Sem nada daquele tipo, nem o título sai (o `\\printglossaries` com só siglas).
+    let tem_siglas = todas.iter().any(|(_, s)| !s.longa.is_empty());
+    let lista_siglas = if tem_siglas { format!("\\section*{{Siglas}}\n{}", lista(&todas)) } else { String::new() };
+    // As entradas de glossário (sem forma longa): o nome e a descrição.
+    let itens: String = todas.iter().filter(|(_, s)| s.longa.is_empty()).map(|(_, s)| format!("\\item[{}] {}\n", s.curta, s.descricao)).collect();
+    let glossario = if itens.is_empty() { String::new() } else { format!("\\section*{{Glossário}}\n\\begin{{description}}\n{itens}\\end{{description}}") };
+    for comando in ["\\printacronyms", "\\printglossaries", "\\printglossary"] {
+        while let Some(i) = saida.find(comando).filter(|i| !saida[i + comando.len()..].starts_with(char::is_alphabetic)) {
+            let depois = i + comando.len();
+            let (opcoes, k) = opcional_aqui(&saida[depois..]).unwrap_or(("", 0));
+            let novo = match comando {
+                "\\printglossaries" => format!("{glossario}\n{lista_siglas}"),
+                "\\printglossary" if !opcoes.contains("acronym") => glossario.clone(),
+                _ => lista_siglas.clone(),
+            };
+            saida.replace_range(i..depois + k, &novo);
+        }
     }
     saida
 }
