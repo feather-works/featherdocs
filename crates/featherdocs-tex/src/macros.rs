@@ -183,14 +183,14 @@ impl Motor {
                 }
                 continue;
             }
-            // O começo do delimitador que não se confirmou é do argumento.
-            v.extend(delimitador[..casados].iter().cloned());
-            casados = 0;
-            if t == delimitador[0] {
-                casados = 1;
-                if casados == delimitador.len() {
-                    break;
-                }
+            // O delimitador não se confirmou: o primeiro token dele é do argumento, e o resto volta para ser
+            // lido de novo (`aab` em `aaab` casa a partir do segundo `a`, como no TeX).
+            if casados > 0 {
+                v.push(delimitador[0].clone());
+                let mut de_novo: Vec<Token> = delimitador[1..casados].to_vec();
+                de_novo.push(t);
+                self.devolver(de_novo);
+                casados = 0;
                 continue;
             }
             if t.e(Cat::Abre) {

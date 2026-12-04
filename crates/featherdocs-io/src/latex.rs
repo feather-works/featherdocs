@@ -2660,7 +2660,8 @@ fn registrador(nome: &str, depois: &str, contadores: &mut HashMap<String, u32>) 
             let espaco = if depois[k..].starts_with(char::is_alphabetic) { " " } else { "" };
             Some(Passo::Trocar(format!("{v}{espaco}"), k))
         }
-        _ if contadores.contains_key(&format!("\\{nome}")) => {
+        // `\n=5`/`\n 5`: só um comando seguido de `=` ou de número pode ser a atribuição (o nome só é montado aí).
+        _ if depois.trim_start().starts_with(|c: char| c == '=' || c == '-' || c.is_ascii_digit()) && contadores.contains_key(&format!("\\{nome}")) => {
             let (v, k) = inteiro(depois)?;
             contadores.insert(format!("\\{nome}"), guardar(v));
             Some(Passo::Pular(k))

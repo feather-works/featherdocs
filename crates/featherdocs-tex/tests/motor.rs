@@ -61,11 +61,29 @@ fn contadores_e_catcode() {
 }
 
 #[test]
-fn macro_que_chama_a_si_mesma_termina() {
+fn macro_que_chama_a_si_mesma_termina_e_avisa() {
     let mut m = Motor::novo();
-    m.ler(r"\def\a{\a}\a");
+    m.limite_de_chamadas = 100_000;
+    m.ler(r"\def\a{\a}\a depois");
     m.executar();
-    assert!(m.saida.is_empty());
+    assert!(m.saida.is_empty() && m.parou_no_limite);
+}
+
+#[test]
+fn texto_longo_e_laco_longo_saem_inteiros() {
+    // O freio conta macros abertas, não tokens: texto comum nunca é cortado.
+    let mut m = Motor::novo();
+    m.limite_de_chamadas = 10;
+    m.ler(&"palavra ".repeat(200_000));
+    m.executar();
+    assert_eq!(m.saida.len(), 1_600_000);
+    assert!(!m.parou_no_limite);
+    assert_eq!(rodar(r"\count1=0 \def\laco{\advance\count1 by 1 \ifnum\count1<100000 \expandafter\laco\fi}\laco fim\the\count1"), "fim100000");
+}
+
+#[test]
+fn delimitador_que_repete_o_comeco() {
+    assert_eq!(rodar(r"\def\q#1aab{<#1>}\q aaab."), "<a>.");
 }
 
 #[test]

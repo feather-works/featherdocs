@@ -113,18 +113,18 @@ pub struct Motor {
     /// Abre o arquivo do `\input` (o nome como foi escrito); sem isto, o `\input` não lê nada.
     pub arquivos: Option<AbrirArquivo>,
     salvos: Vec<Vec<(Chave, Valor)>>,
-    /// Condicionais abertos cujo ramo está sendo lido (o `\else`/`\fi` que vier fecha um deles).
-    pub(crate) condicionais: usize,
     pub(crate) global: bool,
     /// O último token veio do `\noexpand`.
     pub(crate) cru: bool,
-    passos: usize,
+    chamadas: usize,
+    /// Quantas macros o motor abre antes de desistir (uma macro que chama a si mesma para sempre).
+    pub limite_de_chamadas: usize,
+    /// O motor parou no `limite_de_chamadas`: o que vinha depois não foi lido.
+    pub parou_no_limite: bool,
     /// O que sobra depois do motor, na ordem.
     pub saida: Vec<Token>,
 }
 
-/// Quantos tokens o motor lê antes de desistir (uma macro que chama a si mesma para sempre).
-const LIMITE_DE_PASSOS: usize = 5_000_000;
 
 impl Default for Motor {
     fn default() -> Self {
@@ -152,7 +152,7 @@ impl Motor {
         for (n, p) in prims {
             sig.insert(n.into(), Sig::Prim(p));
         }
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros: HashMap::new(), listas: HashMap::new(), arquivos: None, salvos: Vec::new(), condicionais: 0, global: false, cru: false, passos: 0, saida: Vec::new() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros: HashMap::new(), listas: HashMap::new(), arquivos: None, salvos: Vec::new(), global: false, cru: false, chamadas: 0, limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -174,11 +174,6 @@ impl Motor {
     /// O próximo token, sem expandir.
     pub(crate) fn token(&mut self) -> Option<Token> {
         self.cru = false;
-        self.passos += 1;
-        if self.passos > LIMITE_DE_PASSOS {
-            self.entrada.clear();
-            return None;
-        }
         loop {
             let cats = &self.cats;
             let cat = |c: char| cats.get(&c).copied().unwrap_or_else(|| Cat::inicial(c));
@@ -217,12 +212,22 @@ impl Motor {
 
     /// Devolve tokens para a entrada (lidos antes dos que já estavam lá).
     pub(crate) fn devolver(&mut self, tokens: Vec<Token>) {
+        self.tirar_listas_lidas();
         if !tokens.is_empty() {
             self.entrada.push(Fonte::Lista(tokens, 0));
         }
     }
 
+    /// As listas já lidas até o fim saem da pilha antes de outra entrar (como o `back_input` do TeX):
+    /// num laço de macros a pilha não cresce a cada volta.
+    fn tirar_listas_lidas(&mut self) {
+        while matches!(self.entrada.last(), Some(Fonte::Lista(v, i)) if *i >= v.len()) {
+            self.entrada.pop();
+        }
+    }
+
     pub(crate) fn devolver_cru(&mut self, t: Token) {
+        self.tirar_listas_lidas();
         self.entrada.push(Fonte::Cru(t));
     }
 
@@ -237,6 +242,12 @@ impl Motor {
     pub(crate) fn expandir(&mut self, t: &Token) -> bool {
         match self.significado(t) {
             Some(Sig::Macro(m)) => {
+                self.chamadas += 1;
+                if self.chamadas > self.limite_de_chamadas {
+                    self.parou_no_limite = true;
+                    self.entrada.clear();
+                    return true;
+                }
                 self.chamar(&m);
                 true
             }
@@ -273,7 +284,7 @@ impl Motor {
             Prim::Number | Prim::Romannumeral | Prim::The => self.valor(p),
             Prim::Se(teste) => self.se(teste),
             Prim::Else | Prim::Or => self.fim_do_ramo(),
-            Prim::Fi => self.condicionais = self.condicionais.saturating_sub(1),
+            Prim::Fi => {}
             Prim::Input => self.input(),
             Prim::Endinput => {
                 if let Some(Fonte::Arquivo(l)) = self.entrada.iter_mut().rev().find(|f| matches!(f, Fonte::Arquivo(_))) {
@@ -286,14 +297,7 @@ impl Motor {
 
     /// `\csname … \endcsname`: o nome, com os tokens expandidos; o que não existia vira `\relax`.
     fn csname(&mut self) {
-        let mut nome = String::new();
-        while let Some(t) = self.token_x() {
-            match t {
-                Token::Cs(n) if self.sig.get(&n) == Some(&Sig::Prim(Prim::Endcsname)) => break,
-                Token::Car(c, _) => nome.push(c),
-                Token::Cs(n) => nome.push_str(&n),
-            }
-        }
+        let nome = self.nome_ate_endcsname();
         let nome: Rc<str> = nome.into();
         self.sig.entry(nome.clone()).or_insert(Sig::Prim(Prim::Relax));
         self.devolver(vec![Token::Cs(nome)]);

@@ -31,9 +31,9 @@ impl Motor {
             let n = self.inteiro();
             return self.caso(n);
         }
-        // Verdadeiro, ou falso com `\else`: há um ramo sendo lido até o `\fi`.
-        if self.avaliar(teste) || self.pular(false) == Some(Parada::Else) {
-            self.condicionais += 1;
+        // Verdadeiro: o ramo é lido até o `\else`/`\fi`; falso: pula até o `\else` (ou o `\fi`).
+        if !self.avaliar(teste) {
+            self.pular(false);
         }
     }
 
@@ -156,7 +156,6 @@ impl Motor {
                 _ => return,
             }
         }
-        self.condicionais += 1;
     }
 
     /// Um `\else`/`\or` no fim do ramo que estava sendo lido: o resto, até o `\fi`, é pulado.
@@ -166,6 +165,5 @@ impl Motor {
                 break;
             }
         }
-        self.condicionais = self.condicionais.saturating_sub(1);
     }
 }
