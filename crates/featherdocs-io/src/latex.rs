@@ -1884,6 +1884,9 @@ fn macros_iniciais(macros: &HashMap<String, MacroDef>, texto: &str) -> (HashMap<
     for nome in ["setulcolor", "setstcolor"] {
         macros.entry(nome.into()).or_insert_with(|| MacroDef { args: 1, ..MacroDef::default() });
     }
+    // `pdfpages`: o `\includepdf[pages=…]{anexo.pdf}` é uma página só com o PDF, como imagem na largura do texto.
+    // shortcut: só a primeira página do PDF; as `pages=` e o `nup=` não são seguidos.
+    macros.entry("includepdf".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\clearpage\\begin{center}\\includegraphics[width=\\linewidth]{#2}\\end{center}\\clearpage ".into(), padroes: vec![Some(String::new())], fim: None });
     macros.entry("marginpar".into()).or_insert_with(|| MacroDef { args: 2, corpo: "\\footnote{#2}".into(), padroes: vec![Some(String::new())], fim: None });
     for nome in ["reversemarginpar", "normalmarginpar"] {
         macros.entry(nome.into()).or_insert_with(|| curta(""));
@@ -7073,6 +7076,16 @@ Veja a \cref{sec:um}, a \Cref{fig:duas}, a \cref{tab:c} e \enquote{isto}.
         let t: String = l.documento.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().map(|t| t.texto.as_str()).collect();
         assert_eq!(t, "Ver A e B.");
         assert!(!l.avisos.iter().any(|a| a.nome.contains("box") || a.nome.contains("color")), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn includepdf_vira_pagina_com_o_pdf() {
+        let d = ler("\\documentclass{article}\n\\usepackage{pdfpages}\n\\begin{document}\nTexto.\n\\includepdf[pages=-]{anexo.pdf}\n\\end{document}\n");
+        let img = d.blocos.iter().find_map(|b| match &b.conteudo {
+            Conteudo::Imagem { origem, .. } => Some(origem.clone()),
+            _ => None,
+        });
+        assert_eq!(img.as_deref(), Some("anexo.pdf"), "{:?}", d.blocos.iter().map(|b| &b.conteudo).collect::<Vec<_>>());
     }
 
     #[test]

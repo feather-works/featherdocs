@@ -686,7 +686,7 @@
 - [~] `floatflt`/`picinpar`/`sidecap` (`SCfigure` legenda lateral)
 - [x] `\begin{center}\includegraphics\end{center}`
 - [~] `\fbox{\includegraphics{}}` (imagem com moldura)
-- [ ] `\includepdf` (`pdfpages`)
+- [~] `\includepdf` (`pdfpages`) (uma página com o PDF como imagem, como o `\includegraphics{x.pdf}`; só a primeira página)
 - [ ] `pdfpages`: `pages=` `nup=` `landscape` `scale=` `pagecommand` `\includepdfmerge`
 - [ ] `\input{figura.pgf}` / `\includesvg` (`svg`) · `\includestandalone` (`standalone`)
 - [ ] `overpic` / `eso-pic` / `textpos` (texto sobre imagem; marca-d'água de página)
