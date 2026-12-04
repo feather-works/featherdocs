@@ -566,3 +566,29 @@ pub(super) fn lista_de_siglas(corpo: &str, texto_todo: &str) -> String {
     }
     saida
 }
+
+/// `nomencl`: o `\\nomenclature[prefixo]{símbolo}{descrição}` some do texto e o `\\printnomenclature`
+/// vira a lista (título "Nomenclatura"), em ordem de prefixo e símbolo, como o `makeindex` faz.
+pub(super) fn nomenclatura(corpo: &str) -> String {
+    if !corpo.contains("\\nomenclature") {
+        return corpo.to_string();
+    }
+    let mut itens = Vec::new();
+    let mut saida = String::with_capacity(corpo.len());
+    let mut resto = corpo;
+    while let Some(i) = resto.find("\\nomenclature") {
+        saida.push_str(&resto[..i]);
+        let mut r = &resto[i + "\\nomenclature".len()..];
+        let (prefixo, k) = opcional_aqui(r).unwrap_or(("", 0));
+        r = &r[k..];
+        if let Some(((simbolo, a), (descricao, b))) = grupo(r).and_then(|(s, a)| grupo(&r[a..]).map(|d| ((s, a), d))) {
+            itens.push((format!("{prefixo}{simbolo}"), simbolo.trim().to_string(), descricao.trim().to_string()));
+            r = &r[a + b..];
+        }
+        resto = r;
+    }
+    saida.push_str(resto);
+    itens.sort_by(|a, b| a.0.cmp(&b.0));
+    let lista: String = itens.iter().map(|(_, s, d)| format!("\\item[{s}] {d}\n")).collect();
+    saida.replacen("\\printnomenclature", &format!("\\section*{{Nomenclatura}}\n\\begin{{description}}\n{lista}\\end{{description}}"), 1)
+}

@@ -221,7 +221,7 @@
 - [x] `acro`: `\DeclareAcronym{}{short=,long=}` + `\ac{}`
 - [x] `\printacronyms` / `\acs` `\acl` `\acf` `\acp`
 - [x] `acronym`: `\acro{}[]{}` `\ac{}` `\acf{}` + ambiente `acronym`
-- [ ] `\nomenclature{}{}` + `\printnomenclature`
+- [x] `\nomenclature{}{}` + `\printnomenclature` (título "Nomenclatura"; ordem do prefixo e do símbolo)
 - [ ] `\listofalgorithms` / `\listoflistings` (lista de códigos)
 - [x] `\tableofcontents*` (sem entrada de si mesmo)
 - [~] `\addcontentsline` p/ bibliografia e lista (ABNT)
