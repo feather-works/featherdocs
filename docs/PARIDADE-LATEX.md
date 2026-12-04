@@ -1015,8 +1015,8 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [ ] `proof` — "Demonstração." com o quadradinho final
 - [~] `proof` com `[título]` (`\begin{proof}[Prova do lema]`) · `\qedhere` · `\qedsymbol` · `\renewcommand{\proofname}{Prova}`
 - [~] `\theoremstyle{plain|definition|remark}`
-- [ ] `\newtheoremstyle{}` (estilo próprio) · `\swapnumbers` · `\thmname` `\thmnumber` `\thmnote`
-- [ ] `thmtools`: `\declaretheorem[name=]{}` · `\listoftheorems`
+- [~] `\newtheoremstyle{}` (sem aviso; sai como `plain`) · `\swapnumbers` · `\thmname` `\thmnumber` `\thmnote`
+- [~] `thmtools`: `\declaretheorem[name=,style=,sibling=,numbered=no,parent=]{}` · `\listoftheorems` (não)
 - [~] `ntheorem` · `aliascnt` (`\aliascntresetthe`) · `cleveref` + teoremas · `\crefname{teo}{teorema}{teoremas}`
 - [ ] `tcolorbox` + teoremas (`tcbtheorem`) · `mdframed` + `\newmdtheoremenv`
 

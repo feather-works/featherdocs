@@ -88,6 +88,27 @@ pub(super) fn teoremas_do_preambulo(preambulo: &str) -> HashMap<String, Teorema>
             let por_secao = opcional(&r[k..]).is_some_and(|(o, _)| matches!(o.trim(), "section" | "chapter"));
             let nome = super::texto_puro(&super::inline(titulo, &HashMap::new())).trim().to_string();
             saida.insert(env.trim().to_string(), Teorema { nome, estilo, contador, por_secao, numerado });
+        } else if nome == "declaretheorem" {
+            // `thmtools`: `\declaretheorem[name=Lema,style=definition,sibling=teo]{lema}` (as opções vêm antes ou depois).
+            let (antes, a) = opcional(r).unwrap_or(("", 0));
+            let Some((env, b)) = grupo(&r[a..]) else { continue };
+            let env = env.trim();
+            let opcoes = super::opcoes_chave_valor(&format!("{antes},{}", opcional(&r[a + b..]).map_or("", |o| o.0)));
+            let valor = |chaves: &[&str]| opcoes.iter().find(|(c, _)| chaves.contains(&c.as_str())).map(|(_, v)| v.trim().to_string());
+            let mut nome = env.chars().next().map(|c| c.to_uppercase().chain(env.chars().skip(1)).collect()).unwrap_or_default();
+            if let Some(n) = valor(&["name"]) {
+                nome = super::texto_puro(&super::inline(&n, &HashMap::new())).trim().to_string();
+            }
+            let estilo = match valor(&["style"]).as_deref() {
+                Some("definition") => 1,
+                Some("remark") => 2,
+                Some(_) => 0,
+                None => estilo,
+            };
+            let contador = valor(&["sibling", "numberlike", "sharenumber"]).unwrap_or_else(|| env.to_string());
+            let por_secao = valor(&["parent", "numberwithin", "within"]).is_some_and(|v| matches!(v.as_str(), "section" | "chapter"));
+            let numerado = !matches!(valor(&["numbered"]).as_deref(), Some("no" | "false"));
+            saida.insert(env.to_string(), Teorema { nome, estilo, contador, por_secao, numerado });
         }
     }
     saida

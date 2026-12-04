@@ -7815,4 +7815,16 @@ Texto.
         assert_eq!(oi.atrib.alinhamento, Alinhamento::Centro);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
     }
+
+    #[test]
+    fn declaretheorem_do_thmtools() {
+        let tex = "\\documentclass{article}\n\\usepackage{amsthm,thmtools}\n\\declaretheorem[name=Teorema]{teo}\n\\declaretheorem[sibling=teo]{lema}\n\\declaretheorem[style=remark,numbered=no]{obs}\n\\begin{document}\n\\begin{teo}A\\end{teo}\n\\begin{lema}B\\end{lema}\n\\begin{obs}C\\end{obs}\n\\end{document}\n";
+        let l = ler_com_avisos(tex);
+        let textos: Vec<String> = l.documento.blocos.iter().filter_map(|b| match &b.conteudo {
+            Conteudo::Paragrafo { texto } => Some(texto.iter().map(|t| t.texto.as_str()).collect()),
+            _ => None,
+        }).collect();
+        assert_eq!(textos, ["Teorema 1. A", "Lema 2. B", "Obs. C"], "{:?}", l.avisos);
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
 }
