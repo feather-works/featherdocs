@@ -981,8 +981,8 @@ caractere que falte na fonte (`feather_math::desconhecidos`); se sobra algum, `[
 - [x] Fonte e tamanho da fórmula acompanham o corpo do texto (inline, display, script) · `\small` em fórmula · `\mathsurround`
 
 ### Símbolos de pacotes de ciência
-- [~] `siunitx`: `\SI{valor}{unidade}` · `\si{}` · `\num{}` · `\qty{}{}` · `\unit{}` · `\ang{}` · `\numlist` · `\numrange` · `\SIrange` · `\sisetup{}`
-- [~] `siunitx`: `\ohm` `\celsius` `\micro` `\degree` `\kilo` `\milli` `\mega` `\giga` `\per` `\squared` `\cubed` `\tothe{}` `\DeclareSIUnit`
+- [~] `siunitx`: `\SI{valor}{unidade}` · `\si{}` · `\num{}` · `\qty{}{}` · `\unit{}` · `\ang{}` · `\numlist` `\SIlist` `\qtylist` ("1, 2 e 3") · `\numrange` · `\SIrange` · `\sisetup{}`
+- [~] `siunitx`: `\ohm` `\celsius` `\micro` `\degree` `\kilo` `\milli` `\mega` `\giga` `\per` `\squared` `\cubed` `\tothe{}` · abreviações (`\kg` `\cm` `\us` `\kHz` `\kohm`…) · `\DeclareSIUnit`
 - [x] `physics`: `\abs{}` `\norm{}` `\order{}` `\ket{}` `\bra{}` `\braket{}{}` `\dd` `\dv{}{}` `\pdv{}{}` `\grad` `\div` `\curl` `\laplacian` `\qty()` `\mqty()` `\Tr` `\rank` `\expval{}` `\comm{}{}`
 - [x] `braket`: `\bra{}` `\ket{}` `\braket{}{}` `\Set{}` `\Bra{}` `\Ket{}`
 - [x] `mhchem`: `\ce{H2O}` · `\ce{A + B -> C}` · `\ce{^{14}C}` · `\ce{Fe^{3+}}` · `\ce{<=>}` · `\cee{}`

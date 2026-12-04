@@ -23,6 +23,15 @@ const UNIDADES: &[(&str, &str)] = &[
     ("mmHg", "mmHg"), ("barn", "b"), ("knot", "kn"),
 ];
 
+/// As abreviações do `siunitx` (`\kg`, `\cm`, `\kHz`…), só dentro da unidade.
+const ABREVIACOES: &[&str] = &[
+    "fg", "pg", "ng", "ug", "mg", "g", "kg", "pm", "nm", "um", "mm", "cm", "dm", "m", "km", "as", "fs", "ps", "ns", "us", "ms", "s",
+    "fmol", "pmol", "nmol", "umol", "mmol", "mol", "kmol", "pA", "nA", "uA", "mA", "A", "kA", "ul", "ml", "l", "hl", "uL", "mL",
+    "L", "hL", "mHz", "Hz", "kHz", "MHz", "GHz", "THz", "mN", "N", "kN", "MN", "Pa", "kPa", "MPa", "GPa", "mohm", "kohm", "Mohm",
+    "pV", "nV", "uV", "mV", "V", "kV", "W", "nW", "uW", "mW", "kW", "MW", "GW", "J", "uJ", "mJ", "kJ", "eV", "meV", "keV", "MeV",
+    "GeV", "TeV", "kWh", "F", "fF", "pF", "nF", "uF", "H", "mH", "C", "nC", "mC", "uC", "K", "dB", "kibi", "mebi", "gibi",
+];
+
 /// O número como o `siunitx` escreve: o ponto decimal vira vírgula, `e3` vira "× 10³", `+-` vira "±".
 pub(super) fn numero(n: &str) -> String {
     let n = n.trim().replace("+-", " ± ").replace("\\pm", " ± ").replace('.', ",");
@@ -87,6 +96,12 @@ pub(super) fn unidade(u: &str) -> String {
                     i += k;
                 }
             }
+            _ if ABREVIACOES.contains(&nome) => {
+                // `u` é o micro, `ohm` o Ω.
+                let s = nome.strip_prefix('u').filter(|r| !r.is_empty()).map_or_else(|| nome.to_string(), |r| format!("µ{r}"));
+                saida.push_str(&s.replace("ohm", "Ω"));
+                saida.push_str(&std::mem::take(&mut potencia));
+            }
             _ => {
                 if let Some((_, s)) = PREFIXOS.iter().chain(UNIDADES).find(|(n, _)| *n == nome) {
                     saida.push_str(s);
@@ -122,6 +137,16 @@ pub(super) fn ler(nome: &str, depois: &str) -> Option<(String, usize)> {
             let (a, b, u) = (arg()?, arg()?, arg()?);
             let u = unidade(u);
             format!("{} a {}", juntar(&numero(a), &u), juntar(&numero(b), &u))
+        }
+        // `\numlist{1;2;3}` = "1, 2 e 3"; o `\SIlist`/`\qtylist` com a unidade em cada número.
+        "numlist" | "SIlist" | "qtylist" => {
+            let v = arg()?;
+            let u = if nome == "numlist" { String::new() } else { unidade(arg()?) };
+            let itens: Vec<String> = v.split(';').map(|x| juntar(&numero(x), &u)).collect();
+            match itens.split_last() {
+                Some((ultimo, antes)) if !antes.is_empty() => format!("{} e {ultimo}", antes.join(", ")),
+                _ => itens.concat(),
+            }
         }
         "numrange" => {
             let (a, b) = (arg()?, arg()?);
@@ -176,6 +201,12 @@ mod testes {
         assert_eq!(ler("si", "{\\watt\\per\\square\\meter}").unwrap().0, "W/m²");
         assert_eq!(ler("SI", "{520}{\\kilo\\watt\\hour}").unwrap().0, "520\u{a0}kWh");
         assert_eq!(ler("SIrange", "{8}{12}{\\percent}").unwrap().0, "8% a 12%");
+        assert_eq!(ler("qty", "{2}{\\km\\per\\hour}").unwrap().0, "2\u{a0}km/h");
+        assert_eq!(ler("unit", "{\\kg\\per\\cubic\\m}").unwrap().0, "kg/m³");
+        assert_eq!(ler("SI", "{5}{\\us}").unwrap().0, "5\u{a0}µs");
+        assert_eq!(ler("SI", "{10}{\\kohm}").unwrap().0, "10\u{a0}kΩ");
+        assert_eq!(ler("numlist", "{1;2.5;3}").unwrap().0, "1, 2,5 e 3");
+        assert_eq!(ler("SIlist", "{1;2}{\\m}").unwrap().0, "1\u{a0}m e 2\u{a0}m");
         assert_eq!(ler("ang", "{20}").unwrap().0, "20°");
         assert_eq!(ler("num", "{1.5e3}").unwrap().0, "1,5 × 10³");
         // A macro `\kwp` (= `\si{\kilo\watt}p`) dentro da unidade.
