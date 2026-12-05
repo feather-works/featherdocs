@@ -3,6 +3,7 @@
 //! caracteres, as chaves) sai na ordem, para a camada do documento montar títulos, parágrafos e tabelas.
 
 mod condicionais;
+mod escrita;
 mod leitor;
 mod macros;
 mod motor;

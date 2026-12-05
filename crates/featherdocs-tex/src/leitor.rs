@@ -18,20 +18,22 @@ pub struct Leitor {
     l: usize,
     c: usize,
     estado: Estado,
+    /// O `\endlinechar` posto no fim de cada linha quando ela começa a ser lida (nenhum: `None`).
+    pub fim: Option<char>,
+    /// A linha atual já recebeu o `fim`.
+    pronta: bool,
 }
 
 impl Leitor {
     pub fn novo(texto: &str) -> Leitor {
-        // Cada linha sem os espaços do fim e com o `\endlinechar` (o `\r`).
-        let linhas = texto
-            .lines()
-            .map(|l| {
-                let mut v: Vec<char> = l.trim_end_matches(' ').chars().collect();
-                v.push('\r');
-                v
-            })
-            .collect();
-        Leitor { linhas, l: 0, c: 0, estado: Estado::NovaLinha }
+        // Cada linha sem os espaços do fim; o `\endlinechar` entra quando ela começa a ser lida.
+        let linhas = texto.lines().map(|l| l.trim_end_matches(' ').chars().collect()).collect();
+        Leitor { linhas, l: 0, c: 0, estado: Estado::NovaLinha, fim: Some('\r'), pronta: false }
+    }
+
+    /// A linha que está sendo lida, contando de 1 (o `\inputlineno`).
+    pub fn linha(&self) -> usize {
+        self.l + 1
     }
 
     /// `\endinput`: o arquivo acaba no fim da linha atual.
@@ -42,6 +44,7 @@ impl Leitor {
     fn proxima_linha(&mut self) {
         self.l += 1;
         self.c = 0;
+        self.pronta = false;
         self.estado = Estado::NovaLinha;
     }
 
@@ -68,6 +71,12 @@ impl Leitor {
     pub fn proximo(&mut self, cat: &dyn Fn(char) -> Cat) -> Option<Token> {
         loop {
             if self.l < self.linhas.len() {
+                if !self.pronta {
+                    self.pronta = true;
+                    if let Some(f) = self.fim {
+                        self.linhas[self.l].push(f);
+                    }
+                }
                 self.circunflexos(self.c, cat);
             }
             let linha = self.linhas.get(self.l)?;

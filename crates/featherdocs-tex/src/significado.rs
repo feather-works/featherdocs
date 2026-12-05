@@ -29,7 +29,16 @@ impl Motor {
                     }
                     s
                 };
-                let prefixo = if m.protegida { format!("{} ", nome("protected")) } else { String::new() };
+                let mut prefixo = String::new();
+                if m.protegida {
+                    prefixo.push_str(&nome("protected"));
+                }
+                if m.longa {
+                    prefixo.push_str(&nome("long"));
+                }
+                if !prefixo.is_empty() {
+                    prefixo.push(' ');
+                }
                 format!("{prefixo}macro:{}->{}", texto(&m.parametros), texto(&m.corpo))
             }
             Some(Sig::Prim(p)) => nome(crate::motor::nome_da_primitiva(p)),

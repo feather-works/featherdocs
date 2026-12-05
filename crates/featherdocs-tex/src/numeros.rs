@@ -67,6 +67,8 @@ impl Motor {
         match self.significado(&t) {
             Some(Sig::Constante(_, v)) => return sinal * v,
             Some(Sig::Prim(p @ (Prim::Numexpr | Prim::Dimexpr))) => return sinal * self.expressao(p == Prim::Dimexpr),
+            Some(Sig::Prim(Prim::Inputlineno)) => return sinal * self.linha_atual(),
+            Some(Sig::Prim(Prim::Etexversion)) => return sinal * 2,
             _ => {}
         }
         match &t {
@@ -240,6 +242,8 @@ impl Motor {
         match self.significado(&t) {
             Some(Sig::Constante(_, v)) => return texto(&v.to_string()),
             Some(Sig::Prim(Prim::Numexpr)) => return texto(&self.expressao(false).to_string()),
+            Some(Sig::Prim(Prim::Inputlineno)) => return texto(&self.linha_atual().to_string()),
+            Some(Sig::Prim(Prim::Etexversion)) => return texto("2"),
             Some(Sig::Prim(Prim::Dimexpr)) => return texto(&format!("{}pt", pontos(self.expressao(true)))),
             _ => {}
         }

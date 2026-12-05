@@ -12,12 +12,14 @@ pub enum Item {
     P(u8),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Default)]
 pub struct Macro {
     pub parametros: Vec<Item>,
     pub corpo: Vec<Item>,
     /// `\protected\def`: não se abre no `\edef`.
     pub protegida: bool,
+    /// `\long\def`: o argumento pode ter `\par` (o motor não recusa; só o `\meaning` mostra).
+    pub longa: bool,
 }
 
 impl Motor {
@@ -25,6 +27,7 @@ impl Motor {
     pub(crate) fn definir_macro(&mut self, expandir: bool) {
         let global = std::mem::take(&mut self.global);
         let protegida = std::mem::take(&mut self.protegida);
+        let longa = std::mem::take(&mut self.longa);
         let Some(Token::Cs(nome)) = self.token() else { return };
         let mut parametros = Vec::new();
         loop {
@@ -53,7 +56,7 @@ impl Motor {
         }
         let corpo = self.corpo(expandir);
         self.global = global;
-        self.definir(nome, Sig::Macro(Rc::new(Macro { parametros, corpo, protegida })));
+        self.definir(nome, Sig::Macro(Rc::new(Macro { parametros, corpo, protegida, longa })));
     }
 
     /// O corpo até a chave que fecha: `#n` é o parâmetro, `##` é um `#`.

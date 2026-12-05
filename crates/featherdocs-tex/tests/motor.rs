@@ -181,3 +181,20 @@ fn csname_sem_endcsname_para_no_comando() {
     assert_eq!(como_texto(&m.saida), r"\ab\par cd");
     assert_eq!(m.avisos.len(), 1);
 }
+
+#[test]
+fn endlinechar_vale_na_linha_seguinte() {
+    // Como no TeX: a linha do `\endlinechar=-1` já tem o fim dela; e a do `d` foi lida (sem fim) para achar o
+    // fim do número 13.
+    assert_eq!(rodar("\\endlinechar=-1 a\nb\nc\\endlinechar=13 \nd\ne\nf"), "a bcde f");
+}
+
+#[test]
+fn escrita_na_memoria_e_mensagens() {
+    let mut m = Motor::novo();
+    m.ler(r"\def\a{A}\immediate\openout3=saida.aux \immediate\write3{\a\noexpand\a}\write3{depois}\immediate\closeout3 \message{oi \a}\immediate\write16{aviso}\openin1=saida.aux \read1 to\x\meaning\x");
+    m.executar();
+    assert_eq!(m.escritos.get("saida.aux").map(String::as_str), Some("A\\a \n"));
+    assert_eq!(m.mensagens, ["oi A", "aviso"]);
+    assert_eq!(como_texto(&m.saida).trim_end(), r"macro:->A\a");
+}
