@@ -146,3 +146,13 @@ fn parametros_tabelas_e_fontes() {
     assert_eq!(rodar(r"\font\tenrm=cmr10 scaled 1200 \textfont0=\tenrm \hyphenchar\tenrm=-1 A\tenrm B"), "A\\tenrm B");
     assert_eq!(rodar(r"\hskip 3pt plus 1fil\penalty-100 \kern2pt x"), "\\hskip \\penalty \\kern x");
 }
+
+#[test]
+fn arquivos_lidos_e_condicionais_de_modo() {
+    let mut m = Motor::novo();
+    m.arquivos = Some(Box::new(|n: &str| (n == "dados.tex").then(|| "um\ndois\n".to_string())));
+    m.ler(r"\openin3=dados \ifeof3 sem\else com\fi\read3 to\a\read3 to\b\ifeof3 fim\fi\openin4={nada}\ifeof4 x\fi[\a|\b]");
+    m.executar();
+    assert_eq!(como_texto(&m.saida).trim_end(), "comfimx[um |dois ]");
+    assert_eq!(rodar(r"\ifvmode v\fi\ifmmode m\fi\ifvoid0 vazia\fi\def\x{\ifincsname a\else b\fi}\x\expandafter\string\csname\x\endcsname"), r"vvaziab\a");
+}

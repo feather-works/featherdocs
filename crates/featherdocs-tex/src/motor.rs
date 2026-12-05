@@ -61,6 +61,9 @@ pub enum Prim {
     Message,
     /// `\patterns{…}`, `\hyphenation{…}`: a hifenização é do compositor.
     Hifenizacao,
+    Openin,
+    Closein,
+    Read,
     Lccode,
     Uccode,
     Sfcode,
@@ -182,6 +185,10 @@ pub struct Motor {
     /// O último token veio do `\noexpand`.
     pub(crate) cru: bool,
     chamadas: usize,
+    /// Quantos `\csname` estão abertos (o `\ifincsname`).
+    pub(crate) em_csname: usize,
+    /// As linhas que faltam ler de cada `\openin n` (a última da lista é a próxima).
+    pub(crate) leituras: HashMap<u32, Vec<String>>,
     /// Quantas macros o motor abre antes de desistir (uma macro que chama a si mesma para sempre).
     pub limite_de_chamadas: usize,
     /// O motor parou no `limite_de_chamadas`: o que vinha depois não foi lido.
@@ -223,14 +230,24 @@ impl Motor {
             ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)), ("ifdim", Prim::Se(Teste::Dim)),
             ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
             ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
+            // shortcut: o motor não tem modos (está sempre no vertical, como o preâmbulo); a camada do documento
+            // decide os modos quando compuser parágrafos e fórmulas.
+            ("ifvmode", Prim::Se(Teste::Verdade)), ("ifhmode", Prim::Se(Teste::Falso)), ("ifmmode", Prim::Se(Teste::Falso)),
+            ("ifinner", Prim::Se(Teste::Falso)), ("ifvoid", Prim::Se(Teste::Vazia)), ("ifhbox", Prim::Se(Teste::TipoDaCaixa)),
+            ("ifvbox", Prim::Se(Teste::TipoDaCaixa)), ("ifeof", Prim::Se(Teste::FimDoArquivo)), ("ifincsname", Prim::Se(Teste::EmCsname)),
+            ("iffontchar", Prim::Se(Teste::CaractereDaFonte)), ("openin", Prim::Openin), ("closein", Prim::Closein), ("read", Prim::Read),
             ("else", Prim::Else), ("fi", Prim::Fi), ("or", Prim::Or),
         ];
         for (n, p) in prims {
             sig.insert(n.into(), Sig::Prim(p));
         }
+        // O e-TeX 2.6: o `latex.ltx` para se não o encontra.
+        sig.insert("eTeXversion".into(), Sig::Constante(Prim::Mathchardef, 2));
+        let revisao = [Token::Car('.', Cat::Outro), Token::Car('6', Cat::Outro)].map(crate::macros::Item::T).to_vec();
+        sig.insert("eTeXrevision".into(), Sig::Macro(Rc::new(Macro { parametros: Vec::new(), corpo: revisao, protegida: false })));
         let mut numeros = HashMap::new();
         crate::parametros::registrar(&mut sig, &mut numeros);
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, em_csname: 0, leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -455,6 +472,67 @@ impl Motor {
         }
     }
 
+    /// `\openin n = arquivo`, `\closein n`, `\read n to \x` (uma linha do arquivo vira o corpo de `\x`;
+    /// sem arquivo, `\x` fica vazio).
+    fn leitura(&mut self, p: Prim) {
+        let global = std::mem::take(&mut self.global);
+        let n = u32::try_from(self.inteiro()).unwrap_or(u32::MAX);
+        match p {
+            Prim::Openin => {
+                self.igual_opcional();
+                let nome = self.nome_de_arquivo();
+                let texto = self.arquivos.as_ref().and_then(|abrir| abrir(&nome).or_else(|| abrir(&format!("{nome}.tex"))));
+                match texto {
+                    Some(t) => self.leituras.insert(n, t.lines().rev().map(String::from).collect()),
+                    None => self.leituras.remove(&n),
+                };
+            }
+            Prim::Closein => {
+                self.leituras.remove(&n);
+            }
+            _ => {
+                self.palavra_chave("to");
+                let Some(Token::Cs(nome)) = self.token_x_sem_espaco() else { return };
+                // shortcut: uma linha por `\read` (o TeX junta linhas até as chaves fecharem).
+                let linha = self.leituras.get_mut(&n).and_then(Vec::pop).unwrap_or_default();
+                if self.leituras.get(&n).is_some_and(Vec::is_empty) {
+                    self.leituras.remove(&n);
+                }
+                let mut leitor = Leitor::novo(&linha);
+                let cats = &self.cats;
+                let cat = |c: char| cats.get(&c).copied().unwrap_or_else(|| Cat::inicial(c));
+                let corpo = std::iter::from_fn(|| leitor.proximo(&cat)).map(crate::macros::Item::T).collect();
+                self.global = global;
+                self.definir(nome, Sig::Macro(Rc::new(Macro { parametros: Vec::new(), corpo, protegida: false })));
+            }
+        }
+    }
+
+    /// O nome de um arquivo: `{nome}`, ou os caracteres até um espaço (expandidos).
+    fn nome_de_arquivo(&mut self) -> String {
+        let mut nome = String::new();
+        let mut t = self.token_x_sem_espaco();
+        if t.as_ref().is_some_and(|t| t.e(Cat::Abre)) {
+            while let Some(t) = self.token_x() {
+                match t {
+                    t if t.e(Cat::Fecha) => break,
+                    Token::Car(c, _) => nome.push(c),
+                    Token::Cs(_) => {}
+                }
+            }
+            return nome;
+        }
+        while let Some(Token::Car(c, k)) = t {
+            if k == Cat::Espaco {
+                return nome;
+            }
+            nome.push(c);
+            t = self.token_x();
+        }
+        self.devolver(t.into_iter().collect());
+        nome
+    }
+
     /// O próximo token expandido que não é espaço.
     pub(crate) fn token_x_sem_espaco(&mut self) -> Option<Token> {
         let mut t = self.token_x();
@@ -528,6 +606,7 @@ impl Motor {
             Prim::Relax | Prim::Endcsname => {}
             Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimendef | Prim::Skipdef | Prim::Toksdef => self.atribuicao_numerica(p),
             _ if p.tabela().is_some() => self.atribuicao_numerica(p),
+            Prim::Openin | Prim::Closein | Prim::Read => self.leitura(p),
             Prim::Font | Prim::FonteDaFamilia | Prim::NumeroDaFonte | Prim::Fontdimen => self.fonte(p),
             Prim::Espacar(tipo) => {
                 let _ = match tipo {
@@ -657,31 +736,7 @@ impl Motor {
 
     /// `\input arquivo` ou `\input{arquivo}`: o texto dele entra aqui (com `.tex` se o nome não acha).
     fn input(&mut self) {
-        let mut nome = String::new();
-        let mut t = self.token_x();
-        while t.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
-            t = self.token_x();
-        }
-        if t.as_ref().is_some_and(|t| t.e(Cat::Abre)) {
-            while let Some(t) = self.token_x() {
-                match t {
-                    t if t.e(Cat::Fecha) => break,
-                    Token::Car(c, _) => nome.push(c),
-                    Token::Cs(_) => {}
-                }
-            }
-        } else {
-            while let Some(Token::Car(c, k)) = t {
-                if k == Cat::Espaco {
-                    break;
-                }
-                nome.push(c);
-                t = self.token_x();
-            }
-            if let Some(t) = t.filter(|t| !t.e(Cat::Espaco)) {
-                self.devolver(vec![t]);
-            }
-        }
+        let nome = self.nome_de_arquivo();
         let texto = self.arquivos.as_ref().and_then(|abrir| abrir(&nome).or_else(|| abrir(&format!("{nome}.tex"))));
         if let Some(texto) = texto {
             self.ler(&texto);

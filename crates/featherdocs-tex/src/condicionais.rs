@@ -16,6 +16,16 @@ pub enum Teste {
     Caso,
     Definido,
     Csname,
+    /// `\ifvoid n`: as caixas ainda não são guardadas, então toda caixa está vazia.
+    Vazia,
+    /// `\ifhbox n`, `\ifvbox n`.
+    TipoDaCaixa,
+    /// `\ifeof n`: o arquivo do `\openin n` acabou (ou não foi aberto).
+    FimDoArquivo,
+    /// `\ifincsname`: dentro de um `\csname…\endcsname`.
+    EmCsname,
+    /// `\iffontchar\fonte n`: a fonte tem o caractere (toda fonte tem).
+    CaractereDaFonte,
 }
 
 /// O que o pulo encontrou no fim.
@@ -85,6 +95,20 @@ impl Motor {
                 let nome = self.nome_ate_endcsname();
                 self.significado(&Token::Cs(nome.into())).is_some()
             }
+            Teste::Vazia | Teste::TipoDaCaixa => {
+                let _ = self.inteiro();
+                teste == Teste::Vazia
+            }
+            Teste::FimDoArquivo => {
+                let n = u32::try_from(self.inteiro()).unwrap_or(u32::MAX);
+                !self.leituras.contains_key(&n)
+            }
+            Teste::EmCsname => self.em_csname > 0,
+            Teste::CaractereDaFonte => {
+                let _ = self.token_x();
+                let _ = self.inteiro();
+                true
+            }
         }
     }
 
@@ -122,6 +146,7 @@ impl Motor {
     /// Os tokens até o `\endcsname`, expandidos, como um nome.
     pub(crate) fn nome_ate_endcsname(&mut self) -> String {
         let mut nome = String::new();
+        self.em_csname += 1;
         while let Some(t) = self.token_x() {
             if self.significado(&t) == Some(Sig::Prim(Prim::Endcsname)) {
                 break;
@@ -131,6 +156,7 @@ impl Motor {
                 Token::Cs(n) => nome.push_str(&n),
             }
         }
+        self.em_csname -= 1;
         nome
     }
 
