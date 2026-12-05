@@ -156,3 +156,19 @@ fn arquivos_lidos_e_condicionais_de_modo() {
     assert_eq!(como_texto(&m.saida).trim_end(), "comfimx[um |dois ]");
     assert_eq!(rodar(r"\ifvmode v\fi\ifmmode m\fi\ifvoid0 vazia\fi\def\x{\ifincsname a\else b\fi}\x\expandafter\string\csname\x\endcsname"), r"vvaziab\a");
 }
+
+#[test]
+fn meaning_lastnamedcs_expanded_e_strcmp() {
+    assert_eq!(rodar(r"\def\a#1.#2{<#1|#2>}\meaning\a"), r"macro:#1.#2-><#1|#2>");
+    assert_eq!(rodar(r"\meaning A\meaning\def\meaning\nada\meaning\tolerance\chardef\c=65 \meaning\c"), r#"the letter A\defundefined\tolerance\char"41"#);
+    // O \strip@prefix do LaTeX: tudo até o `>`.
+    assert_eq!(rodar(r"\def\strip#1>{}\def\b{x\y}\edef\c{\expandafter\strip\meaning\b}\meaning\c"), r"macro:->x\y");
+    assert_eq!(rodar(r"\def\ab{Z}\ifcsname ab\endcsname\expandafter\lastnamedcs\fi"), "Z");
+    assert_eq!(rodar(r"\def\a{A}\expandafter\string\expanded{\noexpand\a}|\strcmp{\a}{A}\strcmp{a}{b}"), r"\a|0-1");
+}
+
+#[test]
+fn ifcat_com_ativo_protegido() {
+    // O teste do \DeclareRobustCommand: um ativo não é da categoria de um comando.
+    assert_eq!(rodar(r"\def~{T}\def\m{M}\ifcat\noexpand~\noexpand\m sim\else nao\fi\ifcat\noexpand~\noexpand~ sim\fi"), "nao sim");
+}

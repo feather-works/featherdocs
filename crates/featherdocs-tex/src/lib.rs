@@ -8,6 +8,7 @@ mod macros;
 mod motor;
 mod numeros;
 mod parametros;
+mod significado;
 pub mod token;
 
 pub use motor::Motor;

@@ -60,6 +60,18 @@ pub fn inteiro(nome: &str) -> (Tipo, u32) {
     (Tipo::Contador, BASE + u32::try_from(i).unwrap_or(0))
 }
 
+/// O nome do parâmetro no registrador `(tipo, n)`, se é um parâmetro.
+pub fn nome(tipo: Tipo, n: u32) -> Option<&'static str> {
+    let lista = match tipo {
+        Tipo::Contador => INTEIROS,
+        Tipo::Medida => MEDIDAS,
+        Tipo::Espaco => ESPACOS,
+        Tipo::Tokens => TOKENS,
+        _ => return None,
+    };
+    lista.get(usize::try_from(n.checked_sub(BASE)?).ok()?).copied()
+}
+
 /// O valor inicial de uma tabela de códigos (o do INITEX) para o caractere `n`.
 pub fn codigo_inicial(tipo: Tipo, n: u32) -> i64 {
     let c = char::from_u32(n).unwrap_or('\0');

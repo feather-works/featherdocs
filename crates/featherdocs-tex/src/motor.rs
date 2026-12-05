@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use crate::leitor::Leitor;
 use crate::macros::Macro;
+use crate::condicionais::Teste;
 use crate::token::{Cat, Token};
 
 /// As primitivas que o motor executa.
@@ -64,6 +65,10 @@ pub enum Prim {
     Openin,
     Closein,
     Read,
+    Meaning,
+    Lastnamedcs,
+    Expanded,
+    Strcmp,
     Lccode,
     Uccode,
     Sfcode,
@@ -102,8 +107,48 @@ impl Prim {
 
     /// As que se expandem (o resto é executado no laço principal).
     pub fn expansiva(self) -> bool {
-        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or | Prim::Input | Prim::Endinput | Prim::Detokenize | Prim::Unexpanded | Prim::Unless)
+        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or | Prim::Input | Prim::Endinput | Prim::Detokenize | Prim::Unexpanded | Prim::Unless | Prim::Meaning | Prim::Lastnamedcs | Prim::Expanded | Prim::Strcmp)
     }
+}
+
+/// As primitivas pelo nome (o `\meaning` acha o nome pelo valor: vale o primeiro da lista).
+const PRIMITIVAS: &[(&str, Prim)] = &[
+    ("def", Prim::Def), ("gdef", Prim::Gdef), ("edef", Prim::Edef), ("xdef", Prim::Xdef), ("let", Prim::Let), ("global", Prim::Global),
+    ("relax", Prim::Relax), ("expandafter", Prim::Expandafter), ("noexpand", Prim::Noexpand), ("csname", Prim::Csname),
+    ("endcsname", Prim::Endcsname), ("string", Prim::String), ("number", Prim::Number), ("romannumeral", Prim::Romannumeral),
+    ("the", Prim::The), ("count", Prim::Count), ("countdef", Prim::Countdef), ("advance", Prim::Advance), ("multiply", Prim::Multiply),
+    ("divide", Prim::Divide), ("catcode", Prim::Catcode), ("dimen", Prim::Dimen), ("dimendef", Prim::Dimendef), ("skip", Prim::Skip),
+    ("skipdef", Prim::Skipdef), ("toks", Prim::Toks), ("toksdef", Prim::Toksdef), ("uppercase", Prim::Uppercase), ("lowercase", Prim::Lowercase),
+    ("input", Prim::Input), ("endinput", Prim::Endinput), ("begingroup", Prim::Begingroup), ("endgroup", Prim::Endgroup),
+    ("chardef", Prim::Chardef), ("mathchardef", Prim::Mathchardef), ("futurelet", Prim::Futurelet),
+    ("afterassignment", Prim::Afterassignment), ("aftergroup", Prim::Aftergroup),
+    ("numexpr", Prim::Numexpr), ("dimexpr", Prim::Dimexpr), ("detokenize", Prim::Detokenize), ("unexpanded", Prim::Unexpanded),
+    ("protected", Prim::Protected), ("unless", Prim::Unless),
+    ("long", Prim::Long), ("outer", Prim::Outer), ("immediate", Prim::Immediate), ("write", Prim::Write), ("message", Prim::Message),
+    ("errmessage", Prim::Message), ("patterns", Prim::Hifenizacao), ("hyphenation", Prim::Hifenizacao), ("lccode", Prim::Lccode), ("uccode", Prim::Uccode), ("sfcode", Prim::Sfcode),
+    ("mathcode", Prim::Mathcode), ("delcode", Prim::Delcode), ("font", Prim::Font), ("textfont", Prim::FonteDaFamilia),
+    ("scriptfont", Prim::FonteDaFamilia), ("scriptscriptfont", Prim::FonteDaFamilia), ("hyphenchar", Prim::NumeroDaFonte),
+    ("skewchar", Prim::NumeroDaFonte), ("fontdimen", Prim::Fontdimen), ("hskip", Prim::Espacar(Tipo::Espaco)),
+    ("vskip", Prim::Espacar(Tipo::Espaco)), ("mskip", Prim::Espacar(Tipo::Espaco)), ("kern", Prim::Espacar(Tipo::Medida)),
+    ("mkern", Prim::Espacar(Tipo::Medida)), ("penalty", Prim::Espacar(Tipo::Contador)),
+    ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)), ("ifdim", Prim::Se(Teste::Dim)),
+    ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
+    ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
+    // shortcut: o motor não tem modos (está sempre no vertical, como o preâmbulo); a camada do documento
+    // decide os modos quando compuser parágrafos e fórmulas.
+    ("ifvmode", Prim::Se(Teste::Verdade)), ("ifhmode", Prim::Se(Teste::Falso)), ("ifmmode", Prim::Se(Teste::Falso)),
+    ("ifinner", Prim::Se(Teste::Falso)), ("ifvoid", Prim::Se(Teste::Vazia)), ("ifhbox", Prim::Se(Teste::TipoDaCaixa)),
+    ("ifvbox", Prim::Se(Teste::TipoDaCaixa)), ("ifeof", Prim::Se(Teste::FimDoArquivo)), ("ifincsname", Prim::Se(Teste::EmCsname)),
+    ("iffontchar", Prim::Se(Teste::CaractereDaFonte)), ("openin", Prim::Openin), ("closein", Prim::Closein), ("read", Prim::Read),
+    // Do pdfTeX e do XeTeX, que o expl3 exige.
+    ("meaning", Prim::Meaning), ("lastnamedcs", Prim::Lastnamedcs), ("expanded", Prim::Expanded), ("strcmp", Prim::Strcmp),
+    ("pdfstrcmp", Prim::Strcmp),
+    ("else", Prim::Else), ("fi", Prim::Fi), ("or", Prim::Or),
+];
+
+/// O nome de uma primitiva (o primeiro, se ela tem dois).
+pub(crate) fn nome_da_primitiva(p: Prim) -> &'static str {
+    PRIMITIVAS.iter().find(|(_, q)| *q == p).map_or("relax", |(n, _)| n)
 }
 
 /// O significado de uma sequência de controle.
@@ -164,6 +209,11 @@ pub(crate) enum Valor {
 /// Um valor de antes da mudança, para o fim do grupo desfazer.
 type Salvo = (Chave, Valor);
 
+/// O texto como caracteres de categoria 12 (os espaços, 10), como o `\string` e o `\meaning` dão.
+fn caracteres(texto: &str) -> Vec<Token> {
+    texto.chars().map(|c| Token::Car(c, if c == ' ' { Cat::Espaco } else { Cat::Outro })).collect()
+}
+
 /// Abre um arquivo pelo nome; `None` se ele não existe.
 pub type AbrirArquivo = Box<dyn Fn(&str) -> Option<String>>;
 
@@ -187,6 +237,8 @@ pub struct Motor {
     chamadas: usize,
     /// Quantos `\csname` estão abertos (o `\ifincsname`).
     pub(crate) em_csname: usize,
+    /// O nome do último `\csname`/`\ifcsname` (o `\lastnamedcs`).
+    pub(crate) ultimo_csname: Rc<str>,
     /// As linhas que faltam ler de cada `\openin n` (a última da lista é a próxima).
     pub(crate) leituras: HashMap<u32, Vec<String>>,
     /// Quantas macros o motor abre antes de desistir (uma macro que chama a si mesma para sempre).
@@ -206,39 +258,8 @@ impl Default for Motor {
 
 impl Motor {
     pub fn novo() -> Motor {
-        use crate::condicionais::Teste;
         let mut sig = HashMap::new();
-        let prims = [
-            ("def", Prim::Def), ("gdef", Prim::Gdef), ("edef", Prim::Edef), ("xdef", Prim::Xdef), ("let", Prim::Let), ("global", Prim::Global),
-            ("relax", Prim::Relax), ("expandafter", Prim::Expandafter), ("noexpand", Prim::Noexpand), ("csname", Prim::Csname),
-            ("endcsname", Prim::Endcsname), ("string", Prim::String), ("number", Prim::Number), ("romannumeral", Prim::Romannumeral),
-            ("the", Prim::The), ("count", Prim::Count), ("countdef", Prim::Countdef), ("advance", Prim::Advance), ("multiply", Prim::Multiply),
-            ("divide", Prim::Divide), ("catcode", Prim::Catcode), ("dimen", Prim::Dimen), ("dimendef", Prim::Dimendef), ("skip", Prim::Skip),
-            ("skipdef", Prim::Skipdef), ("toks", Prim::Toks), ("toksdef", Prim::Toksdef), ("uppercase", Prim::Uppercase), ("lowercase", Prim::Lowercase),
-            ("input", Prim::Input), ("endinput", Prim::Endinput), ("begingroup", Prim::Begingroup), ("endgroup", Prim::Endgroup),
-            ("chardef", Prim::Chardef), ("mathchardef", Prim::Mathchardef), ("futurelet", Prim::Futurelet),
-            ("afterassignment", Prim::Afterassignment), ("aftergroup", Prim::Aftergroup),
-            ("numexpr", Prim::Numexpr), ("dimexpr", Prim::Dimexpr), ("detokenize", Prim::Detokenize), ("unexpanded", Prim::Unexpanded),
-            ("protected", Prim::Protected), ("unless", Prim::Unless),
-            ("long", Prim::Long), ("outer", Prim::Outer), ("immediate", Prim::Immediate), ("write", Prim::Write), ("message", Prim::Message),
-            ("errmessage", Prim::Message), ("patterns", Prim::Hifenizacao), ("hyphenation", Prim::Hifenizacao), ("lccode", Prim::Lccode), ("uccode", Prim::Uccode), ("sfcode", Prim::Sfcode),
-            ("mathcode", Prim::Mathcode), ("delcode", Prim::Delcode), ("font", Prim::Font), ("textfont", Prim::FonteDaFamilia),
-            ("scriptfont", Prim::FonteDaFamilia), ("scriptscriptfont", Prim::FonteDaFamilia), ("hyphenchar", Prim::NumeroDaFonte),
-            ("skewchar", Prim::NumeroDaFonte), ("fontdimen", Prim::Fontdimen), ("hskip", Prim::Espacar(Tipo::Espaco)),
-            ("vskip", Prim::Espacar(Tipo::Espaco)), ("mskip", Prim::Espacar(Tipo::Espaco)), ("kern", Prim::Espacar(Tipo::Medida)),
-            ("mkern", Prim::Espacar(Tipo::Medida)), ("penalty", Prim::Espacar(Tipo::Contador)),
-            ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)), ("ifdim", Prim::Se(Teste::Dim)),
-            ("ifodd", Prim::Se(Teste::Impar)), ("iftrue", Prim::Se(Teste::Verdade)), ("iffalse", Prim::Se(Teste::Falso)),
-            ("ifcase", Prim::Se(Teste::Caso)), ("ifdefined", Prim::Se(Teste::Definido)), ("ifcsname", Prim::Se(Teste::Csname)),
-            // shortcut: o motor não tem modos (está sempre no vertical, como o preâmbulo); a camada do documento
-            // decide os modos quando compuser parágrafos e fórmulas.
-            ("ifvmode", Prim::Se(Teste::Verdade)), ("ifhmode", Prim::Se(Teste::Falso)), ("ifmmode", Prim::Se(Teste::Falso)),
-            ("ifinner", Prim::Se(Teste::Falso)), ("ifvoid", Prim::Se(Teste::Vazia)), ("ifhbox", Prim::Se(Teste::TipoDaCaixa)),
-            ("ifvbox", Prim::Se(Teste::TipoDaCaixa)), ("ifeof", Prim::Se(Teste::FimDoArquivo)), ("ifincsname", Prim::Se(Teste::EmCsname)),
-            ("iffontchar", Prim::Se(Teste::CaractereDaFonte)), ("openin", Prim::Openin), ("closein", Prim::Closein), ("read", Prim::Read),
-            ("else", Prim::Else), ("fi", Prim::Fi), ("or", Prim::Or),
-        ];
-        for (n, p) in prims {
+        for &(n, p) in PRIMITIVAS {
             sig.insert(n.into(), Sig::Prim(p));
         }
         // O e-TeX 2.6: o `latex.ltx` para se não o encontra.
@@ -247,7 +268,7 @@ impl Motor {
         sig.insert("eTeXrevision".into(), Sig::Macro(Rc::new(Macro { parametros: Vec::new(), corpo: revisao, protegida: false })));
         let mut numeros = HashMap::new();
         crate::parametros::registrar(&mut sig, &mut numeros);
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, em_csname: 0, leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, em_csname: 0, ultimo_csname: "".into(), leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -380,6 +401,32 @@ impl Motor {
             Prim::Else | Prim::Or => self.fim_do_ramo(),
             Prim::Fi => {}
             Prim::Input => self.input(),
+            Prim::Meaning => {
+                if let Some(t) = self.token() {
+                    let texto = self.texto_do_significado(&t);
+                    self.devolver(caracteres(&texto));
+                }
+            }
+            Prim::Lastnamedcs => {
+                let t = Token::Cs(self.ultimo_csname.clone());
+                self.devolver(vec![t]);
+            }
+            Prim::Expanded => {
+                let v = self.expandido();
+                self.devolver(v);
+            }
+            // `\strcmp{a}{b}`: -1, 0 ou 1, comparando os dois textos expandidos.
+            Prim::Strcmp => {
+                let a = self.expandido();
+                let b = self.expandido();
+                let (a, b) = (self.como_caracteres(&a, true), self.como_caracteres(&b, true));
+                let v = match crate::token::como_texto(&a).cmp(&crate::token::como_texto(&b)) {
+                    std::cmp::Ordering::Less => "-1",
+                    std::cmp::Ordering::Equal => "0",
+                    std::cmp::Ordering::Greater => "1",
+                };
+                self.devolver(caracteres(v));
+            }
             Prim::Detokenize => {
                 let v = self.texto_geral();
                 let v = self.como_caracteres(&v, true);
@@ -406,9 +453,8 @@ impl Motor {
 
     /// Os tokens escritos como caracteres (o `\string`, o `\detokenize`), com o `\escapechar` antes do nome
     /// (nenhum se ele está fora dos caracteres); `espaco`: o espaço depois de uma palavra de controle.
-    fn como_caracteres(&self, tokens: &[Token], espaco: bool) -> Vec<Token> {
-        let (tipo, n) = crate::parametros::inteiro("escapechar");
-        let escape = u32::try_from(self.numero_de(tipo, n)).ok().and_then(char::from_u32);
+    pub(crate) fn como_caracteres(&self, tokens: &[Token], espaco: bool) -> Vec<Token> {
+        let escape = self.escape();
         let mut texto = String::new();
         for t in tokens {
             match t {
@@ -423,7 +469,32 @@ impl Motor {
                 }
             }
         }
-        texto.chars().map(|c| Token::Car(c, if c == ' ' { Cat::Espaco } else { Cat::Outro })).collect()
+        caracteres(&texto)
+    }
+
+    /// O `{…}` expandido como no `\edef` (o `\expanded`, o `\strcmp`).
+    fn expandido(&mut self) -> Vec<Token> {
+        match self.token_x_sem_espaco() {
+            Some(t) if t.e(Cat::Abre) => {}
+            t => {
+                self.devolver(t.into_iter().collect());
+                return Vec::new();
+            }
+        }
+        let mut v = Vec::new();
+        let mut nivel = 0usize;
+        while let Some(t) = self.token_x_no_edef() {
+            if t.e(Cat::Fecha) && !self.cru {
+                if nivel == 0 {
+                    break;
+                }
+                nivel -= 1;
+            } else if t.e(Cat::Abre) && !self.cru {
+                nivel += 1;
+            }
+            v.push(t);
+        }
+        v
     }
 
     /// `\font\x=nome [at medida | scaled n]`, e o que se lê de uma fonte: `\textfont n=\x`,

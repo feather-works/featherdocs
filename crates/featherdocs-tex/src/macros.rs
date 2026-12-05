@@ -90,7 +90,7 @@ impl Motor {
     }
 
     /// No `\edef`, o `\the` dá os tokens que não são expandidos de novo, e o `\noexpand` segura o seguinte.
-    fn token_x_no_edef(&mut self) -> Option<Token> {
+    pub(crate) fn token_x_no_edef(&mut self) -> Option<Token> {
         loop {
             let t = self.token()?;
             if self.cru {

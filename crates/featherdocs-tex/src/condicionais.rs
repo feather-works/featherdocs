@@ -117,6 +117,8 @@ impl Motor {
         match (t, self.significado(t)) {
             (Token::Car(c, k), _) => (*c as u32, *k as u8),
             (_, Some(Sig::Car(c, k))) => (c as u32, k as u8),
+            // Um ativo que chegou aqui sem se expandir (o `\noexpand~`) é ele mesmo, de categoria 13.
+            (Token::Cs(n), _) if n.starts_with('\0') => (n[1..].chars().next().map_or(0, |c| c as u32), Cat::Ativo as u8),
             _ => (256, 16),
         }
     }
@@ -157,6 +159,7 @@ impl Motor {
             }
         }
         self.em_csname -= 1;
+        self.ultimo_csname = nome.as_str().into();
         nome
     }
 
