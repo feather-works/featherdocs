@@ -247,6 +247,8 @@ pub struct Motor {
     pub parou_no_limite: bool,
     /// O que sobra depois do motor, na ordem.
     pub saida: Vec<Token>,
+    /// Os erros que o TeX daria, com a recuperação que ele faz (o motor segue).
+    pub avisos: Vec<String>,
 }
 
 
@@ -268,7 +270,7 @@ impl Motor {
         sig.insert("eTeXrevision".into(), Sig::Macro(Rc::new(Macro { parametros: Vec::new(), corpo: revisao, protegida: false })));
         let mut numeros = HashMap::new();
         crate::parametros::registrar(&mut sig, &mut numeros);
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, em_csname: 0, ultimo_csname: "".into(), leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, cru: false, chamadas: 0, em_csname: 0, ultimo_csname: "".into(), leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new(), avisos: Vec::new() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).

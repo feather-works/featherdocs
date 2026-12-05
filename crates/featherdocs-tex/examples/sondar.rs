@@ -28,6 +28,13 @@ fn main() {
     let mut v: Vec<_> = contagem.into_iter().collect();
     v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     println!("{} tokens na saída, {} sequências diferentes, {:?}, parou no limite: {}", m.saida.len(), v.len(), inicio.elapsed(), m.parou_no_limite);
+    let mut avisos: HashMap<&str, usize> = HashMap::new();
+    for a in &m.avisos {
+        *avisos.entry(a).or_default() += 1;
+    }
+    for (a, k) in &avisos {
+        println!("aviso ({k}x): {a}");
+    }
     for (n, k) in v.iter().take(60) {
         print!("\\{n}:{k}  ");
     }

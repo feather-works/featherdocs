@@ -155,7 +155,13 @@ impl Motor {
             }
             match t {
                 Token::Car(c, _) => nome.push(c),
-                Token::Cs(n) => nome.push_str(&n),
+                // Um comando que não se expande encerra o nome, como o "Missing \endcsname" do TeX (que o devolve).
+                t => {
+                    let texto = crate::token::como_texto(std::slice::from_ref(&t));
+                    self.avisos.push(format!("faltou o \\endcsname antes de {}", texto.trim_end()));
+                    self.devolver(vec![t]);
+                    break;
+                }
             }
         }
         self.em_csname -= 1;

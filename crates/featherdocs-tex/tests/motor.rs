@@ -172,3 +172,12 @@ fn ifcat_com_ativo_protegido() {
     // O teste do \DeclareRobustCommand: um ativo não é da categoria de um comando.
     assert_eq!(rodar(r"\def~{T}\def\m{M}\ifcat\noexpand~\noexpand\m sim\else nao\fi\ifcat\noexpand~\noexpand~ sim\fi"), "nao sim");
 }
+
+#[test]
+fn csname_sem_endcsname_para_no_comando() {
+    let mut m = Motor::novo();
+    m.ler(r"\expandafter\string\csname ab\par cd\endcsname");
+    m.executar();
+    assert_eq!(como_texto(&m.saida), r"\ab\par cd");
+    assert_eq!(m.avisos.len(), 1);
+}
