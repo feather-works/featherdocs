@@ -304,7 +304,7 @@ pub enum Tipo {
     Delcode,
 }
 
-enum Fonte {
+pub(crate) enum Fonte {
     Arquivo(Leitor),
     Lista(Vec<Token>, usize),
     /// O token depois do `\noexpand`: sai sem expandir.
@@ -345,7 +345,7 @@ fn caracteres(texto: &str) -> Vec<Token> {
 pub type AbrirArquivo = Box<dyn Fn(&str) -> Option<String>>;
 
 pub struct Motor {
-    entrada: Vec<Fonte>,
+    pub(crate) entrada: Vec<Fonte>,
     sig: HashMap<Rc<str>, Sig>,
     cats: HashMap<char, Cat>,
     pub(crate) numeros: HashMap<(Tipo, u32), i64>,
@@ -375,6 +375,8 @@ pub struct Motor {
     pub(crate) imediato: bool,
     /// Os `\openout n` abertos: o nome e o que já foi escrito.
     pub(crate) abertos: HashMap<i64, (String, String)>,
+    /// Os `\write`/`\openout`/`\closeout` sem `\immediate`, à espera da página (veja `fazer_as_escritas_adiadas`).
+    pub(crate) escritas_adiadas: Vec<crate::escrita::Escrita>,
     /// Os arquivos que o motor escreveu e fechou (o `\input` e o `\openin` os acham primeiro).
     pub escritos: HashMap<String, String>,
     /// O que foi para o terminal: `\message` e os `\write` sem arquivo (os avisos do LaTeX).
@@ -429,7 +431,7 @@ impl Motor {
         sig.insert("nullfont".into(), Sig::Fonte("nullfont".into()));
         sig.insert(RELAX_CONGELADO.into(), Sig::Prim(Prim::Relax));
         sig.insert(FIM_DA_CELULA.into(), Sig::Prim(Prim::FimDaCelula));
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), modos: Vec::new(), inicio_do_paragrafo: 0, alinhamentos: Vec::new(), estado_alinhamento: crate::alinhamento::FORA, celula_omitida: false, depois_da_atribuicao: None, global: false, protegida: false, longa: false, imediato: false, abertos: HashMap::new(), escritos: HashMap::new(), mensagens: Vec::new(), fim_de_linha: Some('\r'), chave_do_fim: crate::parametros::inteiro("endlinechar"), cru: false, chamadas: 0, em_csname: 0, caixas: HashMap::new(), caixas_abertas: Vec::new(), condicionais: Vec::new(), dados_das_fontes: HashMap::new(), leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new(), avisos: Vec::new(), nome_do_trabalho: "texput".into() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), modos: Vec::new(), inicio_do_paragrafo: 0, alinhamentos: Vec::new(), estado_alinhamento: crate::alinhamento::FORA, celula_omitida: false, depois_da_atribuicao: None, global: false, protegida: false, longa: false, imediato: false, abertos: HashMap::new(), escritas_adiadas: Vec::new(), escritos: HashMap::new(), mensagens: Vec::new(), fim_de_linha: Some('\r'), chave_do_fim: crate::parametros::inteiro("endlinechar"), cru: false, chamadas: 0, em_csname: 0, caixas: HashMap::new(), caixas_abertas: Vec::new(), condicionais: Vec::new(), dados_das_fontes: HashMap::new(), leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new(), avisos: Vec::new(), nome_do_trabalho: "texput".into() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -989,14 +991,7 @@ impl Motor {
             _ if p.tabela().is_some() => self.atribuicao_numerica(p),
             Prim::Openin | Prim::Closein | Prim::Read | Prim::Readline => self.leitura(p),
             Prim::Font | Prim::FonteDaFamilia(_) | Prim::NumeroDaFonte(_) | Prim::Fontdimen => self.fonte(p),
-            Prim::Espacar(tipo, _) => {
-                let _ = match tipo {
-                    Tipo::Espaco | Tipo::Mu => self.espacamento(),
-                    Tipo::Medida => self.medida(),
-                    _ => self.inteiro(),
-                };
-                self.saida_de(Token::Cs(nome_da_primitiva(p).into()));
-            }
+            Prim::Espacar(tipo, nome) => self.espacar(tipo, nome),
             Prim::Uppercase | Prim::Lowercase => self.caixa(p == Prim::Uppercase),
             Prim::Begingroup => self.abrir_grupo(crate::modos::SEMI_SIMPLES, None),
             Prim::Endgroup => self.fechar_grupo(),
@@ -1050,7 +1045,7 @@ impl Motor {
             Prim::Par => self.par(),
             Prim::Recuo(_) => self.recuo(),
             Prim::Insercao(nome) => self.insercao(nome),
-            Prim::Fim(_) => self.entrada.clear(),
+            Prim::Fim(_) => self.encerrar(),
             Prim::Alinhar(vertical) => self.alinhar(vertical),
             Prim::FimDaCelula => self.fim_da_celula(),
             Prim::Special(_) => {
@@ -1067,6 +1062,20 @@ impl Motor {
             }
             // Pelo nome da primitiva (o `\tex_par:D` do expl3 sai como `\par`).
             _ => self.saida_de(Token::Cs(nome_da_primitiva(p).into())),
+        }
+    }
+
+    /// `\hskip`, `\kern`, `\penalty`…: o valor é lido; o comando vai para a saída.
+    fn espacar(&mut self, tipo: Tipo, nome: &'static str) {
+        let v = match tipo {
+            Tipo::Espaco | Tipo::Mu => self.espacamento(),
+            Tipo::Medida => self.medida(),
+            _ => self.inteiro(),
+        };
+        self.saida_de(Token::Cs(nome.into()));
+        // A quebra de página forçada na lista de fora: no TeX a página sai ali (com os `\write` dela).
+        if tipo == Tipo::Contador && v <= -10_000 && self.modo() == (crate::modos::Modo::Vertical, false) {
+            self.fazer_as_escritas_adiadas();
         }
     }
 

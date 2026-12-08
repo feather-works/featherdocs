@@ -197,7 +197,8 @@ fn escrita_na_memoria_e_mensagens() {
     let mut m = Motor::novo();
     m.ler(r"\def\a{A}\immediate\openout3=saida.aux \immediate\write3{\a\noexpand\a}\write3{depois}\immediate\closeout3 \message{oi \a}\immediate\write16{aviso}\openin1=saida.aux \read1 to\x\meaning\x");
     m.executar();
-    assert_eq!(m.escritos.get("saida.aux").map(String::as_str), Some("A\\a \n"));
+    // O `\write` sem `\immediate` entra no `\closeout` imediato (como se as páginas tivessem saído antes).
+    assert_eq!(m.escritos.get("saida.aux").map(String::as_str), Some("A\\a \ndepois\n"));
     assert_eq!(m.mensagens, ["oi A", "aviso"]);
     assert_eq!(como_texto(&m.saida).trim_end(), r"macro:->A\a");
 }
@@ -310,4 +311,18 @@ fn alinhamento_com_gabarito() {
     assert_eq!(rodar(r"\halign{#\cr {a&b}\cr}"), r"\halign {{a&b}\cr }");
     // O `#` do gabarito pode ser um comando `\let` a ele (o `\@sharp` do LaTeX).
     assert_eq!(rodar(r"\def\s{\let\sh##}\s\halign{[\sh]\cr a\cr}"), r"\halign {[a]\cr }");
+}
+
+#[test]
+fn write_sem_immediate_espera_a_pagina() {
+    // O `\write` adiado é feito no `\closeout` imediato (depois do `\write` imediato), já com o `\x` valendo B.
+    let mut m = Motor::novo();
+    m.ler(r"\immediate\openout3=sai.aux \def\x{A}\write3{\x}\def\x{B}\immediate\write3{[\x]}\immediate\closeout3 ");
+    m.executar();
+    assert_eq!(m.escritos.get("sai.aux").map(String::as_str), Some("[B]\nB\n"));
+    // A quebra de página forçada (`\penalty-10000` no vertical de fora) faz as escritas ali, com o `\x` de então.
+    let mut m = Motor::novo();
+    m.ler(r"\immediate\openout3=sai.aux \def\x{A}\write3{\x}\penalty-10000 \def\x{B}\immediate\closeout3 ");
+    m.executar();
+    assert_eq!(m.escritos.get("sai.aux").map(String::as_str), Some("A\n"));
 }
