@@ -50,11 +50,11 @@ impl Motor {
                 parametros.push(Item::T(t));
             }
         }
-        // `#{`: a chave do fim dos parâmetros não entra neles.
-        if matches!(parametros.last(), Some(Item::T(t)) if t.e(Cat::Abre)) {
-            parametros.pop();
+        let mut corpo = self.corpo(expandir);
+        // `#{`: o último argumento vai até a chave, que é lida e volta no fim do corpo (o `\meaning` mostra as duas).
+        if let Some(Item::T(t)) = parametros.last().filter(|p| matches!(p, Item::T(t) if t.e(Cat::Abre))) {
+            corpo.push(Item::T(t.clone()));
         }
-        let corpo = self.corpo(expandir);
         self.global = global;
         self.definir(nome, Sig::Macro(Rc::new(Macro { parametros, corpo, protegida, longa })));
     }

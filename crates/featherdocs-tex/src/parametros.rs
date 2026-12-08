@@ -23,13 +23,25 @@ const INTEIROS: &[&str] = &[
     "lefthyphenmin", "righthyphenmin", "holdinginserts", "errorcontextlines",
     // e-TeX
     "tracingassigns", "tracinggroups", "tracingifs", "tracingscantokens", "tracingnesting", "predisplaydirection",
-    "lastlinefit", "savingvdiscards", "savinghyphcodes",
+    "lastlinefit", "savingvdiscards", "savinghyphcodes", "tracingstacklevels",
+    // pdfTeX
+    "pdfoutput", "pdfcompresslevel", "pdfobjcompresslevel", "pdfdecimaldigits", "pdfimageresolution", "pdfpkresolution",
+    "pdfminorversion", "pdfmajorversion", "pdfuniqueresname", "pdfadjustspacing", "pdfprotrudechars", "pdftracingfonts",
+    "pdfdraftmode", "pdfgentounicode", "pdfinclusionerrorlevel", "pdfprependkern", "pdfappendkern", "pdfinclusioncopyfonts",
+    "pdfforcepagebox", "pdfoptionalwaysusepdfpagebox", "pdfsuppresswarningdupdest", "pdfsuppresswarningpagegroup",
+    "pdfsuppressptexinfo", "pdfomitcharset", "pdfomitinfodict", "pdfomitprocset", "pdfimagehicolor", "pdfimageapplygamma",
+    "pdfimagegamma", "pdfadjustinterwordglue", "pdfgamma", "pdfsuppresswarningdupmap", "pdfptexuseunderscore", "pdfinfoomitdate",
+    "pdfnobuiltintounicode", "pdftrailerid", "pdfpagebox", "ignoreprimitiveerror", "interactionmode", "partokencontext", "showstream",
+    "synctex", "TeXXeTstate",
 ];
 
 const MEDIDAS: &[&str] = &[
     "parindent", "mathsurround", "lineskiplimit", "hsize", "vsize", "maxdepth", "splitmaxdepth", "boxmaxdepth", "hfuzz",
     "vfuzz", "delimitershortfall", "nulldelimiterspace", "scriptspace", "predisplaysize", "displaywidth", "displayindent",
     "overfullrule", "hangindent", "hoffset", "voffset", "emergencystretch",
+    // pdfTeX
+    "pdfpagewidth", "pdfpageheight", "pdfhorigin", "pdfvorigin", "pdflinkmargin", "pdfdestmargin", "pdfthreadmargin", "pdfpxdimen",
+    "pdfignoreddimen", "pdfeachlineheight", "pdfeachlinedepth", "pdffirstlineheight", "pdflastlinedepth",
 ];
 
 const ESPACOS: &[&str] = &[
@@ -38,7 +50,7 @@ const ESPACOS: &[&str] = &[
     "parfillskip", "thinmuskip", "medmuskip", "thickmuskip",
 ];
 
-const TOKENS: &[&str] = &["output", "everypar", "everymath", "everydisplay", "everyhbox", "everyvbox", "everyjob", "everycr", "errhelp", "everyeof"];
+const TOKENS: &[&str] = &["output", "everypar", "everymath", "everydisplay", "everyhbox", "everyvbox", "everyjob", "everycr", "errhelp", "everyeof", "pdfpkmode"];
 
 /// Os nomes dos parâmetros, cada um como um registrador; e os valores iniciais do INITEX que não são zero.
 pub fn registrar(sig: &mut HashMap<Rc<str>, Sig>, numeros: &mut HashMap<(Tipo, u32), i64>) {
@@ -47,9 +59,16 @@ pub fn registrar(sig: &mut HashMap<Rc<str>, Sig>, numeros: &mut HashMap<(Tipo, u
             sig.insert((*nome).into(), Sig::Registro(tipo, BASE + u32::try_from(i).unwrap_or(0)));
         }
     }
-    for (nome, v) in [("escapechar", 92), ("endlinechar", 13), ("mag", 1000), ("tolerance", 10000), ("maxdeadcycles", 25), ("hangafter", 1)] {
-        if let Some(i) = INTEIROS.iter().position(|n| *n == nome) {
-            numeros.insert((Tipo::Contador, BASE + u32::try_from(i).unwrap_or(0)), v);
+    let inteiros = [("escapechar", 92), ("endlinechar", 13), ("mag", 1000), ("tolerance", 10000), ("maxdeadcycles", 25), ("hangafter", 1)];
+    // Os do pdfTeX, como no `pdftex -ini` (as medidas em sp: 72.27pt e 1.00375pt).
+    let pdftex = [("pdfcompresslevel", 9), ("pdfdecimaldigits", 3), ("pdfimageresolution", 72), ("pdfminorversion", 4), ("pdfmajorversion", 1), ("pdfimagegamma", 2200), ("pdfgamma", 1000), ("showstream", -1)];
+    let medidas = [("pdfhorigin", 4_736_286), ("pdfvorigin", 4_736_286), ("pdfpxdimen", 65_782), ("pdfignoreddimen", -65_536_000),
+        ("pdfeachlineheight", -65_536_000), ("pdfeachlinedepth", -65_536_000), ("pdffirstlineheight", -65_536_000), ("pdflastlinedepth", -65_536_000)];
+    for (tipo, lista, valores) in [(Tipo::Contador, INTEIROS, &inteiros[..]), (Tipo::Contador, INTEIROS, &pdftex[..]), (Tipo::Medida, MEDIDAS, &medidas[..])] {
+        for &(nome, v) in valores {
+            if let Some(i) = lista.iter().position(|n| *n == nome) {
+                numeros.insert((tipo, BASE + u32::try_from(i).unwrap_or(0)), v);
+            }
         }
     }
 }

@@ -36,6 +36,10 @@ pub enum Prim {
     Dimendef,
     Skip,
     Skipdef,
+    Muskip,
+    Muskipdef,
+    /// `\pdffilesize{arquivo}`: o tamanho em bytes, ou nada se ele não existe.
+    Filesize,
     Toks,
     Toksdef,
     Uppercase,
@@ -65,15 +69,25 @@ pub enum Prim {
     Openin,
     Closein,
     Read,
+    /// `\readline` (e-TeX): a linha como caracteres de categoria 12 (o espaço, 10).
+    Readline,
     Meaning,
-    Lastnamedcs,
     Expanded,
     Strcmp,
     Openout,
     Closeout,
     Inputlineno,
-    Etexversion,
-    Etexrevision,
+    /// Uma primitiva do pdfTeX que o motor ainda não executa: existe (o `\ifx` e o `\ifdefined` a veem, o
+    /// `\meaning` dá o nome) e vai para a saída como um comando do documento.
+    Inerte(&'static str),
+    /// `\jobname`: o nome do trabalho (`Motor::nome_do_trabalho`).
+    Jobname,
+    /// `\currentgrouplevel` (`false`) e `\currentiflevel` (`true`).
+    Nivel(bool),
+    /// `\eTeXversion`, `\pdftexversion`: um número só de leitura.
+    Versao(i64),
+    /// `\eTeXrevision`, `\pdftexrevision`: expande no texto.
+    Revisao(&'static str),
     Lccode,
     Uccode,
     Sfcode,
@@ -83,7 +97,8 @@ pub enum Prim {
     /// `\textfont`, `\scriptfont`, `\scriptscriptfont`: a fonte de uma família da matemática.
     FonteDaFamilia,
     /// `\hyphenchar`, `\skewchar`: um número por fonte.
-    NumeroDaFonte,
+    /// `\hyphenchar` (-1) e `\skewchar` (-2) de uma fonte.
+    NumeroDaFonte(i64),
     Fontdimen,
     /// `\hskip`, `\vskip`, `\mskip`, `\kern`, `\mkern`, `\penalty`: o comando vai para a saída, o valor não.
     Espacar(Tipo),
@@ -100,6 +115,7 @@ impl Prim {
             Prim::Count => Tipo::Contador,
             Prim::Dimen => Tipo::Medida,
             Prim::Skip => Tipo::Espaco,
+            Prim::Muskip => Tipo::Mu,
             Prim::Toks => Tipo::Tokens,
             Prim::Lccode => Tipo::Lccode,
             Prim::Uccode => Tipo::Uccode,
@@ -112,7 +128,7 @@ impl Prim {
 
     /// As que se expandem (o resto é executado no laço principal).
     pub fn expansiva(self) -> bool {
-        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or | Prim::Input | Prim::Endinput | Prim::Detokenize | Prim::Unexpanded | Prim::Unless | Prim::Meaning | Prim::Lastnamedcs | Prim::Expanded | Prim::Strcmp | Prim::Etexrevision)
+        matches!(self, Prim::Expandafter | Prim::Noexpand | Prim::Csname | Prim::String | Prim::Number | Prim::Romannumeral | Prim::The | Prim::Se(_) | Prim::Else | Prim::Fi | Prim::Or | Prim::Input | Prim::Endinput | Prim::Detokenize | Prim::Unexpanded | Prim::Unless | Prim::Meaning | Prim::Expanded | Prim::Strcmp | Prim::Filesize | Prim::Jobname | Prim::Revisao(_))
     }
 }
 
@@ -123,7 +139,7 @@ const PRIMITIVAS: &[(&str, Prim)] = &[
     ("endcsname", Prim::Endcsname), ("string", Prim::String), ("number", Prim::Number), ("romannumeral", Prim::Romannumeral),
     ("the", Prim::The), ("count", Prim::Count), ("countdef", Prim::Countdef), ("advance", Prim::Advance), ("multiply", Prim::Multiply),
     ("divide", Prim::Divide), ("catcode", Prim::Catcode), ("dimen", Prim::Dimen), ("dimendef", Prim::Dimendef), ("skip", Prim::Skip),
-    ("skipdef", Prim::Skipdef), ("toks", Prim::Toks), ("toksdef", Prim::Toksdef), ("uppercase", Prim::Uppercase), ("lowercase", Prim::Lowercase),
+    ("skipdef", Prim::Skipdef), ("muskip", Prim::Muskip), ("muskipdef", Prim::Muskipdef), ("toks", Prim::Toks), ("toksdef", Prim::Toksdef), ("uppercase", Prim::Uppercase), ("lowercase", Prim::Lowercase),
     ("input", Prim::Input), ("endinput", Prim::Endinput), ("begingroup", Prim::Begingroup), ("endgroup", Prim::Endgroup),
     ("chardef", Prim::Chardef), ("mathchardef", Prim::Mathchardef), ("futurelet", Prim::Futurelet),
     ("afterassignment", Prim::Afterassignment), ("aftergroup", Prim::Aftergroup),
@@ -132,8 +148,8 @@ const PRIMITIVAS: &[(&str, Prim)] = &[
     ("long", Prim::Long), ("outer", Prim::Outer), ("immediate", Prim::Immediate), ("write", Prim::Write), ("message", Prim::Message),
     ("errmessage", Prim::Message), ("patterns", Prim::Hifenizacao), ("hyphenation", Prim::Hifenizacao), ("lccode", Prim::Lccode), ("uccode", Prim::Uccode), ("sfcode", Prim::Sfcode),
     ("mathcode", Prim::Mathcode), ("delcode", Prim::Delcode), ("font", Prim::Font), ("textfont", Prim::FonteDaFamilia),
-    ("scriptfont", Prim::FonteDaFamilia), ("scriptscriptfont", Prim::FonteDaFamilia), ("hyphenchar", Prim::NumeroDaFonte),
-    ("skewchar", Prim::NumeroDaFonte), ("fontdimen", Prim::Fontdimen), ("hskip", Prim::Espacar(Tipo::Espaco)),
+    ("scriptfont", Prim::FonteDaFamilia), ("scriptscriptfont", Prim::FonteDaFamilia), ("hyphenchar", Prim::NumeroDaFonte(-1)),
+    ("skewchar", Prim::NumeroDaFonte(-2)), ("fontdimen", Prim::Fontdimen), ("hskip", Prim::Espacar(Tipo::Espaco)),
     ("vskip", Prim::Espacar(Tipo::Espaco)), ("mskip", Prim::Espacar(Tipo::Espaco)), ("kern", Prim::Espacar(Tipo::Medida)),
     ("mkern", Prim::Espacar(Tipo::Medida)), ("penalty", Prim::Espacar(Tipo::Contador)),
     ("if", Prim::Se(Teste::Car)), ("ifcat", Prim::Se(Teste::Cat)), ("ifx", Prim::Se(Teste::X)), ("ifnum", Prim::Se(Teste::Num)), ("ifdim", Prim::Se(Teste::Dim)),
@@ -144,15 +160,56 @@ const PRIMITIVAS: &[(&str, Prim)] = &[
     ("ifvmode", Prim::Se(Teste::Verdade)), ("ifhmode", Prim::Se(Teste::Falso)), ("ifmmode", Prim::Se(Teste::Falso)),
     ("ifinner", Prim::Se(Teste::Falso)), ("ifvoid", Prim::Se(Teste::Vazia)), ("ifhbox", Prim::Se(Teste::TipoDaCaixa)),
     ("ifvbox", Prim::Se(Teste::TipoDaCaixa)), ("ifeof", Prim::Se(Teste::FimDoArquivo)), ("ifincsname", Prim::Se(Teste::EmCsname)),
-    ("iffontchar", Prim::Se(Teste::CaractereDaFonte)), ("openin", Prim::Openin), ("closein", Prim::Closein), ("read", Prim::Read),
-    // Do pdfTeX e do XeTeX, que o expl3 exige.
-    ("meaning", Prim::Meaning), ("lastnamedcs", Prim::Lastnamedcs), ("expanded", Prim::Expanded), ("strcmp", Prim::Strcmp),
-    ("pdfstrcmp", Prim::Strcmp), ("openout", Prim::Openout), ("closeout", Prim::Closeout), ("inputlineno", Prim::Inputlineno), ("eTeXversion", Prim::Etexversion), ("eTeXrevision", Prim::Etexrevision),
+    ("iffontchar", Prim::Se(Teste::CaractereDaFonte)), ("openin", Prim::Openin), ("closein", Prim::Closein), ("read", Prim::Read), ("readline", Prim::Readline),
+    // Do pdfTeX, que o expl3 exige (o motor faz o papel do pdfTeX: sem o \lastnamedcs e o \strcmp do XeTeX/LuaTeX).
+    ("meaning", Prim::Meaning), ("expanded", Prim::Expanded),
+    ("pdfstrcmp", Prim::Strcmp), ("ifabsnum", Prim::Se(Teste::NumAbs)), ("pdffilesize", Prim::Filesize), ("ifabsdim", Prim::Se(Teste::DimAbs)), ("openout", Prim::Openout), ("closeout", Prim::Closeout), ("inputlineno", Prim::Inputlineno), ("eTeXversion", Prim::Versao(2)), ("eTeXrevision", Prim::Revisao(".6")),
+    ("pdftexversion", Prim::Versao(140)), ("pdftexrevision", Prim::Revisao("28")), ("jobname", Prim::Jobname),
+    ("currentgrouplevel", Prim::Nivel(false)), ("currentiflevel", Prim::Nivel(true)),
     ("else", Prim::Else), ("fi", Prim::Fi), ("or", Prim::Or),
+];
+
+/// As primitivas do pdfTeX que o motor ainda não executa (veja `Prim::Inerte`).
+const INERTES: &[&str] = &[
+    "abovewithdelims", "accent", "atop", "atopwithdelims", "badness", "batchmode", "beginL", "beginR", "botmarks",
+    "box", "char", "cleaders", "clubpenalties", "copy", "cr", "crcr", "currentgrouptype", "currentifbranch",
+    "currentiftype", "deadcycles", "delimiter", "discretionary", "displaylimits", "displaystyle",
+    "displaywidowpenalties", "dp", "dump", "efcode", "end", "endL", "endR", "eqno", "errorstopmode", "firstmarks",
+    "fontchardp", "fontcharht", "fontcharic", "fontcharwd", "fontname", "glueexpr", "glueshrink", "glueshrinkorder",
+    "gluestretch", "gluestretchorder", "gluetomu", "halign", "hbox", "hfil", "hfill", "hfilneg", "hrule", "hss",
+    "ht", "ifpdfabsdim", "ifpdfabsnum", "ifpdfprimitive", "ignorespaces", "indent", "insert", "insertpenalties",
+    "interlinepenalties", "knaccode", "knbccode", "knbscode", "lastbox", "lastkern", "lastnodetype", "lastpenalty",
+    "lastskip", "leaders", "left", "leftmarginkern", "leqno", "letterspacefont", "limits", "lower", "lpcode", "mark",
+    "marks", "mathaccent", "mathbin", "mathchar", "mathchoice", "mathclose", "mathinner", "mathop", "mathopen",
+    "mathord", "mathpunct", "mathrel", "middle", "moveleft", "moveright", "muexpr", "mutoglue", "noalign",
+    "noboundary", "noindent", "nolimits", "nonscript", "nonstopmode", "omit", "over", "overline", "overwithdelims",
+    "pagedepth", "pagediscards", "pagefilllstretch", "pagefillstretch", "pagefilstretch", "pagegoal", "pageshrink",
+    "pagestretch", "pagetotal", "par", "parshape", "parshapedimen", "parshapeindent", "parshapelength",
+    "partokenname", "pdfannot", "pdfcatalog", "pdfcolorstack", "pdfcolorstackinit", "pdfcopyfont", "pdfcreationdate",
+    "pdfdest", "pdfelapsedtime", "pdfendlink", "pdfendthread", "pdfescapehex", "pdfescapename", "pdfescapestring",
+    "pdffakespace", "pdffiledump", "pdffilemoddate", "pdffontattr", "pdffontexpand", "pdffontname", "pdffontobjnum",
+    "pdffontsize", "pdfglyphtounicode", "pdfincludechars", "pdfinfo", "pdfinsertht", "pdfinterwordspaceoff",
+    "pdfinterwordspaceon", "pdflastannot", "pdflastlink", "pdflastmatch", "pdflastobj", "pdflastxform",
+    "pdflastximage", "pdflastximagecolordepth", "pdflastximagepages", "pdflastxpos", "pdflastypos", "pdfliteral",
+    "pdfmapfile", "pdfmapline", "pdfmatch", "pdfmdfivesum", "pdfnames", "pdfnoligatures", "pdfnormaldeviate",
+    "pdfobj", "pdfoutline", "pdfpageattr", "pdfpageref", "pdfpageresources", "pdfpagesattr", "pdfprimitive",
+    "pdfrandomseed", "pdfrefobj", "pdfrefxform", "pdfrefximage", "pdfresettimer", "pdfrestore", "pdfretval",
+    "pdfrunninglinkoff", "pdfrunninglinkon", "pdfsave", "pdfsavepos", "pdfsetmatrix", "pdfsetrandomseed",
+    "pdfshellescape", "pdfstartlink", "pdfstartthread", "pdftexbanner", "pdfthread", "pdftrailer", "pdfunescapehex",
+    "pdfuniformdeviate", "pdfxform", "pdfxformname", "pdfximage", "pdfximagebbox", "prevdepth", "prevgraf",
+    "quitvmode", "radical", "raise", "right", "rightmarginkern", "rpcode", "scantokens", "scriptscriptstyle",
+    "scriptstyle", "scrollmode", "setbox", "setlanguage", "shbscode", "shipout", "show", "showbox", "showgroups",
+    "showifs", "showlists", "showthe", "showtokens", "spacefactor", "span", "special", "splitbotmarks",
+    "splitdiscards", "splitfirstmarks", "stbscode", "tagcode", "textstyle", "topmarks", "underline", "unhbox",
+    "unhcopy", "unkern", "unpenalty", "unskip", "unvbox", "unvcopy", "vadjust", "valign", "vbox", "vcenter", "vfil",
+    "vfill", "vfilneg", "vrule", "vsplit", "vss", "vtop", "wd", "widowpenalties", "xleaders",
 ];
 
 /// O nome de uma primitiva (o primeiro, se ela tem dois).
 pub(crate) fn nome_da_primitiva(p: Prim) -> &'static str {
+    if let Prim::Inerte(n) = p {
+        return n;
+    }
     PRIMITIVAS.iter().find(|(_, q)| *q == p).map_or("relax", |(n, _)| n)
 }
 
@@ -179,6 +236,8 @@ pub enum Tipo {
     Medida,
     /// Espaçamento (`\skip`): só a medida natural (o `plus`/`minus` é lido e não guardado).
     Espaco,
+    /// `\muskip`: como o `\skip`, em `mu`.
+    Mu,
     Tokens,
     /// As tabelas por caractere (o índice é o código do caractere).
     Lccode,
@@ -196,7 +255,7 @@ enum Fonte {
 }
 
 /// O que um grupo guarda para desfazer no fim.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Chave {
     Sig(Rc<str>),
     Cat(char),
@@ -210,9 +269,6 @@ pub(crate) enum Valor {
     Num(i64),
     Toks(Vec<Token>),
 }
-
-/// Um valor de antes da mudança, para o fim do grupo desfazer.
-type Salvo = (Chave, Valor);
 
 /// O texto como caracteres de categoria 12 (os espaços, 10), como o `\string` e o `\meaning` dão.
 fn caracteres(texto: &str) -> Vec<Token> {
@@ -231,7 +287,7 @@ pub struct Motor {
     /// Abre o arquivo do `\input` (o nome como foi escrito); sem isto, o `\input` não lê nada.
     pub arquivos: Option<AbrirArquivo>,
     /// Por grupo aberto: o que desfazer no fim e os tokens do `\aftergroup`.
-    salvos: Vec<(Vec<Salvo>, Vec<Token>)>,
+    pub(crate) salvos: Vec<(HashMap<Chave, Valor>, Vec<Token>)>,
     /// O token do `\afterassignment`, lido depois da próxima atribuição.
     depois_da_atribuicao: Option<Token>,
     pub(crate) global: bool,
@@ -254,9 +310,13 @@ pub struct Motor {
     pub(crate) cru: bool,
     chamadas: usize,
     /// Quantos `\csname` estão abertos (o `\ifincsname`).
+    /// Os condicionais abertos, como a pilha do TeX: `true` enquanto o `\else`/`\or` ainda fecha o ramo.
+    pub(crate) condicionais: Vec<bool>,
+    /// O `\jobname` (o do TeX sem arquivo é `texput`).
+    pub nome_do_trabalho: String,
+    /// O `\hyphenchar` (-1), o `\skewchar` (-2) e os `\fontdimen n` de cada fonte (pelo nome e tamanho).
+    pub(crate) dados_das_fontes: HashMap<(Rc<str>, i64), i64>,
     pub(crate) em_csname: usize,
-    /// O nome do último `\csname`/`\ifcsname` (o `\lastnamedcs`).
-    pub(crate) ultimo_csname: Rc<str>,
     /// As linhas que faltam ler de cada `\openin n` (a última da lista é a próxima).
     pub(crate) leituras: HashMap<u32, Vec<String>>,
     /// Quantas macros o motor abre antes de desistir (uma macro que chama a si mesma para sempre).
@@ -268,7 +328,6 @@ pub struct Motor {
     /// Os erros que o TeX daria, com a recuperação que ele faz (o motor segue).
     pub avisos: Vec<String>,
 }
-
 
 impl Default for Motor {
     fn default() -> Self {
@@ -282,9 +341,12 @@ impl Motor {
         for &(n, p) in PRIMITIVAS {
             sig.insert(n.into(), Sig::Prim(p));
         }
+        for &n in INERTES {
+            sig.insert(n.into(), Sig::Prim(Prim::Inerte(n)));
+        }
         let mut numeros = HashMap::new();
         crate::parametros::registrar(&mut sig, &mut numeros);
-        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, longa: false, imediato: false, abertos: HashMap::new(), escritos: HashMap::new(), mensagens: Vec::new(), fim_de_linha: Some('\r'), chave_do_fim: crate::parametros::inteiro("endlinechar"), cru: false, chamadas: 0, em_csname: 0, ultimo_csname: "".into(), leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new(), avisos: Vec::new() }
+        Motor { entrada: Vec::new(), sig, cats: HashMap::new(), numeros, listas: HashMap::new(), arquivos: None, salvos: Vec::new(), depois_da_atribuicao: None, global: false, protegida: false, longa: false, imediato: false, abertos: HashMap::new(), escritos: HashMap::new(), mensagens: Vec::new(), fim_de_linha: Some('\r'), chave_do_fim: crate::parametros::inteiro("endlinechar"), cru: false, chamadas: 0, em_csname: 0, condicionais: Vec::new(), dados_das_fontes: HashMap::new(), leituras: HashMap::new(), limite_de_chamadas: 20_000_000, parou_no_limite: false, saida: Vec::new(), avisos: Vec::new(), nome_do_trabalho: "texput".into() }
     }
 
     /// Põe um texto na entrada (o arquivo principal, ou um `\input`).
@@ -416,8 +478,9 @@ impl Motor {
             }
             Prim::Number | Prim::Romannumeral | Prim::The => self.valor(p),
             Prim::Se(teste) => self.se(teste),
-            Prim::Else | Prim::Or => self.fim_do_ramo(),
-            Prim::Fi => {}
+            Prim::Else => self.fim_do_ramo("else"),
+            Prim::Or => self.fim_do_ramo("or"),
+            Prim::Fi => self.fi(),
             Prim::Input => self.input(),
             Prim::Meaning => {
                 if let Some(t) = self.token() {
@@ -425,14 +488,20 @@ impl Motor {
                     self.devolver(caracteres(&texto));
                 }
             }
-            Prim::Etexrevision => self.devolver(caracteres(".6")),
-            Prim::Lastnamedcs => {
-                let t = Token::Cs(self.ultimo_csname.clone());
-                self.devolver(vec![t]);
-            }
+            Prim::Revisao(r) => self.devolver(caracteres(r)),
             Prim::Expanded => {
                 let v = self.expandido();
                 self.devolver(v);
+            }
+            Prim::Jobname => {
+                let v = caracteres(&self.nome_do_trabalho);
+                self.devolver(v);
+            }
+            Prim::Filesize => {
+                let nome = crate::token::como_texto(&self.expandido());
+                if let Some(t) = self.abrir_arquivo(&nome.trim().replace('"', "")) {
+                    self.devolver(caracteres(&t.len().to_string()));
+                }
             }
             // `\strcmp{a}{b}`: -1, 0 ou 1, comparando os dois textos expandidos.
             Prim::Strcmp => {
@@ -478,7 +547,7 @@ impl Motor {
         for t in tokens {
             match t {
                 Token::Car(c, _) => texto.push(*c),
-                Token::Cs(n) if n.starts_with('\0') => texto.push_str(&n[1..]),
+                Token::Cs(n) if Token::ativo_de(n).is_some() => texto.push_str(&n[1..]),
                 Token::Cs(n) => {
                     texto.extend(escape);
                     texto.push_str(n);
@@ -517,8 +586,9 @@ impl Motor {
         v
     }
 
-    /// `\font\x=nome [at medida | scaled n]`, e o que se lê de uma fonte: `\textfont n=\x`,
-    /// `\hyphenchar\x=n`, `\fontdimen n\x=medida` (lidos e descartados: o documento não compõe com eles).
+    /// `\font\x=nome [at medida | scaled n]`, e o que se guarda numa fonte: `\hyphenchar\x=n`, `\skewchar`,
+    /// `\fontdimen n\x=medida` (sempre globais, como no TeX; o expl3 guarda os `intarray` assim). O
+    /// `\textfont n=\x` é lido e descartado.
     fn fonte(&mut self, p: Prim) {
         let global = std::mem::take(&mut self.global);
         match p {
@@ -536,10 +606,13 @@ impl Motor {
                         }
                     }
                 }
+                // A mesma fonte no mesmo tamanho é a mesma (com os mesmos `\fontdimen`), como no TeX.
                 if self.palavra_chave("at") {
-                    let _ = self.medida();
+                    let at = self.medida();
+                    arquivo.push_str(&format!(" at {}pt", crate::numeros::pontos(at)));
                 } else if self.palavra_chave("scaled") {
-                    let _ = self.inteiro();
+                    let n = self.inteiro();
+                    arquivo.push_str(&format!(" scaled {n}"));
                 }
                 self.global = global;
                 self.definir(nome, Sig::Fonte(arquivo.into()));
@@ -549,18 +622,32 @@ impl Motor {
                 self.igual_opcional();
                 let _ = self.token_x();
             }
-            Prim::NumeroDaFonte => {
-                let _ = self.token_x();
-                self.igual_opcional();
-                let _ = self.inteiro();
-            }
             _ => {
-                let _ = self.inteiro();
-                let _ = self.token_x();
+                let chave = self.chave_da_fonte(p);
                 self.igual_opcional();
-                let _ = self.medida();
+                let v = if p == Prim::Fontdimen { self.medida() } else { self.inteiro() };
+                self.dados_das_fontes.insert(chave, v);
             }
         }
+    }
+
+    /// A fonte e o dado do `\hyphenchar\x`, `\skewchar\x` ou `\fontdimen n\x` (lidos da entrada).
+    pub(crate) fn chave_da_fonte(&mut self, p: Prim) -> (Rc<str>, i64) {
+        let dado = match p {
+            Prim::NumeroDaFonte(k) => k,
+            _ => self.inteiro(),
+        };
+        let fonte = match self.token_x().and_then(|t| self.significado(&t)) {
+            Some(Sig::Fonte(f)) => f,
+            _ => "nullfont".into(),
+        };
+        (fonte, dado)
+    }
+
+    /// O valor de `\hyphenchar\x`, `\skewchar\x` ou `\fontdimen n\x` (zero se nunca foi dado).
+    pub(crate) fn valor_da_fonte(&mut self, p: Prim) -> i64 {
+        let chave = self.chave_da_fonte(p);
+        self.dados_das_fontes.get(&chave).copied().unwrap_or(0)
     }
 
     /// `\openin n = arquivo`, `\closein n`, `\read n to \x` (uma linha do arquivo vira o corpo de `\x`;
@@ -583,24 +670,38 @@ impl Motor {
             }
             _ => {
                 self.palavra_chave("to");
-                let Some(Token::Cs(nome)) = self.token_x_sem_espaco() else { return };
+                // O nome é lido sem expandir (o `get_r_token` do TeX): na segunda leitura ele já é uma macro.
+                let mut t = self.token();
+                while t.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+                    t = self.token();
+                }
+                let Some(Token::Cs(nome)) = t else { return };
                 // shortcut: uma linha por `\read` (o TeX junta linhas até as chaves fecharem).
-                let linha = self.leituras.get_mut(&n).and_then(Vec::pop).unwrap_or_default();
-                if self.leituras.get(&n).is_some_and(Vec::is_empty) {
+                // A leitura que encontra o fim dá a linha vazia e fecha o arquivo (só então o `\ifeof` é verdade).
+                let linha = self.leituras.get_mut(&n).and_then(Vec::pop);
+                if linha.is_none() {
                     self.leituras.remove(&n);
                 }
-                let mut leitor = Leitor::novo(&linha);
-                leitor.fim = self.fim_de_linha;
-                let cats = &self.cats;
-                let cat = |c: char| cats.get(&c).copied().unwrap_or_else(|| Cat::inicial(c));
-                let corpo = std::iter::from_fn(|| leitor.proximo(&cat)).map(crate::macros::Item::T).collect();
+                let linha = linha.unwrap_or_default();
+                let corpo = if p == Prim::Readline {
+                    let cat = |c: char| if c == ' ' { Cat::Espaco } else { Cat::Outro };
+                    linha.chars().chain(self.fim_de_linha).map(|c| crate::macros::Item::T(Token::Car(c, cat(c)))).collect()
+                } else {
+                    // Com o `\n`, a linha vazia também é uma linha (e o `\endlinechar` dela dá o `\par`).
+                    let mut leitor = Leitor::novo(&format!("{linha}\n"));
+                    leitor.fim = self.fim_de_linha;
+                    let cats = &self.cats;
+                    let cat = |c: char| cats.get(&c).copied().unwrap_or_else(|| Cat::inicial(c));
+                    std::iter::from_fn(|| leitor.proximo(&cat)).map(crate::macros::Item::T).collect()
+                };
                 self.global = global;
                 self.definir(nome, Sig::Macro(Rc::new(Macro { corpo, ..Macro::default() })));
             }
         }
     }
 
-    /// O nome de um arquivo: `{nome}`, ou os caracteres até um espaço (expandidos).
+    /// O nome de um arquivo: `{nome}`, ou os caracteres até um espaço (expandidos). As aspas, como no
+    /// TeX Live, saem do nome e deixam o espaço entrar (`\openin1"expl3.ltx" `).
     pub(crate) fn nome_de_arquivo(&mut self) -> String {
         let mut nome = String::new();
         let mut t = self.token_x_sem_espaco();
@@ -608,17 +709,23 @@ impl Motor {
             while let Some(t) = self.token_x() {
                 match t {
                     t if t.e(Cat::Fecha) => break,
+                    Token::Car('"', _) => {}
                     Token::Car(c, _) => nome.push(c),
                     Token::Cs(_) => {}
                 }
             }
             return nome;
         }
+        let mut aspas = false;
         while let Some(Token::Car(c, k)) = t {
-            if k == Cat::Espaco {
+            if k == Cat::Espaco && !aspas {
                 return nome;
             }
-            nome.push(c);
+            if c == '"' {
+                aspas = !aspas;
+            } else {
+                nome.push(c);
+            }
             t = self.token_x();
         }
         self.devolver(t.into_iter().collect());
@@ -643,7 +750,7 @@ impl Motor {
     /// O próximo token expandido que não é espaço.
     pub(crate) fn token_x_sem_espaco(&mut self) -> Option<Token> {
         let mut t = self.token_x();
-        while t.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+        while t.as_ref().is_some_and(|t| self.espaco(t)) {
             t = self.token_x();
         }
         t
@@ -665,7 +772,15 @@ impl Motor {
     fn csname(&mut self) {
         let nome = self.nome_ate_endcsname();
         let nome: Rc<str> = nome.into();
-        self.sig.entry(nome.clone()).or_insert(Sig::Prim(Prim::Relax));
+        // O `\relax` do nome novo é local, como no TeX (o fim do grupo o desfaz). Sem passar pelo `atribuir`:
+        // um `\global` pendente (`\global\expandafter\let\csname…`) é do comando, não deste nome.
+        if !self.sig.contains_key(&nome) {
+            let chave = Chave::Sig(nome.clone());
+            if let Some((nivel, _)) = self.salvos.last_mut() {
+                nivel.entry(chave).or_insert(Valor::Sig(None));
+            }
+            self.sig.insert(nome.clone(), Sig::Prim(Prim::Relax));
+        }
         self.devolver(vec![Token::Cs(nome)]);
     }
 
@@ -687,7 +802,7 @@ impl Motor {
         self.longa = false;
         self.imediato = false;
         if t.e(Cat::Abre) {
-            self.salvos.push((Vec::new(), Vec::new()));
+            self.salvos.push((HashMap::new(), Vec::new()));
         } else if t.e(Cat::Fecha) {
             self.fechar_grupo();
         }
@@ -713,20 +828,20 @@ impl Motor {
                 let _ = self.texto_geral();
             }
             Prim::Relax | Prim::Endcsname => {}
-            Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimendef | Prim::Skipdef | Prim::Toksdef => self.atribuicao_numerica(p),
+            Prim::Countdef | Prim::Advance | Prim::Multiply | Prim::Divide | Prim::Catcode | Prim::Dimendef | Prim::Skipdef | Prim::Muskipdef | Prim::Toksdef => self.atribuicao_numerica(p),
             _ if p.tabela().is_some() => self.atribuicao_numerica(p),
-            Prim::Openin | Prim::Closein | Prim::Read => self.leitura(p),
-            Prim::Font | Prim::FonteDaFamilia | Prim::NumeroDaFonte | Prim::Fontdimen => self.fonte(p),
+            Prim::Openin | Prim::Closein | Prim::Read | Prim::Readline => self.leitura(p),
+            Prim::Font | Prim::FonteDaFamilia | Prim::NumeroDaFonte(_) | Prim::Fontdimen => self.fonte(p),
             Prim::Espacar(tipo) => {
                 let _ = match tipo {
-                    Tipo::Espaco => self.espacamento(),
+                    Tipo::Espaco | Tipo::Mu => self.espacamento(),
                     Tipo::Medida => self.medida(),
                     _ => self.inteiro(),
                 };
                 self.saida_de(t);
             }
             Prim::Uppercase | Prim::Lowercase => self.caixa(p == Prim::Uppercase),
-            Prim::Begingroup => self.salvos.push((Vec::new(), Vec::new())),
+            Prim::Begingroup => self.salvos.push((HashMap::new(), Vec::new())),
             Prim::Endgroup => self.fechar_grupo(),
             Prim::Chardef | Prim::Mathchardef => {
                 let global = std::mem::take(&mut self.global);
@@ -783,16 +898,16 @@ impl Motor {
         if std::mem::take(&mut self.global) {
             // Os valores guardados pelos grupos abertos passam a ser este (o fim deles não o desfaz).
             for (nivel, _) in &mut self.salvos {
-                for (k, v) in nivel.iter_mut() {
-                    if *k == chave {
-                        *v = valor.clone();
-                    }
+                if let Some(v) = nivel.get_mut(&chave) {
+                    *v = valor.clone();
                 }
             }
-        } else if !self.salvos.is_empty() {
+        } else if self.salvos.last().is_some_and(|(nivel, _)| !nivel.contains_key(&chave)) {
+            // Só o valor de antes da primeira mudança neste nível volta no fim dele (o `eq_level` do TeX):
+            // um laço de atribuições locais num grupo não faz a pilha crescer.
             let antigo = self.ler_valor(&chave);
             if let Some((nivel, _)) = self.salvos.last_mut() {
-                nivel.push((chave.clone(), antigo));
+                nivel.insert(chave.clone(), antigo);
             }
         }
         self.escrever(chave, valor);
@@ -839,7 +954,7 @@ impl Motor {
 
     fn fechar_grupo(&mut self) {
         if let Some((nivel, depois)) = self.salvos.pop() {
-            for (k, v) in nivel.into_iter().rev() {
+            for (k, v) in nivel {
                 self.escrever(k, v);
             }
             self.devolver(depois);
@@ -870,7 +985,7 @@ impl Motor {
         let trocar = |c: char| u32::try_from(self.numero_de(tabela, u32::from(c))).ok().filter(|&n| n != 0).and_then(char::from_u32).unwrap_or(c);
         let v = grupo.into_iter().map(|t| match t {
             Token::Car(c, k) => Token::Car(trocar(c), k),
-            Token::Cs(n) if n.starts_with('\0') => Token::ativo(n[1..].chars().next().map_or('\0', trocar)),
+            Token::Cs(n) if Token::ativo_de(&n).is_some() => Token::ativo(Token::ativo_de(&n).map_or('\0', trocar)),
             t => t,
         }).collect();
         self.devolver(v);

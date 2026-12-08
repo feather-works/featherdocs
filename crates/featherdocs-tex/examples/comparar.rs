@@ -1,4 +1,4 @@
-//! Compara o motor com o `etex` de verdade: roda as primeiras N linhas de um arquivo (o `latex.ltx`) nos
+//! Compara o motor com o `pdftex -ini -etex` de verdade (o motor do LaTeX): roda as primeiras N linhas de um arquivo (o `latex.ltx`) nos
 //! dois e compara o `\meaning` de cada macro que o motor definiu. Sem N, faz a busca binária da primeira
 //! linha em que eles divergem.
 //!
@@ -10,6 +10,10 @@ use std::process::Command;
 use featherdocs_tex::Motor;
 
 fn achar(nome: &str) -> Option<String> {
+    // Um caminho absoluto (o `/dev/null` do teste de plataforma do expl3) é lido direto.
+    if nome.starts_with('/') {
+        return std::fs::read_to_string(nome).ok();
+    }
     // `./nome` (o teste do `\@currdir`): o kpsewhich só olha a pasta atual.
     let saida = Command::new("kpsewhich").arg(nome.trim_start_matches("./")).output().ok()?;
     std::fs::read_to_string(String::from_utf8(saida.stdout).ok()?.trim()).ok()
@@ -19,8 +23,11 @@ fn achar(nome: &str) -> Option<String> {
 fn como_no_log(s: &str) -> String {
     s.chars()
         .map(|c| match c as u32 {
+            // O `\newlinechar` do LaTeX é o `^^J`: sai como quebra de linha.
+            10 => "\n".into(),
             n @ 0..=31 => format!("^^{}", char::from_u32(n + 64).unwrap_or('?')),
             127 => "^^?".into(),
+            n @ 128..=255 => format!("^^{n:02x}"),
             _ => c.to_string(),
         })
         .collect()
@@ -30,13 +37,17 @@ fn como_no_log(s: &str) -> String {
 fn no_motor(texto: &str) -> Vec<(String, String)> {
     let mut m = Motor::novo();
     m.arquivos = Some(Box::new(|n: &str| achar(n)));
-    m.limite_de_chamadas = 2_000_000;
+    m.limite_de_chamadas = 500_000_000;
+    m.nome_do_trabalho = "comparar".into();
     m.ler(texto);
     m.executar();
+    if m.parou_no_limite {
+        eprintln!("o motor parou no limite de chamadas (laço?): a comparação vale só até ali");
+    }
     let mut nomes: Vec<String> = m
         .nomes_de_macros()
         .into_iter()
-        .filter(|n| !n.is_empty() && n.len() < 60 && !n.starts_with(' ') && !n.contains("  ") && n.chars().all(|c| c.is_ascii_alphanumeric() || "@:_ ".contains(c)))
+        .filter(|n| !n.is_empty() && n.len() < 60 && n.chars().all(|c| c.is_ascii_alphanumeric() || "@:_".contains(c)))
         .collect();
     nomes.sort();
     nomes.into_iter().map(|n| {
@@ -45,8 +56,8 @@ fn no_motor(texto: &str) -> Vec<(String, String)> {
     }).collect()
 }
 
-/// O `\meaning` dos mesmos nomes no `etex -ini`, na ordem.
-fn no_etex(texto: &str, nomes: &[String]) -> Vec<String> {
+/// O `\meaning` dos mesmos nomes no `pdftex -ini -etex`, na ordem.
+fn no_pdftex(texto: &str, nomes: &[String]) -> Vec<String> {
     let pasta = std::env::temp_dir();
     let arquivo = pasta.join("comparar.tex");
     let mut fonte = format!("{texto}\n");
@@ -57,7 +68,7 @@ fn no_etex(texto: &str, nomes: &[String]) -> Vec<String> {
     if std::fs::write(&arquivo, fonte).is_err() {
         return Vec::new();
     }
-    let _ = Command::new("etex")
+    let _ = Command::new("pdftex")
         .args(["-ini", "-etex", "-interaction=batchmode", "-output-directory"])
         .arg(&pasta)
         .arg(&arquivo)
@@ -77,12 +88,22 @@ fn no_etex(texto: &str, nomes: &[String]) -> Vec<String> {
     v
 }
 
-/// As diferenças nas primeiras `n` linhas: (nome, motor, etex).
+/// O maior corte `<= n` logo antes de uma definição na coluna 0, para o pdftex não parar no meio de uma.
+/// shortcut: olha só o começo da linha (contar chaves falha no `\def\@percentchar{%}`); serve para o latex.ltx.
+fn corte(linhas: &[&str], n: usize) -> usize {
+    const INICIOS: [&str; 8] = ["\\def", "\\gdef", "\\edef", "\\let", "\\long\\def", "\\cs_new", "\\cs_set", "\\newcommand"];
+    (0..=n.min(linhas.len()))
+        .rev()
+        .find(|&i| i == 0 || i == linhas.len() || INICIOS.iter().any(|p| linhas[i].starts_with(p)))
+        .unwrap_or(0)
+}
+
+/// As diferenças nas primeiras `n` linhas: (nome, motor, pdftex).
 fn diferencas(linhas: &[&str], n: usize) -> Vec<(String, String, String)> {
-    let texto = linhas[..n.min(linhas.len())].join("\n");
+    let texto = linhas[..corte(linhas, n)].join("\n");
     let nossos = no_motor(&texto);
     let nomes: Vec<String> = nossos.iter().map(|(n, _)| n.clone()).collect();
-    let deles = no_etex(&texto, &nomes);
+    let deles = no_pdftex(&texto, &nomes);
     if deles.len() != nossos.len() {
         return vec![("(sondas)".into(), format!("{} nomes", nossos.len()), format!("{} respostas", deles.len()))];
     }
@@ -119,7 +140,10 @@ fn main() {
             ruim
         }
     };
-    for (nome, nosso, deles) in diferencas(&linhas, n).iter().take(10) {
-        println!("\\{nome}\n  motor: {nosso}\n  etex:  {deles}");
+    let todas = diferencas(&linhas, n);
+    let maximo = std::env::var("MAXIMO").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+    println!("{} diferenças", todas.len());
+    for (nome, nosso, deles) in todas.iter().take(maximo) {
+        println!("\\{nome}\n  motor:  {nosso}\n  pdftex: {deles}");
     }
 }

@@ -11,7 +11,7 @@ impl Motor {
     /// O `=` opcional depois de um registrador (e os espaços antes dele).
     pub(crate) fn igual_opcional(&mut self) {
         while let Some(t) = self.token_x() {
-            if t.e(Cat::Espaco) {
+            if self.espaco(&t) {
                 continue;
             }
             if t != Token::Car('=', Cat::Outro) {
@@ -21,9 +21,15 @@ impl Motor {
         }
     }
 
+    /// Um espaço para quem lê números e palavras: o caractere de categoria 10 ou um comando `\let` a ele (o
+    /// `\exp_stop_f:` do expl3 encerra um número assim).
+    pub(crate) fn espaco(&self, t: &Token) -> bool {
+        t.e(Cat::Espaco) || matches!(self.significado(t), Some(Sig::Car(_, Cat::Espaco)))
+    }
+
     fn espaco_opcional(&mut self) {
         if let Some(t) = self.token_x() {
-            if !t.e(Cat::Espaco) {
+            if !self.espaco(&t) {
                 self.devolver(vec![t]);
             }
         }
@@ -34,7 +40,7 @@ impl Motor {
         let mut sinal = 1;
         while let Some(t) = self.token_x() {
             match t {
-                t if t.e(Cat::Espaco) => {}
+                t if self.espaco(&t) => {}
                 Token::Car('+', Cat::Outro) => {}
                 Token::Car('-', Cat::Outro) => sinal = -sinal,
                 t => {
@@ -67,8 +73,14 @@ impl Motor {
         match self.significado(&t) {
             Some(Sig::Constante(_, v)) => return sinal * v,
             Some(Sig::Prim(p @ (Prim::Numexpr | Prim::Dimexpr))) => return sinal * self.expressao(p == Prim::Dimexpr),
+            Some(Sig::Prim(p @ (Prim::NumeroDaFonte(_) | Prim::Fontdimen))) => return sinal * self.valor_da_fonte(p),
             Some(Sig::Prim(Prim::Inputlineno)) => return sinal * self.linha_atual(),
-            Some(Sig::Prim(Prim::Etexversion)) => return sinal * 2,
+            Some(Sig::Prim(Prim::Versao(v))) => return sinal * v,
+            Some(Sig::Prim(Prim::Nivel(se))) => return sinal * self.nivel(se),
+            Some(Sig::Prim(Prim::Catcode)) => {
+                let c = char::from_u32(u32::try_from(self.inteiro()).unwrap_or(0)).unwrap_or('\0');
+                return sinal * (self.categoria(c) as i64);
+            }
             _ => {}
         }
         match &t {
@@ -103,7 +115,7 @@ impl Motor {
                 Token::Car(d, Cat::Outro | Cat::Letra) if digito(d).is_some() => {
                     v = v.saturating_mul(i64::from(base)).saturating_add(digito(d).map_or(0, i64::from));
                 }
-                t if t.e(Cat::Espaco) => break,
+                t if self.espaco(&t) => break,
                 t => {
                     self.devolver(vec![t]);
                     break;
@@ -114,6 +126,11 @@ impl Motor {
     }
 
     /// Uma medida, em `sp`: `2.5cm`, `-3pt`, `.5\dimen0`, `\x` (um registrador de medida ou espaçamento).
+    /// O `\currentiflevel` (`se`) ou o `\currentgrouplevel`.
+    fn nivel(&self, se: bool) -> i64 {
+        i64::try_from(if se { self.condicionais.len() } else { self.salvos.len() }).unwrap_or(0)
+    }
+
     pub(crate) fn medida(&mut self) -> i64 {
         let sinal = self.sinais();
         let Some(t) = self.token_x() else { return 0 };
@@ -122,15 +139,22 @@ impl Motor {
             // `\numexpr 2\relax pt`: o número, e a unidade depois.
             Some(Sig::Prim(Prim::Numexpr)) => (self.expressao(false), 0),
             Some(Sig::Constante(_, v)) => (v, 0),
+            Some(Sig::Prim(Prim::Fontdimen)) => return sinal * self.valor_da_fonte(Prim::Fontdimen),
+            Some(Sig::Prim(p @ Prim::NumeroDaFonte(_))) => (self.valor_da_fonte(p), 0),
             _ => (0, -1),
         };
         if fracao == 0 {
             return sinal * self.unidade(inteira, 0);
         }
-        // Um registrador sozinho.
+        // Um registrador de medida sozinho; um inteiro (`\count0`, `\lccode…`) pede a unidade depois, como no TeX.
         if !matches!(t, Token::Car(..)) {
-            if let Some((tipo, n)) = self.registro(&t) {
-                return sinal * self.numero_de(tipo, n);
+            match self.registro(&t) {
+                Some((tipo @ (Tipo::Medida | Tipo::Espaco | Tipo::Mu), n)) => return sinal * self.numero_de(tipo, n),
+                Some((Tipo::Tokens, _)) | None => {}
+                Some((tipo, n)) => {
+                    let v = self.numero_de(tipo, n);
+                    return sinal * self.unidade(v, 0);
+                }
             }
         }
         let (inteira, fracao) = match t {
@@ -179,7 +203,7 @@ impl Motor {
     fn unidade(&mut self, inteira: i64, fracao: i64) -> i64 {
         // Os espaços antes da unidade.
         let mut t = self.token_x();
-        while t.as_ref().is_some_and(|t| t.e(Cat::Espaco)) {
+        while t.as_ref().is_some_and(|t| self.espaco(t)) {
             t = self.token_x();
         }
         if let Some(t) = t {
@@ -243,12 +267,16 @@ impl Motor {
             Some(Sig::Constante(_, v)) => return texto(&v.to_string()),
             Some(Sig::Prim(Prim::Numexpr)) => return texto(&self.expressao(false).to_string()),
             Some(Sig::Prim(Prim::Inputlineno)) => return texto(&self.linha_atual().to_string()),
-            Some(Sig::Prim(Prim::Etexversion)) => return texto("2"),
+            Some(Sig::Prim(Prim::Versao(v))) => return texto(&v.to_string()),
+            Some(Sig::Prim(Prim::Nivel(se))) => return texto(&self.nivel(se).to_string()),
             Some(Sig::Prim(Prim::Dimexpr)) => return texto(&format!("{}pt", pontos(self.expressao(true)))),
+            Some(Sig::Prim(Prim::Fontdimen)) => return texto(&format!("{}pt", pontos(self.valor_da_fonte(Prim::Fontdimen)))),
+            Some(Sig::Prim(p @ Prim::NumeroDaFonte(_))) => return texto(&self.valor_da_fonte(p).to_string()),
             _ => {}
         }
         match self.registro(&t) {
             Some((tipo @ (Tipo::Medida | Tipo::Espaco), n)) => texto(&format!("{}pt", pontos(self.numero_de(tipo, n)))),
+            Some((Tipo::Mu, n)) => texto(&format!("{}mu", pontos(self.numero_de(Tipo::Mu, n)))),
             Some((Tipo::Tokens, n)) => self.listas.get(&n).cloned().unwrap_or_default(),
             Some((tipo, n)) => texto(&self.numero_de(tipo, n).to_string()),
             None => Vec::new(),
@@ -271,7 +299,7 @@ impl Motor {
         self.igual_opcional();
         let valor = match tipo {
             Tipo::Medida => Valor::Num(self.medida()),
-            Tipo::Espaco => Valor::Num(self.espacamento()),
+            Tipo::Espaco | Tipo::Mu => Valor::Num(self.espacamento()),
             Tipo::Tokens => Valor::Toks(self.lista_de_tokens()),
             _ => Valor::Num(self.inteiro()),
         };
@@ -302,6 +330,7 @@ impl Motor {
             Prim::Countdef => Some(Tipo::Contador),
             Prim::Dimendef => Some(Tipo::Medida),
             Prim::Skipdef => Some(Tipo::Espaco),
+            Prim::Muskipdef => Some(Tipo::Mu),
             Prim::Toksdef => Some(Tipo::Tokens),
             _ => None,
         };
@@ -338,7 +367,7 @@ impl Motor {
         self.palavra_chave("by");
         let v = match (p, tipo) {
             (Prim::Advance, Tipo::Medida) => self.medida(),
-            (Prim::Advance, Tipo::Espaco) => self.espacamento(),
+            (Prim::Advance, Tipo::Espaco | Tipo::Mu) => self.espacamento(),
             _ => self.inteiro(),
         };
         let atual = self.numero_de(tipo, n);
@@ -419,7 +448,7 @@ impl Motor {
                     return false;
                 };
                 // Os espaços antes da palavra são descartados, como no `scan_keyword` do TeX.
-                if lidos.is_empty() && t.e(Cat::Espaco) {
+                if lidos.is_empty() && self.espaco(&t) {
                     continue;
                 }
                 let bate = matches!(&t, Token::Car(c, _) if c.eq_ignore_ascii_case(&esperado));
@@ -457,7 +486,7 @@ fn texto(s: &str) -> Vec<Token> {
 }
 
 /// A medida em `pt` como o TeX escreve (`print_scaled`): o menor número de casas que volta ao mesmo `sp`.
-fn pontos(sp: i64) -> String {
+pub(crate) fn pontos(sp: i64) -> String {
     let mut s = String::new();
     let mut v = sp;
     if v < 0 {

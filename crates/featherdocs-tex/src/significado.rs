@@ -23,7 +23,8 @@ impl Motor {
                     for item in itens {
                         match item {
                             Item::P(n) => s.push_str(&format!("#{n}")),
-                            Item::T(t) if t.e(Cat::Parametro) => s.push_str("##"),
+                            // O caractere de parâmetro sai dobrado, como no TeX (`##`, ou `^^@^^@` se for o 0).
+                            Item::T(t @ Token::Car(_, Cat::Parametro)) => s.push_str(&tokens(&[t.clone(), t.clone()])),
                             Item::T(t) => s.push_str(&tokens(std::slice::from_ref(t))),
                         }
                     }
@@ -49,6 +50,7 @@ impl Motor {
                         Tipo::Contador => "count",
                         Tipo::Medida => "dimen",
                         Tipo::Espaco => "skip",
+                        Tipo::Mu => "muskip",
                         _ => "toks",
                     };
                     format!("{}{n}", nome(r))

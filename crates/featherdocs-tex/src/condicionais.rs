@@ -10,6 +10,9 @@ pub enum Teste {
     X,
     Num,
     Dim,
+    /// `\ifabsnum`, `\ifabsdim` (do pdfTeX): compara os valores absolutos.
+    NumAbs,
+    DimAbs,
     Impar,
     Verdade,
     Falso,
@@ -38,20 +41,63 @@ enum Parada {
 
 impl Motor {
     pub(crate) fn se(&mut self, teste: Teste) {
+        // Entra na pilha antes do teste, como no TeX: os condicionais de dentro do teste são outros.
+        self.condicionais.push(true);
+        let proprio = self.condicionais.len();
         if teste == Teste::Caso {
             let n = self.inteiro();
-            return self.caso(n);
+            return self.caso(n, proprio);
         }
         // Verdadeiro: o ramo é lido até o `\else`/`\fi`; falso: pula até o `\else` (ou o `\fi`).
         if !self.avaliar(teste) {
-            self.pular(false);
+            self.pular_ate_o_ramo(proprio);
         }
     }
 
     /// O `\unless`: o mesmo teste, com os ramos trocados.
     pub(crate) fn se_nao(&mut self, teste: Teste) {
+        self.condicionais.push(true);
+        let proprio = self.condicionais.len();
         if self.avaliar(teste) {
-            self.pular(false);
+            self.pular_ate_o_ramo(proprio);
+        }
+    }
+
+    /// O teste deu falso: pula até o `\else` (dali em diante só vale o `\fi`) ou até o `\fi` (fecha).
+    fn pular_ate_o_ramo(&mut self, proprio: usize) {
+        match self.pular_o_seu(false, proprio) {
+            Some(Parada::Else) => self.marcar_no_else(),
+            _ => {
+                self.condicionais.pop();
+            }
+        }
+    }
+
+    /// O `pular` de um condicional que ocupa a posição `proprio` da pilha. Um condicional aberto dentro do
+    /// teste dele (`\if e\if E\noexpand\x e\else\noexpand\x\fi`) ainda espera o `\fi`: esse `\fi` o fecha e o
+    /// pulo continua, como no TeX (o `\else` dele fica de fora).
+    fn pular_o_seu(&mut self, para_no_or: bool, proprio: usize) -> Option<Parada> {
+        loop {
+            let p = self.pular(para_no_or);
+            if self.condicionais.len() <= proprio || p.is_none() {
+                return p;
+            }
+            if p == Some(Parada::Fi) {
+                self.condicionais.pop();
+            }
+        }
+    }
+
+    fn marcar_no_else(&mut self) {
+        if let Some(c) = self.condicionais.last_mut() {
+            *c = false;
+        }
+    }
+
+    /// O `\fi`: fecha o condicional aberto; sem nenhum, é o "Extra \fi" do TeX (ignorado).
+    pub(crate) fn fi(&mut self) {
+        if self.condicionais.pop().is_none() {
+            self.avisos.push("\\fi sobrando".into());
         }
     }
 
@@ -59,8 +105,13 @@ impl Motor {
         match teste {
             Teste::Verdade => true,
             Teste::Falso | Teste::Caso => false,
-            Teste::Num | Teste::Dim => {
-                let ler = |m: &mut Motor| if teste == Teste::Dim { m.medida() } else { m.inteiro() };
+            Teste::Num | Teste::Dim | Teste::NumAbs | Teste::DimAbs => {
+                let medida = matches!(teste, Teste::Dim | Teste::DimAbs);
+                let abs = matches!(teste, Teste::NumAbs | Teste::DimAbs);
+                let ler = |m: &mut Motor| {
+                    let v = if medida { m.medida() } else { m.inteiro() };
+                    if abs { v.abs() } else { v }
+                };
                 let a = ler(self);
                 let op = self.relacao();
                 let b = ler(self);
@@ -81,9 +132,13 @@ impl Motor {
                 }
             }
             Teste::X => {
-                let (a, b) = (self.token(), self.token());
+                // Um expansível que veio do `\noexpand` vale um `\relax` especial (o `\notexpanded:` do TeX), que
+                // não é igual a ele mesmo: é o teste de "protegido" do `\cs_generate_variant:Nn`.
+                let a = self.token().map(|t| (self.cru && self.expansivel(&t), t));
+                let b = self.token().map(|t| (self.cru && self.expansivel(&t), t));
                 match (a, b) {
-                    (Some(a), Some(b)) => self.mesmo_significado(&a, &b),
+                    (Some((true, _)), Some((nb, _))) | (Some((nb, _)), Some((true, _))) => nb,
+                    (Some((_, a)), Some((_, b))) => self.mesmo_significado(&a, &b),
                     _ => false,
                 }
             }
@@ -118,8 +173,16 @@ impl Motor {
             (Token::Car(c, k), _) => (*c as u32, *k as u8),
             (_, Some(Sig::Car(c, k))) => (c as u32, k as u8),
             // Um ativo que chegou aqui sem se expandir (o `\noexpand~`) é ele mesmo, de categoria 13.
-            (Token::Cs(n), _) if n.starts_with('\0') => (n[1..].chars().next().map_or(0, |c| c as u32), Cat::Ativo as u8),
+            (Token::Cs(n), _) if Token::ativo_de(n).is_some() => (Token::ativo_de(n).map_or(0, |c| c as u32), Cat::Ativo as u8),
             _ => (256, 16),
+        }
+    }
+
+    fn expansivel(&self, t: &Token) -> bool {
+        match self.significado(t) {
+            Some(Sig::Macro(_)) => true,
+            Some(Sig::Prim(p)) => p.expansiva(),
+            _ => false,
         }
     }
 
@@ -135,7 +198,7 @@ impl Motor {
         while let Some(t) = self.token_x() {
             match t {
                 Token::Car(c @ ('<' | '=' | '>'), _) => return c,
-                t if t.e(Cat::Espaco) => {}
+                t if self.espaco(&t) => {}
                 t => {
                     self.devolver(vec![t]);
                     break;
@@ -165,7 +228,6 @@ impl Motor {
             }
         }
         self.em_csname -= 1;
-        self.ultimo_csname = nome.as_str().into();
         nome
     }
 
@@ -186,18 +248,27 @@ impl Motor {
     }
 
     /// `\ifcase n`: o ramo `n` (contando os `\or`), ou o do `\else`.
-    fn caso(&mut self, mut n: i64) {
+    fn caso(&mut self, mut n: i64, proprio: usize) {
         while n > 0 {
-            match self.pular(true) {
+            match self.pular_o_seu(true, proprio) {
                 Some(Parada::Or) => n -= 1,
-                Some(Parada::Else) => break,
-                _ => return,
+                Some(Parada::Else) => return self.marcar_no_else(),
+                _ => {
+                    self.condicionais.pop();
+                    return;
+                }
             }
         }
     }
 
-    /// Um `\else`/`\or` no fim do ramo que estava sendo lido: o resto, até o `\fi`, é pulado.
-    pub(crate) fn fim_do_ramo(&mut self) {
+    /// Um `\else`/`\or` no fim do ramo que estava sendo lido: o resto, até o `\fi`, é pulado. Sem condicional
+    /// aberto (ou já no ramo do `\else`), é o "Extra \else" do TeX: fica de fora.
+    pub(crate) fn fim_do_ramo(&mut self, nome: &str) {
+        if self.condicionais.last() != Some(&true) {
+            self.avisos.push(format!("\\{nome} sobrando"));
+            return;
+        }
+        self.condicionais.pop();
         while let Some(p) = self.pular(true) {
             if p == Parada::Fi {
                 break;

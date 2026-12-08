@@ -74,6 +74,15 @@ impl Token {
         Token::Cs(format!("\0{c}").into())
     }
 
+    /// O caractere de um nome de ativo (`"\0~"`). O `\^^@` (nome `"\0"`, um caractere só) não é ativo.
+    pub fn ativo_de(nome: &str) -> Option<char> {
+        let mut c = nome.chars();
+        if c.next() != Some('\0') {
+            return None;
+        }
+        c.next().filter(|_| c.next().is_none())
+    }
+
     pub fn e(&self, cat: Cat) -> bool {
         matches!(self, Token::Car(_, k) if *k == cat)
     }
@@ -85,7 +94,7 @@ pub fn como_texto(tokens: &[Token]) -> String {
     for t in tokens {
         match t {
             Token::Car(c, _) => s.push(*c),
-            Token::Cs(n) if n.starts_with('\0') => s.push_str(&n[1..]),
+            Token::Cs(n) if Token::ativo_de(n).is_some() => s.push_str(&n[1..]),
             Token::Cs(n) => {
                 s.push('\\');
                 s.push_str(n);

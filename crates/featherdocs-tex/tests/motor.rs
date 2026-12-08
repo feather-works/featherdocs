@@ -151,20 +151,22 @@ fn parametros_tabelas_e_fontes() {
 fn arquivos_lidos_e_condicionais_de_modo() {
     let mut m = Motor::novo();
     m.arquivos = Some(Box::new(|n: &str| (n == "dados.tex").then(|| "um\ndois\n".to_string())));
-    m.ler(r"\openin3=dados \ifeof3 sem\else com\fi\read3 to\a\read3 to\b\ifeof3 fim\fi\openin4={nada}\ifeof4 x\fi[\a|\b]");
+    // O nome entre aspas (o `\IfFileExists` do LaTeX): as aspas saem.
+    m.ler(r#"\openin3=dados \ifeof3 sem\else com\fi\read3 to\a\read3 to\b\ifeof3 fim\fi\read3 to\c\ifeof3 fim\fi\openin4={nada}\ifeof4 x\fi[\a|\b]\openin5"dados" \ifeof5 \else!\fi"#);
     m.executar();
-    assert_eq!(como_texto(&m.saida).trim_end(), "comfimx[um |dois ]");
+    // Como no TeX, o `\ifeof` só é verdade depois da leitura que encontra o fim (ela dá o `\par`).
+    assert_eq!(como_texto(&m.saida).trim_end(), "comfimx[um |dois ]!");
+    assert_eq!(m.significado_de("c"), r"macro:->\par ");
     assert_eq!(rodar(r"\ifvmode v\fi\ifmmode m\fi\ifvoid0 vazia\fi\def\x{\ifincsname a\else b\fi}\x\expandafter\string\csname\x\endcsname"), r"vvaziab\a");
 }
 
 #[test]
-fn meaning_lastnamedcs_expanded_e_strcmp() {
+fn meaning_expanded_e_pdfstrcmp() {
     assert_eq!(rodar(r"\def\a#1.#2{<#1|#2>}\meaning\a"), r"macro:#1.#2-><#1|#2>");
     assert_eq!(rodar(r"\meaning A\meaning\def\meaning\nada\meaning\tolerance\chardef\c=65 \meaning\c"), r#"the letter A\defundefined\tolerance\char"41"#);
     // O \strip@prefix do LaTeX: tudo até o `>`.
     assert_eq!(rodar(r"\def\strip#1>{}\def\b{x\y}\edef\c{\expandafter\strip\meaning\b}\meaning\c"), r"macro:->x\y");
-    assert_eq!(rodar(r"\def\ab{Z}\ifcsname ab\endcsname\expandafter\lastnamedcs\fi"), "Z");
-    assert_eq!(rodar(r"\def\a{A}\expandafter\string\expanded{\noexpand\a}|\strcmp{\a}{A}\strcmp{a}{b}"), r"\a|0-1");
+    assert_eq!(rodar(r"\def\a{A}\expandafter\string\expanded{\noexpand\a}|\pdfstrcmp{\a}{A}\pdfstrcmp{a}{b}"), r"\a|0-1");
 }
 
 #[test]
@@ -197,4 +199,63 @@ fn escrita_na_memoria_e_mensagens() {
     assert_eq!(m.escritos.get("saida.aux").map(String::as_str), Some("A\\a \n"));
     assert_eq!(m.mensagens, ["oi A", "aviso"]);
     assert_eq!(como_texto(&m.saida).trim_end(), r"macro:->A\a");
+}
+
+#[test]
+fn parametro_ate_a_chave_e_ifx_com_noexpand() {
+    // `#{`: o último argumento vai até a chave, que volta no fim do corpo.
+    assert_eq!(rodar(r"\def\a#1#{[#1]}\meaning\a"), r"macro:#1{->[#1]{");
+    assert_eq!(rodar(r"\def\a#1#{\def\r{#1}}\a xy{}\meaning\r"), r"{}macro:->xy");
+    // `\expandafter\ifx\noexpand\x\x`: falso para o que se expande, verdadeiro para o resto.
+    assert_eq!(rodar(r"\def\m{}\let\r\relax\expandafter\ifx\noexpand\m\m S\else N\fi\expandafter\ifx\noexpand\r\r S\else N\fi"), "NS");
+}
+
+#[test]
+fn readline_da_caracteres_de_categoria_12() {
+    let mut m = Motor::novo();
+    m.arquivos = Some(Box::new(|n: &str| (n == "d.tex").then(|| "\\a {b}\n".to_string())));
+    // A segunda leitura no mesmo `\x` (que já é macro): o nome não se expande.
+    m.ler(r"\endlinechar=-1 \openin1=d \readline1 to\x \readline1 to\x \openin1=d \readline1 to\x \edef\y{\meaning\x}");
+    m.executar();
+    assert_eq!(m.significado_de("x"), r"macro:->\a {b}");
+    assert_eq!(m.significado_de("y"), r"macro:->macro:->\a {b}");
+}
+
+#[test]
+fn fontes_guardam_hyphenchar_e_fontdimen() {
+    // O `intarray` do expl3: a mesma fonte no mesmo tamanho é a mesma; os valores são globais.
+    assert_eq!(rodar(r"\font\a=cmr10 at 1sp \font\b=cmr10 at 2sp {\hyphenchar\a=7 \fontdimen3\b=5sp}\font\c=cmr10 at 1sp \the\hyphenchar\c,\number\hyphenchar\b,\the\fontdimen3\b"), "{}7,0,0.00008pt");
+}
+
+#[test]
+fn sp_com_espaco() {
+    assert_eq!(rodar(r"\dimen0=1 sp \the\dimen0,\the\dimexpr 1 sp\relax,\the\dimexpr 3sp*2\relax"), "0.00002pt,0.00002pt,0.00009pt");
+}
+
+#[test]
+fn global_advance_em_grupo() {
+    assert_eq!(rodar(r"\count11=5 {\global\advance\count11 by 1 \advance\count11 by 10 }\the\count11,{\count12=3 \global\count12=4 \count12=9 }\the\count12"), "{}6,{}4");
+}
+
+#[test]
+fn inteiro_como_medida_pede_unidade() {
+    // O `intarray` do expl3: `\fontdimen n\f = \c_zero_int \c_sp_dim`.
+    assert_eq!(rodar(r"\dimen1=1sp \count3=7 \dimen0=\count3\dimen1 \the\dimen0,\the\dimen1,{\dimen2=\count3 pt}"), "0.0001pt,0.00002pt,{}");
+}
+
+#[test]
+fn relax_do_csname_e_local() {
+    assert_eq!(rodar(r"{\expandafter\ifx\csname nada\endcsname\relax\fi}\ifdefined\nada sim\else nao\fi"), "{}nao");
+}
+
+#[test]
+fn primitivas_inertes_jobname_e_niveis() {
+    // O `\mathchar@type` do LaTeX: as primitivas de matemática são diferentes entre si.
+    assert_eq!(rodar(r"\ifx\mathord\mathopen i\else d\fi\ifdefined\hbox s\fi\meaning\vrule,\jobname,{\begingroup\the\currentgrouplevel\endgroup}\iftrue\number\currentiflevel\fi"), r"ds\vrule,texput,{2}1");
+}
+
+#[test]
+fn catcode_lido_como_numero() {
+    assert_eq!(rodar(r"\catcode`|=\catcode`\% a|b
+c\count1=\catcode`\a\relax\the\count1"), "ac11");
 }
