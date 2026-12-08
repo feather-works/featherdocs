@@ -19,16 +19,27 @@ pub enum Teste {
     Caso,
     Definido,
     Csname,
-    /// `\ifvoid n`: as caixas ainda não são guardadas, então toda caixa está vazia.
+    /// `\ifvoid n`.
     Vazia,
     /// `\ifhbox n`, `\ifvbox n`.
-    TipoDaCaixa,
+    CaixaH,
+    CaixaV,
+    /// `\ifvmode`, `\ifhmode`, `\ifmmode`, `\ifinner`.
+    Modo(&'static str),
     /// `\ifeof n`: o arquivo do `\openin n` acabou (ou não foi aberto).
     FimDoArquivo,
     /// `\ifincsname`: dentro de um `\csname…\endcsname`.
     EmCsname,
     /// `\iffontchar\fonte n`: a fonte tem o caractere (toda fonte tem).
     CaractereDaFonte,
+}
+
+/// Um condicional na pilha: o teste ainda sendo lido, o ramo que o `\else`/`\or` fecha, ou já o do `\else`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Estado {
+    Teste,
+    Ramo,
+    Else,
 }
 
 /// O que o pulo encontrou no fim.
@@ -42,23 +53,28 @@ enum Parada {
 impl Motor {
     pub(crate) fn se(&mut self, teste: Teste) {
         // Entra na pilha antes do teste, como no TeX: os condicionais de dentro do teste são outros.
-        self.condicionais.push(true);
+        self.condicionais.push(Estado::Teste);
         let proprio = self.condicionais.len();
         if teste == Teste::Caso {
             let n = self.inteiro();
+            self.condicionais[proprio - 1] = Estado::Ramo;
             return self.caso(n, proprio);
         }
         // Verdadeiro: o ramo é lido até o `\else`/`\fi`; falso: pula até o `\else` (ou o `\fi`).
-        if !self.avaliar(teste) {
+        let v = self.avaliar(teste);
+        self.condicionais[proprio - 1] = Estado::Ramo;
+        if !v {
             self.pular_ate_o_ramo(proprio);
         }
     }
 
     /// O `\unless`: o mesmo teste, com os ramos trocados.
     pub(crate) fn se_nao(&mut self, teste: Teste) {
-        self.condicionais.push(true);
+        self.condicionais.push(Estado::Teste);
         let proprio = self.condicionais.len();
-        if self.avaliar(teste) {
+        let v = self.avaliar(teste);
+        self.condicionais[proprio - 1] = Estado::Ramo;
+        if v {
             self.pular_ate_o_ramo(proprio);
         }
     }
@@ -90,15 +106,25 @@ impl Motor {
 
     fn marcar_no_else(&mut self) {
         if let Some(c) = self.condicionais.last_mut() {
-            *c = false;
+            *c = Estado::Else;
         }
     }
 
     /// O `\fi`: fecha o condicional aberto; sem nenhum, é o "Extra \fi" do TeX (ignorado).
-    pub(crate) fn fi(&mut self) {
-        if self.condicionais.pop().is_none() {
-            self.avisos.push("\\fi sobrando".into());
+    pub(crate) fn fi(&mut self, t: &Token) {
+        match self.condicionais.last() {
+            None => self.avisos.push("\\fi sobrando".into()),
+            Some(Estado::Teste) => self.depois_do_teste(t),
+            Some(_) => {
+                self.condicionais.pop();
+            }
         }
+    }
+
+    /// Um `\fi`/`\else`/`\or` lido enquanto o teste ainda é lido (o `\ifnum0=`{\fi` procurando o espaço depois
+    /// do número): volta, atrás de um `\relax` que encerra o teste (o `insert_relax` do TeX).
+    fn depois_do_teste(&mut self, t: &Token) {
+        self.devolver(vec![Token::Cs(crate::motor::RELAX_CONGELADO.into()), t.clone()]);
     }
 
     fn avaliar(&mut self, teste: Teste) -> bool {
@@ -150,9 +176,18 @@ impl Motor {
                 let nome = self.nome_ate_endcsname();
                 self.significado(&Token::Cs(nome.into())).is_some()
             }
-            Teste::Vazia | Teste::TipoDaCaixa => {
-                let _ = self.inteiro();
-                teste == Teste::Vazia
+            Teste::Vazia => self.teste_de_caixa(None),
+            Teste::CaixaH => self.teste_de_caixa(Some(false)),
+            Teste::CaixaV => self.teste_de_caixa(Some(true)),
+            Teste::Modo(m) => {
+                use crate::modos::Modo;
+                let (modo, interno) = self.modo();
+                match m {
+                    "ifvmode" => modo == Modo::Vertical,
+                    "ifhmode" => modo == Modo::Horizontal,
+                    "ifmmode" => matches!(modo, Modo::Matematica | Modo::Destaque),
+                    _ => interno,
+                }
             }
             Teste::FimDoArquivo => {
                 let n = u32::try_from(self.inteiro()).unwrap_or(u32::MAX);
@@ -263,10 +298,14 @@ impl Motor {
 
     /// Um `\else`/`\or` no fim do ramo que estava sendo lido: o resto, até o `\fi`, é pulado. Sem condicional
     /// aberto (ou já no ramo do `\else`), é o "Extra \else" do TeX: fica de fora.
-    pub(crate) fn fim_do_ramo(&mut self, nome: &str) {
-        if self.condicionais.last() != Some(&true) {
-            self.avisos.push(format!("\\{nome} sobrando"));
-            return;
+    pub(crate) fn fim_do_ramo(&mut self, nome: &str, t: &Token) {
+        match self.condicionais.last() {
+            Some(Estado::Ramo) => {}
+            Some(Estado::Teste) => return self.depois_do_teste(t),
+            _ => {
+                self.avisos.push(format!("\\{nome} sobrando"));
+                return;
+            }
         }
         self.condicionais.pop();
         while let Some(p) = self.pular(true) {

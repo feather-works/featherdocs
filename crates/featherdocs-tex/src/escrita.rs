@@ -7,7 +7,7 @@ impl Motor {
     /// `\openout n = nome`, `\write n {texto}`, `\closeout n`, `\message{texto}`.
     pub(crate) fn escrita(&mut self, p: Prim) {
         let imediato = std::mem::take(&mut self.imediato);
-        if p == Prim::Message {
+        if matches!(p, Prim::Message | Prim::Errmessage) {
             let texto = self.expandido();
             let texto = self.impresso(&texto);
             self.mensagens.push(texto);

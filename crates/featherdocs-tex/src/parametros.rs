@@ -33,6 +33,10 @@ const INTEIROS: &[&str] = &[
     "pdfimagegamma", "pdfadjustinterwordglue", "pdfgamma", "pdfsuppresswarningdupmap", "pdfptexuseunderscore", "pdfinfoomitdate",
     "pdfnobuiltintounicode", "pdftrailerid", "pdfpagebox", "ignoreprimitiveerror", "interactionmode", "partokencontext", "showstream",
     "synctex", "TeXXeTstate",
+    // As quantidades internas que o compositor mudaria; aqui ficam no valor que se atribui (ou no inicial).
+    "deadcycles", "insertpenalties", "prevgraf", "spacefactor", "lastpenalty", "badness", "lastnodetype", "pdfshellescape",
+    "currentiftype", "currentifbranch", "pdflastxpos", "pdflastypos", "pdfelapsedtime", "pdfrandomseed", "pdflastobj",
+    "pdflastxform", "pdflastximage", "pdflastximagepages", "pdflastximagecolordepth", "pdflastannot", "pdflastlink", "pdfretval",
 ];
 
 const MEDIDAS: &[&str] = &[
@@ -42,12 +46,14 @@ const MEDIDAS: &[&str] = &[
     // pdfTeX
     "pdfpagewidth", "pdfpageheight", "pdfhorigin", "pdfvorigin", "pdflinkmargin", "pdfdestmargin", "pdfthreadmargin", "pdfpxdimen",
     "pdfignoreddimen", "pdfeachlineheight", "pdfeachlinedepth", "pdffirstlineheight", "pdflastlinedepth",
+    "prevdepth", "pagegoal", "pagetotal", "pagedepth", "pagestretch", "pagefilstretch", "pagefillstretch", "pagefilllstretch",
+    "pageshrink", "lastkern",
 ];
 
 const ESPACOS: &[&str] = &[
     "lineskip", "baselineskip", "parskip", "abovedisplayskip", "belowdisplayskip", "abovedisplayshortskip",
     "belowdisplayshortskip", "leftskip", "rightskip", "topskip", "splittopskip", "tabskip", "spaceskip", "xspaceskip",
-    "parfillskip", "thinmuskip", "medmuskip", "thickmuskip",
+    "parfillskip", "thinmuskip", "medmuskip", "thickmuskip", "lastskip",
 ];
 
 const TOKENS: &[&str] = &["output", "everypar", "everymath", "everydisplay", "everyhbox", "everyvbox", "everyjob", "everycr", "errhelp", "everyeof", "pdfpkmode"];
@@ -61,9 +67,13 @@ pub fn registrar(sig: &mut HashMap<Rc<str>, Sig>, numeros: &mut HashMap<(Tipo, u
     }
     let inteiros = [("escapechar", 92), ("endlinechar", 13), ("mag", 1000), ("tolerance", 10000), ("maxdeadcycles", 25), ("hangafter", 1)];
     // Os do pdfTeX, como no `pdftex -ini` (as medidas em sp: 72.27pt e 1.00375pt).
-    let pdftex = [("pdfcompresslevel", 9), ("pdfdecimaldigits", 3), ("pdfimageresolution", 72), ("pdfminorversion", 4), ("pdfmajorversion", 1), ("pdfimagegamma", 2200), ("pdfgamma", 1000), ("showstream", -1)];
+    let pdftex = [("pdfcompresslevel", 9), ("pdfdecimaldigits", 3), ("pdfimageresolution", 72), ("pdfminorversion", 4), ("pdfmajorversion", 1), ("pdfimagegamma", 2200), ("pdfgamma", 1000), ("showstream", -1),
+        // A lista vertical vazia: `\lastnodetype` -1; o shell escape restrito do TeX Live: 2.
+        ("lastnodetype", -1), ("pdfshellescape", 2)];
     let medidas = [("pdfhorigin", 4_736_286), ("pdfvorigin", 4_736_286), ("pdfpxdimen", 65_782), ("pdfignoreddimen", -65_536_000),
-        ("pdfeachlineheight", -65_536_000), ("pdfeachlinedepth", -65_536_000), ("pdffirstlineheight", -65_536_000), ("pdflastlinedepth", -65_536_000)];
+        ("pdfeachlineheight", -65_536_000), ("pdfeachlinedepth", -65_536_000), ("pdffirstlineheight", -65_536_000), ("pdflastlinedepth", -65_536_000),
+        // `\prevdepth` -1000pt (o "ignore depth" da lista vazia), `\pagegoal` o `\maxdimen` (página vazia).
+        ("prevdepth", -65_536_000), ("pagegoal", 1_073_741_823)];
     for (tipo, lista, valores) in [(Tipo::Contador, INTEIROS, &inteiros[..]), (Tipo::Contador, INTEIROS, &pdftex[..]), (Tipo::Medida, MEDIDAS, &medidas[..])] {
         for &(nome, v) in valores {
             if let Some(i) = lista.iter().position(|n| *n == nome) {
@@ -77,6 +87,16 @@ pub fn registrar(sig: &mut HashMap<Rc<str>, Sig>, numeros: &mut HashMap<(Tipo, u
 pub fn inteiro(nome: &str) -> (Tipo, u32) {
     let i = INTEIROS.iter().position(|n| *n == nome).unwrap_or(0);
     (Tipo::Contador, BASE + u32::try_from(i).unwrap_or(0))
+}
+
+/// O registrador do parâmetro de espaçamento `nome` (o `\tabskip`…).
+pub fn espaco(nome: &str) -> u32 {
+    BASE + u32::try_from(ESPACOS.iter().position(|n| *n == nome).unwrap_or(0)).unwrap_or(0)
+}
+
+/// O registrador do parâmetro de tokens `nome` (o `\everypar`…).
+pub fn tokens(nome: &str) -> u32 {
+    BASE + u32::try_from(TOKENS.iter().position(|n| *n == nome).unwrap_or(0)).unwrap_or(0)
 }
 
 /// O nome do parâmetro no registrador `(tipo, n)`, se é um parâmetro.

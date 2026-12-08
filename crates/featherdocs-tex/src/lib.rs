@@ -2,10 +2,13 @@
 //! registradores e grupos com escopo. O que não é do motor (as sequências que ele não conhece, os
 //! caracteres, as chaves) sai na ordem, para a camada do documento montar títulos, parágrafos e tabelas.
 
+mod alinhamento;
+mod caixas;
 mod condicionais;
 mod escrita;
 mod leitor;
 mod macros;
+mod modos;
 mod motor;
 mod numeros;
 mod parametros;

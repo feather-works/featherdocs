@@ -56,10 +56,10 @@ impl Motor {
     fn registro(&mut self, t: &Token) -> Option<(Tipo, u32)> {
         let tipo = match self.significado(t)? {
             Sig::Registro(tipo, n) => return Some((tipo, n)),
-            Sig::Prim(p) => p.tabela()?,
+            Sig::Prim(p) => (p.tabela()?, p.base()),
             _ => return None,
         };
-        Some((tipo, u32::try_from(self.inteiro()).unwrap_or(0)))
+        Some((tipo.0, tipo.1 + u32::try_from(self.inteiro()).unwrap_or(0)))
     }
 
     pub(crate) fn numero_de(&self, tipo: Tipo, n: u32) -> i64 {
@@ -72,7 +72,7 @@ impl Motor {
         let Some(t) = self.token_x() else { return 0 };
         match self.significado(&t) {
             Some(Sig::Constante(_, v)) => return sinal * v,
-            Some(Sig::Prim(p @ (Prim::Numexpr | Prim::Dimexpr))) => return sinal * self.expressao(p == Prim::Dimexpr),
+            Some(Sig::Prim(p @ (Prim::Numexpr | Prim::Dimexpr | Prim::Glueexpr | Prim::Muexpr))) => return sinal * self.expressao(tipo_da_expressao(p)),
             Some(Sig::Prim(p @ (Prim::NumeroDaFonte(_) | Prim::Fontdimen))) => return sinal * self.valor_da_fonte(p),
             Some(Sig::Prim(Prim::Inputlineno)) => return sinal * self.linha_atual(),
             Some(Sig::Prim(Prim::Versao(v))) => return sinal * v,
@@ -126,18 +126,23 @@ impl Motor {
     }
 
     /// Uma medida, em `sp`: `2.5cm`, `-3pt`, `.5\dimen0`, `\x` (um registrador de medida ou espaçamento).
-    /// O `\currentiflevel` (`se`) ou o `\currentgrouplevel`.
-    fn nivel(&self, se: bool) -> i64 {
-        i64::try_from(if se { self.condicionais.len() } else { self.salvos.len() }).unwrap_or(0)
+    /// O `\currentgrouplevel`, o `\currentiflevel` ou o `\currentgrouptype` (veja `Prim::Nivel`).
+    fn nivel(&self, qual: u8) -> i64 {
+        let n = match qual {
+            0 => self.salvos.len(),
+            1 => self.condicionais.len(),
+            _ => usize::from(self.salvos.last().map_or(0, |g| g.tipo)),
+        };
+        i64::try_from(n).unwrap_or(0)
     }
 
     pub(crate) fn medida(&mut self) -> i64 {
         let sinal = self.sinais();
         let Some(t) = self.token_x() else { return 0 };
         let (inteira, fracao) = match self.significado(&t) {
-            Some(Sig::Prim(Prim::Dimexpr)) => return sinal * self.expressao(true),
+            Some(Sig::Prim(p @ (Prim::Dimexpr | Prim::Glueexpr | Prim::Muexpr))) => return sinal * self.expressao(tipo_da_expressao(p)),
             // `\numexpr 2\relax pt`: o número, e a unidade depois.
-            Some(Sig::Prim(Prim::Numexpr)) => (self.expressao(false), 0),
+            Some(Sig::Prim(Prim::Numexpr)) => (self.expressao(Tipo::Contador), 0),
             Some(Sig::Constante(_, v)) => (v, 0),
             Some(Sig::Prim(Prim::Fontdimen)) => return sinal * self.valor_da_fonte(Prim::Fontdimen),
             Some(Sig::Prim(p @ Prim::NumeroDaFonte(_))) => (self.valor_da_fonte(p), 0),
@@ -265,11 +270,12 @@ impl Motor {
         }
         match self.significado(&t) {
             Some(Sig::Constante(_, v)) => return texto(&v.to_string()),
-            Some(Sig::Prim(Prim::Numexpr)) => return texto(&self.expressao(false).to_string()),
+            Some(Sig::Prim(Prim::Numexpr)) => return texto(&self.expressao(Tipo::Contador).to_string()),
             Some(Sig::Prim(Prim::Inputlineno)) => return texto(&self.linha_atual().to_string()),
             Some(Sig::Prim(Prim::Versao(v))) => return texto(&v.to_string()),
             Some(Sig::Prim(Prim::Nivel(se))) => return texto(&self.nivel(se).to_string()),
-            Some(Sig::Prim(Prim::Dimexpr)) => return texto(&format!("{}pt", pontos(self.expressao(true)))),
+            Some(Sig::Prim(p @ (Prim::Dimexpr | Prim::Glueexpr))) => return texto(&format!("{}pt", pontos(self.expressao(tipo_da_expressao(p))))),
+            Some(Sig::Prim(Prim::Muexpr)) => return texto(&format!("{}mu", pontos(self.expressao(Tipo::Mu)))),
             Some(Sig::Prim(Prim::Fontdimen)) => return texto(&format!("{}pt", pontos(self.valor_da_fonte(Prim::Fontdimen)))),
             Some(Sig::Prim(p @ Prim::NumeroDaFonte(_))) => return texto(&self.valor_da_fonte(p).to_string()),
             _ => {}
@@ -290,7 +296,7 @@ impl Motor {
             Prim::Romannumeral => texto(&romano(self.inteiro())),
             _ => self.tokens_do_the(),
         };
-        self.devolver(tokens);
+        self.inserir(tokens);
     }
 
     /// Depois de `\x` (um registrador): `= valor`.
@@ -344,7 +350,7 @@ impl Motor {
             self.definir(nome, Sig::Registro(tipo, n));
         } else if let Some(tipo) = direto {
             let global = std::mem::take(&mut self.global);
-            let n = u32::try_from(self.inteiro()).unwrap_or(0);
+            let n = p.base() + u32::try_from(self.inteiro()).unwrap_or(0);
             self.global = global;
             self.atribuir_registro(tipo, n);
         } else if p == Prim::Catcode {
@@ -383,8 +389,9 @@ impl Motor {
 
     /// `\numexpr`/`\dimexpr` (do e-TeX): `+ - * /` e parênteses, até o que não é da expressão (um
     /// `\relax` no fim é engolido). Na `\dimexpr`, o `*` e o `/` são por números.
-    pub(crate) fn expressao(&mut self, medida: bool) -> i64 {
-        let v = self.soma(medida);
+    /// `\numexpr`, `\dimexpr`, `\glueexpr` e `\muexpr` (o `tipo` dos fatores) até o `\relax`.
+    pub(crate) fn expressao(&mut self, tipo: Tipo) -> i64 {
+        let v = self.soma(tipo);
         if let Some(t) = self.token_x_sem_espaco() {
             if self.significado(&t) != Some(Sig::Prim(Prim::Relax)) {
                 self.devolver(vec![t]);
@@ -393,12 +400,12 @@ impl Motor {
         v
     }
 
-    fn soma(&mut self, medida: bool) -> i64 {
-        let mut v = self.termo(medida);
+    fn soma(&mut self, tipo: Tipo) -> i64 {
+        let mut v = self.termo(tipo);
         loop {
             match self.token_x_sem_espaco() {
-                Some(Token::Car('+', Cat::Outro)) => v = v.saturating_add(self.termo(medida)),
-                Some(Token::Car('-', Cat::Outro)) => v = v.saturating_sub(self.termo(medida)),
+                Some(Token::Car('+', Cat::Outro)) => v = v.saturating_add(self.termo(tipo)),
+                Some(Token::Car('-', Cat::Outro)) => v = v.saturating_sub(self.termo(tipo)),
                 t => {
                     self.devolver(t.into_iter().collect());
                     return v;
@@ -407,12 +414,12 @@ impl Motor {
         }
     }
 
-    fn termo(&mut self, medida: bool) -> i64 {
-        let mut v = self.fator(medida);
+    fn termo(&mut self, tipo: Tipo) -> i64 {
+        let mut v = self.fator(tipo);
         loop {
             match self.token_x_sem_espaco() {
-                Some(Token::Car('*', Cat::Outro)) => v = v.saturating_mul(self.fator(false)),
-                Some(Token::Car('/', Cat::Outro)) => v = dividir(v, self.fator(false)),
+                Some(Token::Car('*', Cat::Outro)) => v = v.saturating_mul(self.fator(Tipo::Contador)),
+                Some(Token::Car('/', Cat::Outro)) => v = dividir(v, self.fator(Tipo::Contador)),
                 t => {
                     self.devolver(t.into_iter().collect());
                     return v;
@@ -421,10 +428,10 @@ impl Motor {
         }
     }
 
-    fn fator(&mut self, medida: bool) -> i64 {
+    fn fator(&mut self, tipo: Tipo) -> i64 {
         match self.token_x_sem_espaco() {
             Some(Token::Car('(', Cat::Outro)) => {
-                let v = self.soma(medida);
+                let v = self.soma(tipo);
                 match self.token_x_sem_espaco() {
                     Some(Token::Car(')', Cat::Outro)) | None => {}
                     Some(t) => self.devolver(vec![t]),
@@ -433,7 +440,11 @@ impl Motor {
             }
             t => {
                 self.devolver(t.into_iter().collect());
-                if medida { self.medida() } else { self.inteiro() }
+                match tipo {
+                    Tipo::Medida => self.medida(),
+                    Tipo::Espaco | Tipo::Mu => self.espacamento(),
+                    _ => self.inteiro(),
+                }
             }
         }
     }
@@ -521,4 +532,14 @@ fn romano(mut n: i64) -> String {
         }
     }
     s
+}
+
+/// O tipo dos fatores de uma expressão do e-TeX.
+fn tipo_da_expressao(p: Prim) -> Tipo {
+    match p {
+        Prim::Dimexpr => Tipo::Medida,
+        Prim::Glueexpr => Tipo::Espaco,
+        Prim::Muexpr => Tipo::Mu,
+        _ => Tipo::Contador,
+    }
 }

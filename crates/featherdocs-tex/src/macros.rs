@@ -147,7 +147,7 @@ impl Motor {
                 Item::P(n) => saida.extend(args.get(usize::from(*n).saturating_sub(1)).into_iter().flatten().cloned()),
             }
         }
-        self.devolver(saida);
+        self.inserir(saida);
     }
 
     /// O argumento sem delimitador: pula os espaços; um token, ou o grupo `{…}` sem as chaves de fora.

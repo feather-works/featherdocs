@@ -131,7 +131,8 @@ fn primitivas_do_etex() {
     assert_eq!(rodar(r"\detokenize{\a b#}"), r"\a b#");
     assert_eq!(rodar(r"\def\a{A}\edef\b{\a\unexpanded{\a}}\def\a{X}\b"), "AX");
     assert_eq!(rodar(r"\def\a{A}\protected\def\p{P\a}\edef\b{\a\p}\def\a{X}\b"), "APX");
-    assert_eq!(rodar(r"\unless\ifx ab sim\else nao\fi"), " sim");
+    // O espaço antes do `sim` cai: no modo vertical o TeX o ignora.
+    assert_eq!(rodar(r"\unless\ifx ab sim\else nao\fi"), "sim");
 }
 
 #[test]
@@ -258,4 +259,55 @@ fn primitivas_inertes_jobname_e_niveis() {
 fn catcode_lido_como_numero() {
     assert_eq!(rodar(r"\catcode`|=\catcode`\% a|b
 c\count1=\catcode`\a\relax\the\count1"), "ac11");
+}
+
+#[test]
+fn caixas_guardam_o_conteudo() {
+    // O conteúdo é executado (a atribuição de dentro é local à caixa) e volta pelo `\box`, que esvazia.
+    assert_eq!(rodar(r"\setbox2=\hbox to 5pt{a\count1=3 b}\ifvoid2 v\else c\fi\ifhbox2 h\fi\the\count1:\box2 \ifvoid2 v\fi"), r"ch0:\hbox {ab}v");
+    // `\copy` não esvazia; `\unhbox` dá só o conteúdo; o `\setbox` dentro de um grupo é local.
+    assert_eq!(rodar(r"\setbox1\vbox{x}\copy1\unvbox1 \ifvoid1 v\fi{\setbox3\hbox{y}}\ifvoid3 V\fi"), r"\vbox {x}xv{}V");
+    // As medidas: zero na caixa nova, e o que se atribui.
+    assert_eq!(rodar(r"\setbox0\hbox{abc}\the\wd0,\wd0=2pt \the\wd0,\setbox0\hbox{}\the\wd0"), "0.0pt,2.0pt,0.0pt");
+    // O `\bgroup` abre a caixa; o `\afterassignment` vem logo depois da chave.
+    assert_eq!(rodar(r"\let\bgroup{\let\egroup}\def\x{X}\afterassignment\x\setbox0\hbox\bgroup a\egroup\unhbox0"), "Xa");
+}
+
+#[test]
+fn regras_ignorespaces_char_e_unskip() {
+    assert_eq!(rodar(r"\vrule width 1pt height 2pt\hrule\ignorespaces   a\char`b c \unskip.\raise1pt\hbox{r}"), r"\vrule \par \hrule abc.\hbox {r}");
+    assert_eq!(rodar(r"\let\p\par \p\meaning\vskip,\meaning\errmessage,\ifx\ifvmode\iftrue i\fi"), r"\vskip,\errmessage,");
+}
+
+#[test]
+fn modos_everypar_e_formulas() {
+    // A letra abre o parágrafo (com o `\everypar` antes dela); o `\vskip` o fecha com um `\par`; o `\par` no vertical não sai.
+    assert_eq!(rodar(r"\everypar{[}\par a b\vskip1pt\par c\par"), r"[a b\par \vskip [c\par");
+    // `\ifvmode`/`\ifhmode`/`\ifmmode`/`\ifinner`, e o `\everymath` na fórmula.
+    assert_eq!(rodar(r"\everymath{!}\ifvmode V\fi\ifhmode H\fi$\ifmmode M\fi\ifinner I\fi$\hbox{\ifinner i\fi}"), r"VH$!MI$\hbox {i}");
+    // `$$` em destaque com o `\everydisplay`; o espaço depois é engolido.
+    assert_eq!(rodar(r"\everydisplay{D}a$$x$$ b"), r"a$$Dx$$b");
+    // O `\currentgrouptype`: simples 1, `\begingroup` 14, caixa 2, fórmula 15, grupo na fórmula 9.
+    assert_eq!(rodar(r"a{\the\currentgrouptype}\begingroup\the\currentgrouptype\endgroup\hbox{\the\currentgrouptype}$\the\currentgrouptype{\the\currentgrouptype}$"), r"a{1}14\hbox {2}$15{9}$");
+}
+
+#[test]
+fn fi_lido_no_teste_espera_o_fim_do_teste() {
+    // O `\fi` lido ao procurar o espaço depois do `` `{ `` só vale depois do teste (o `\hline` do LaTeX).
+    assert_eq!(rodar(r"{\ifnum0=`}\fi a}b\iffalse\ifnum0=`{\fi x\else y\fi"), "{a}by");
+}
+
+#[test]
+fn alinhamento_com_gabarito() {
+    assert_eq!(rodar(r"\halign{#\cr a\cr b\cr}"), r"\halign {a\cr b\cr }");
+    // As partes do gabarito em volta de cada célula; o `\omit` as tira; o `\noalign` fica entre as linhas.
+    assert_eq!(rodar(r"\halign{[#]&(#)\cr a&b\cr\noalign{x}\omit c&d\crcr}"), r"\halign {[a]&(b)\cr \noalign {x\par }c&(d)\cr }");
+    // O `&&` repete as colunas; o `\tabskip` do gabarito é atribuído; o grupo de cada célula é local.
+    assert_eq!(rodar(r"\halign{#&&<#>\tabskip3pt\cr a&b&c\count1=5 \cr}\the\count1"), r"\halign {a&<b>&<c>\cr }0");
+    // O `\\` do LaTeX: as chaves do `\ifnum0=`}` escondem o `\cr` do `\@ifnextchar`.
+    assert_eq!(rodar(r"\halign{#\cr a{\ifnum0=`}\fi b\ifnum0=`{\fi}\cr}"), r"\halign {a{b}\cr }");
+    // O `&` dentro de chaves não encerra a célula.
+    assert_eq!(rodar(r"\halign{#\cr {a&b}\cr}"), r"\halign {{a&b}\cr }");
+    // O `#` do gabarito pode ser um comando `\let` a ele (o `\@sharp` do LaTeX).
+    assert_eq!(rodar(r"\def\s{\let\sh##}\s\halign{[\sh]\cr a\cr}"), r"\halign {[a]\cr }");
 }
