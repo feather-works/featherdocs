@@ -340,7 +340,7 @@ pub struct Revisao {
 }
 
 /// As sugestões do Word que são do bloco, não de um pedaço do texto.
-// shortcut: a tela só marca a de parágrafo (¶ na cor de quem sugeriu); a formatação do parágrafo e as linhas da tabela ficam na lista e no aceitar/rejeitar tudo.
+/// Na tela: a marca de parágrafo é um ¶ na cor de quem sugeriu; a formatação do parágrafo e as linhas da tabela, uma barra na margem.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RevisoesDoBloco {
     /// O parágrafo mudou de formatação (`w:pPrChange`): quem, quando e o parágrafo de antes.

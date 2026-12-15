@@ -275,6 +275,31 @@ mod testes {
     }
 
     #[test]
+    fn link_interno_vai_para_o_paragrafo_que_fica_e_o_ctrl_z_volta() {
+        let mut d = Documento::vazio();
+        let um = d.acrescentar(Conteudo::Paragrafo { texto: analisar("um") });
+        let dois = d.acrescentar(Conteudo::Paragrafo { texto: analisar("dois") });
+        d.acrescentar(Conteudo::Paragrafo { texto: analisar("meio") });
+        let link = |l: String| crate::modelo::Trecho { link: Some(l), ..crate::modelo::Trecho::simples("veja") };
+        let nota = crate::modelo::Trecho::objeto(crate::modelo::Marca::Nota { fim: false, texto: vec![link(format!("#bloco:{dois}"))] });
+        d.acrescentar(Conteudo::Paragrafo { texto: vec![link(format!("#ref:{dois}:texto")), nota] });
+        let mut s = Sessao::com_documento(d);
+        let links = |s: &Sessao| {
+            let mut v = Vec::new();
+            let mut b = s.documento().blocos.last().unwrap().clone();
+            b.conteudo.cada_trecho_mut(&mut |t| v.extend(t.link.clone()));
+            v
+        };
+        s.cursor = crate::cursor::Cursor::em(Pos { bloco: dois, celula: None, desl: 0 });
+        s.tecla("Backspace", false, false, false);
+        assert_eq!(links(&s), [format!("#ref:{um}:texto"), format!("#bloco:{um}")], "a referência e o link da nota seguem o texto");
+        s.desfazer();
+        assert_eq!(links(&s), [format!("#ref:{dois}:texto"), format!("#bloco:{dois}")], "um Ctrl+Z volta tudo");
+        s.refazer();
+        assert_eq!(links(&s), [format!("#ref:{um}:texto"), format!("#bloco:{um}")]);
+    }
+
+    #[test]
     fn marcador_vai_para_o_paragrafo_que_fica_quando_dois_se_juntam() {
         let mut s = doc();
         let (titulo, p) = (s.documento().blocos[0].id, s.documento().blocos[1].id);

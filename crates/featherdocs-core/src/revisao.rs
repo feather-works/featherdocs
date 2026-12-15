@@ -405,9 +405,23 @@ impl Sessao {
                     colado = true;
                 }
             }
+            let Some(rb) = b.revisao.as_deref() else { continue };
+            let info = |r: &Revisao, texto: String| InfoRevisao { tipo: r.tipo, autor: r.autor.clone(), quando: r.quando.clone(), texto, bloco: b.id };
+            let curto = |t: String| if t.chars().count() > 40 { format!("{}…", t.chars().take(39).collect::<String>()) } else { t };
+            // A formatação do parágrafo mudada: o começo do texto dele.
+            if let Some((r, _)) = &rb.paragrafo {
+                v.push(info(r, curto(b.conteudo.textos().first().map(|t| texto_puro(t)).unwrap_or_default())));
+            }
+            // A linha da tabela inserida ou apagada: as células dela.
+            if let Conteudo::Tabela { linhas, .. } = &b.conteudo {
+                for (l, r) in &rb.linhas {
+                    let celulas = linhas.get(*l).map(|c| c.iter().map(|t| texto_puro(t)).collect::<Vec<_>>().join(" | ")).unwrap_or_default();
+                    v.push(info(r, curto(celulas)));
+                }
+            }
             // A marca de parágrafo sugerida (o Enter inserido ou apagado) aparece como ¶.
-            if let Some(r) = b.revisao.as_ref().and_then(|r| r.marca.as_ref()) {
-                v.push(InfoRevisao { tipo: r.tipo, autor: r.autor.clone(), quando: r.quando.clone(), texto: "¶".into(), bloco: b.id });
+            if let Some(r) = &rb.marca {
+                v.push(info(r, "¶".into()));
             }
         }
         v

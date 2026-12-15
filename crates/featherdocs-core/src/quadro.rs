@@ -262,6 +262,10 @@ impl Sessao {
                     }
                 }
             }
+            if let Some(r) = barra_de_revisao(&self.doc.blocos[f.bloco], f.de + k, lay.linhas.len()) {
+                // A barra do Word na margem: parágrafo com formatação sugerida, linha de tabela inserida ou apagada.
+                e.traco([cfg.margem_esq - 6.0, y, cfg.margem_esq - 6.0, y + linha.altura, 1.2], crate::layout::cor_do_autor(&r.autor));
+            }
             y += linha.altura;
         }
     }
@@ -606,6 +610,18 @@ fn link_no_caractere(t: &[crate::modelo::Trecho], de: usize) -> Option<String> {
     None
 }
 
+/// A sugestão que marca a linha `l` (de `n`) do bloco com a barra na margem: a formatação do parágrafo
+/// mudada (todas as linhas) ou, na tabela, a linha inserida ou apagada (uma linha composta por linha
+/// da tabela).
+fn barra_de_revisao(b: &crate::modelo::Bloco, l: usize, n: usize) -> Option<&crate::modelo::Revisao> {
+    let r = b.revisao.as_deref()?;
+    match &b.conteudo {
+        Conteudo::Tabela { linhas, .. } if linhas.len() == n => r.linhas.iter().find(|(i, _)| *i == l).map(|(_, rev)| rev),
+        Conteudo::Tabela { .. } => None,
+        _ => r.paragrafo.as_ref().map(|(rev, _)| rev),
+    }
+}
+
 fn pilcrow(e: &mut Escritor, l: &Linha, x0: f32, y0: f32, cor: u32, riscado: bool) {
     let (x, base, tam) = match l.pedacos.last() {
         Some(p) => (p.x + largura(&p.texto, p.estilo, p.tamanho), p.y, p.tamanho),
@@ -635,6 +651,33 @@ fn pontos_nos_espacos(e: &mut Escritor, p: &crate::layout::Pedaco, x0: f32, y0: 
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn barra_na_margem_para_formatacao_do_paragrafo_e_linha_de_tabela_sugeridas() {
+        use crate::modelo::{Atrib, Revisao, RevisoesDoBloco, TipoDeRevisao, Trecho};
+        let rev = |tipo| Revisao { tipo, autor: "Ana".into(), quando: String::new(), movido: false, antes: None };
+        let mut d = crate::modelo::Documento::vazio();
+        let p = d.acrescentar(Conteudo::Paragrafo { texto: vec![Trecho::simples("texto")] });
+        let t = d.acrescentar(Conteudo::Tabela { cabecalho: false, linhas: vec![vec![vec![Trecho::simples("a")]], vec![vec![Trecho::simples("b")]]] });
+        for b in &mut d.blocos {
+            if b.id == p {
+                b.revisao = Some(Box::new(RevisoesDoBloco { paragrafo: Some((rev(TipoDeRevisao::Formatacao), Atrib::default())), ..Default::default() }));
+            } else if b.id == t {
+                b.revisao = Some(Box::new(RevisoesDoBloco { linhas: vec![(1, rev(TipoDeRevisao::Insercao))], ..Default::default() }));
+            }
+        }
+        let bloco = |id| d.blocos.iter().find(|b| b.id == id).unwrap();
+        assert!(barra_de_revisao(bloco(p), 0, 1).is_some(), "todas as linhas do parágrafo");
+        assert!(barra_de_revisao(bloco(t), 0, 2).is_none());
+        assert_eq!(barra_de_revisao(bloco(t), 1, 2).map(|r| r.tipo), Some(TipoDeRevisao::Insercao), "só a linha inserida");
+        let mut s = Sessao::com_documento(d);
+        let lista = s.revisoes();
+        assert_eq!(lista.iter().map(|r| r.texto.as_str()).collect::<Vec<_>>(), ["texto", "b"], "as duas entram na lista e no Conferir");
+        assert!(s.quadro(0, 0).is_ok());
+        assert!(s.conferir().iter().any(|p| p.tipo == crate::conferir::TipoDePendencia::Alteracao && p.vezes == 2));
+        s.revisoes_resolver(true, true);
+        assert!(s.revisoes().is_empty());
+    }
 
     #[test]
     fn versao_conhecida_devolve_um_byte() {

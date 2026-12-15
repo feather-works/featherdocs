@@ -579,12 +579,14 @@ impl Sessao {
         if self.bloqueado() && !self.comentando {
             return self.sem_mudanca();
         }
-        let (s, cursor) = if self.rastreando() { self.como_sugestao(s, cursor) } else { (s, cursor) };
+        let (mut s, cursor) = if self.rastreando() { self.como_sugestao(s, cursor) } else { (s, cursor) };
+        let destino = self.destinos(&s);
+        self.levar_links(&mut s, &destino);
         let mut afetados: Vec<u64> = s.dentro.iter().map(|b| b.id).collect();
         afetados.extend(self.doc.blocos[s.pos..(s.pos + s.quantos).min(self.doc.blocos.len())].iter().map(|b| b.id));
         let pos = s.pos;
         let antes = self.cursor;
-        let marcadores_antes = self.levar_marcadores(&s);
+        let marcadores_antes = self.levar_marcadores(&destino);
         let inverso = self.aplicar(s);
         let funde = continuo.is_some() && self.digitando == continuo && !self.desfazer.is_empty();
         if !funde {
@@ -607,27 +609,29 @@ impl Sessao {
         self.fim_da_edicao(afetados, pos)
     }
 
-    /// O marcador de um bloco que a edição tira vai para o bloco de antes dele que fica (o parágrafo
-    /// que ficou quando dois se juntam), ou para o primeiro que entra no lugar. Devolve os que mudaram,
-    /// com o bloco de antes, para o desfazer. Sem bloco no lugar, ou de tabela e figura, o
-    /// marcador fica quebrado e o Conferir aponta.
-    fn levar_marcadores(&mut self, s: &Splice) -> Option<Vec<crate::modelo::Marcador>> {
-        if self.doc.marcadores.is_empty() {
-            return None;
-        }
-        let primeiro = s.dentro.first()?.id;
+    /// Para onde vai cada bloco de texto que a troca tira: o bloco de antes dele que fica (o parágrafo
+    /// que ficou quando dois se juntam), ou o primeiro que entra no lugar. Tabela e figura apagadas e a
+    /// troca que não põe nada no lugar não vão para lugar nenhum: o que apontava para elas fica
+    /// quebrado e o Conferir aponta.
+    fn destinos(&self, s: &Splice) -> HashMap<u64, u64> {
+        let mut destino = HashMap::new();
+        let Some(primeiro) = s.dentro.first().map(|b| b.id) else { return destino };
         let fim = (s.pos + s.quantos).min(self.doc.blocos.len());
         let entram: std::collections::HashSet<u64> = s.dentro.iter().map(|d| d.id).collect();
-        let mut destino: HashMap<u64, u64> = HashMap::new();
         let mut ficou = None;
         for b in &self.doc.blocos[s.pos..fim] {
             if entram.contains(&b.id) {
                 ficou = Some(b.id);
             } else if crate::alvo::texto_alvo(&b.conteudo, None).is_some() {
-                // Só o texto continua em outro bloco; a tabela ou figura apagada deixa o marcador quebrado.
                 destino.insert(b.id, ficou.unwrap_or(primeiro));
             }
         }
+        destino
+    }
+
+    /// Os marcadores dos blocos que saem vão para o destino deles. Devolve os que mudaram, com o
+    /// bloco de antes, para o desfazer.
+    fn levar_marcadores(&mut self, destino: &HashMap<u64, u64>) -> Option<Vec<crate::modelo::Marcador>> {
         let mut antes = Vec::new();
         for m in &mut self.doc.marcadores {
             if let Some(&para) = destino.get(&m.bloco) {
@@ -635,6 +639,31 @@ impl Sessao {
             }
         }
         (!antes.is_empty()).then_some(antes)
+    }
+
+    /// Os links internos (`#ref:` da referência cruzada e `#bloco:`) para um bloco que sai passam a
+    /// apontar para o destino dele. Os blocos de fora da troca que têm um desses links entram nela
+    /// (sem outra mudança), para o Ctrl+Z voltar tudo junto.
+    fn levar_links(&self, s: &mut Splice, destino: &HashMap<u64, u64>) {
+        if destino.is_empty() {
+            return;
+        }
+        let fim = (s.pos + s.quantos).min(self.doc.blocos.len());
+        let fora: Vec<usize> = (0..self.doc.blocos.len()).filter(|&i| (i < s.pos || i >= fim) && tem_link_para(&self.doc.blocos[i], destino)).collect();
+        if let (Some(&a), Some(&z)) = (fora.first(), fora.last()) {
+            let (ini, ate) = (a.min(s.pos), (z + 1).max(fim));
+            let mut dentro = self.doc.blocos[ini..s.pos].to_vec();
+            dentro.append(&mut s.dentro);
+            dentro.extend_from_slice(&self.doc.blocos[fim..ate]);
+            *s = Splice { pos: ini, quantos: ate - ini, dentro };
+        }
+        for b in &mut s.dentro {
+            b.conteudo.cada_trecho_mut(&mut |t| {
+                if let Some(novo) = t.link.as_deref().and_then(|l| link_levado(l, destino)) {
+                    t.link = Some(novo);
+                }
+            });
+        }
     }
 
     /// Desfaz a última edição (e devolve o cursor para onde estava).
@@ -949,4 +978,24 @@ fn junto_da_legenda(blocos: &[Bloco], i: usize, lay: Arc<LayoutBloco>) -> Arc<La
     } else {
         lay
     }
+}
+
+/// O link interno com o bloco trocado pelo destino, se ele aponta para um bloco que saiu.
+fn link_levado(link: &str, destino: &HashMap<u64, u64>) -> Option<String> {
+    if let Some((id, modo)) = crate::referencias::ler_ref(link) {
+        return destino.get(&id).map(|para| format!("#ref:{para}:{modo}"));
+    }
+    let id: u64 = link.strip_prefix("#bloco:")?.parse().ok()?;
+    destino.get(&id).map(|para| format!("#bloco:{para}"))
+}
+
+/// O bloco tem (também dentro das notas) um link interno para um bloco que sai?
+fn tem_link_para(b: &Bloco, destino: &HashMap<u64, u64>) -> bool {
+    fn algum(v: &[crate::modelo::Trecho], destino: &HashMap<u64, u64>) -> bool {
+        v.iter().any(|t| {
+            t.link.as_deref().is_some_and(|l| link_levado(l, destino).is_some())
+                || matches!(t.marca.as_deref(), Some(crate::modelo::Marca::Nota { texto, .. }) if algum(texto, destino))
+        })
+    }
+    b.conteudo.textos().into_iter().any(|v| algum(v, destino))
 }
