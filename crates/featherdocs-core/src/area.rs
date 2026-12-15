@@ -219,6 +219,17 @@ mod testes {
         let mut s = doc(&[""]);
         s.colar("  um\n  dois");
         assert_eq!(textos(&s), ["  um", "  dois"], "o texto entra como veio");
+        // A célula com quebra de linha vem entre aspas (Excel, LibreOffice), com as aspas de dentro dobradas.
+        let mut s = doc(&[""]);
+        s.colar("Nome\tObs\r\nAna\t\"linha 1\r\nlinha \"\"2\"\"\"\r\nBia\tok\r\n");
+        let Conteudo::Tabela { linhas, .. } = &s.documento().blocos[0].conteudo else { panic!("virou tabela") };
+        let celulas: Vec<Vec<String>> = linhas.iter().map(|l| l.iter().map(|c| plano(c)).collect()).collect();
+        assert_eq!(celulas, [["Nome", "Obs"], ["Ana", "linha 1\u{2028}linha \"2\""], ["Bia", "ok"]]);
+        // Aspa que abre e não fecha não é planilha: divide como antes.
+        let mut s = doc(&[""]);
+        s.colar("\"a\tb\nc\td");
+        let Conteudo::Tabela { linhas, .. } = &s.documento().blocos[0].conteudo else { panic!("virou tabela") };
+        assert_eq!(plano(&linhas[0][0]), "\"a");
     }
 
     #[test]

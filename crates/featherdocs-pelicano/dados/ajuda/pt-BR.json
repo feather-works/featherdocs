@@ -68,7 +68,7 @@
         "corpo": [
           "Inserir → Tabela cria uma tabela com o cursor na primeira célula. Tab vai para a próxima célula e, na última, acrescenta uma linha.",
           "Botão direito numa tabela → Abrir no FeatherSheet: uma cópia da tabela abre como planilha (precisa do FeatherSheet instalado). O documento não muda; para trazer números de volta, copie na planilha e cole dentro da tabela.",
-          "Copiar um pedaço de planilha (FeatherSheet, Excel, LibreOffice) e colar vira tabela; colado dentro de uma tabela, preenche as células a partir do cursor. Ctrl+Shift+V cola como texto."
+          "Copiar um pedaço de planilha (FeatherSheet, Excel, LibreOffice) e colar vira tabela (a célula com várias linhas continua uma célula só); colado dentro de uma tabela, preenche as células a partir do cursor. Ctrl+Shift+V cola como texto."
         ]
       },
       "pagina": {

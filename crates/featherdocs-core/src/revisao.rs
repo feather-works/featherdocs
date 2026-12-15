@@ -95,7 +95,7 @@ fn resolver(t: &mut Vec<Trecho>, a: usize, b: usize, aceitar: bool) -> bool {
 
 /// As sugestões do bloco: aceitar as deixa; rejeitar volta o parágrafo de antes, tira as linhas
 /// inseridas e devolve as apagadas.
-// shortcut: rejeitar a marca de parágrafo inserida não junta o parágrafo com o seguinte; só tira a marca.
+/// A marca de parágrafo já saiu antes, por [`tirar_marca`].
 fn resolver_bloco(b: &mut crate::modelo::Bloco, aceitar: bool) -> bool {
     let Some(r) = b.revisao.take() else { return false };
     if !aceitar {
@@ -117,6 +117,41 @@ fn resolver_bloco(b: &mut crate::modelo::Bloco, aceitar: bool) -> bool {
         }
     }
     true
+}
+
+/// Texto com formatação, o que pode ganhar e perder a marca de parágrafo sugerida.
+fn rico(c: &Conteudo) -> bool {
+    matches!(c, Conteudo::Titulo { .. } | Conteudo::Paragrafo { .. } | Conteudo::Item { .. } | Conteudo::Citacao { .. })
+}
+
+/// Tira a sugestão da marca de parágrafo do bloco; `Some(true)` se a marca sai (e o parágrafo junta).
+fn tirar_marca(b: &mut crate::modelo::Bloco, aceitar: bool) -> Option<bool> {
+    let r = b.revisao.as_mut()?;
+    let sai = (r.marca.take()?.tipo == TipoDeRevisao::Insercao) != aceitar;
+    if r.paragrafo.is_none() && r.linhas.is_empty() {
+        b.revisao = None;
+    }
+    Some(sai)
+}
+
+/// Junta cada bloco de `saem` (índices em ordem) com o seguinte, como o Word faz quando a marca de
+/// parágrafo some: do fim para o começo, para uma sequência de marcas virar um parágrafo só. Só
+/// texto com formatação se junta (tabela, código e figura ficam). O cursor no bloco que sumiu vem junto.
+fn juntar_marcas_que_saem(blocos: &mut Vec<crate::modelo::Bloco>, saem: &[usize], foco: &mut Pos) {
+    for &i in saem.iter().rev() {
+        if i + 1 >= blocos.len() || !rico(&blocos[i].conteudo) || !rico(&blocos[i + 1].conteudo) {
+            continue;
+        }
+        let esquerda = crate::alvo::tamanho_alvo(&blocos[i].conteudo, None);
+        let seguinte = blocos.remove(i + 1);
+        let direita = texto_alvo(&seguinte.conteudo, None).unwrap_or_default();
+        crate::alvo::com_texto_ref(&mut blocos[i].conteudo, None, |x| *x = juntar(std::mem::take(x), direita));
+        // A quebra de seção mora na marca de parágrafo: fica a do seguinte, como no Word.
+        blocos[i].secao = seguinte.secao;
+        if foco.bloco == seguinte.id {
+            *foco = Pos { bloco: blocos[i].id, celula: None, desl: esquerda + foco.desl };
+        }
+    }
 }
 
 /// Um comentário com o que a lista lateral mostra.
@@ -221,6 +256,10 @@ impl Sessao {
                 *x = juntar(juntar(fatia(x, 0, f.a), meio), fatia(x, f.b, usize::MAX));
             });
         }
+        // As marcas de parágrafo do meio também saem: aceitar junta os parágrafos, como no Word.
+        for b in t.blocos.iter_mut().filter(|b| b.id != fim.bloco && rico(&b.conteudo)) {
+            b.revisao.get_or_insert_with(Default::default).marca.get_or_insert_with(|| rev.clone());
+        }
         let fim_texto = t.blocos.iter().find(|b| b.id == fim.bloco).and_then(|b| texto_alvo(&b.conteudo, fim.celula)).map_or(0, |x| tamanho(&x));
         let cursor = Cursor::em(Pos { desl: fim.desl.min(fim_texto), ..fim });
         Some(self.sem_rastrear(|s| s.fechar_trabalho(t, cursor, None)))
@@ -287,8 +326,17 @@ impl Sessao {
             self.trabalho_da_selecao()
         };
         let mut mudou = false;
-        if tudo {
-            for b in &mut t.blocos {
+        let mut marcas_que_saem = Vec::new();
+        // As marcas de parágrafo dentro da seleção (a do último bloco fica de fora); no documento todo, todas.
+        let com_marca = if tudo { t.blocos.len() } else if self.cursor.vazio() { 0 } else { t.blocos.len() - 1 };
+        for (i, b) in t.blocos.iter_mut().enumerate().take(com_marca) {
+            if let Some(sai) = tirar_marca(b, aceitar) {
+                mudou = true;
+                if sai {
+                    marcas_que_saem.push(i);
+                }
+            }
+            if tudo {
                 mudou |= resolver_bloco(b, aceitar);
             }
         }
@@ -298,7 +346,9 @@ impl Sessao {
         if !mudou {
             return self.sem_mudanca();
         }
-        let cursor = Cursor::em(self.cursor.foco);
+        let mut foco = self.cursor.foco;
+        juntar_marcas_que_saem(&mut t.blocos, &marcas_que_saem, &mut foco);
+        let cursor = Cursor::em(foco);
         self.sem_rastrear(|s| s.fechar_trabalho(t, cursor, None))
     }
 
@@ -561,6 +611,44 @@ mod testes {
         assert_eq!(s.documento().blocos.len(), 2);
         assert_eq!(marcado(&texto(&s, 0)), "a[-bc]");
         assert_eq!(marcado(&texto(&s, 1)), "[-d]ef");
+        // Aceitar junta os parágrafos (a marca do meio saiu); rejeitar os deixa como estavam.
+        s.revisoes_resolver(true, true);
+        assert_eq!(s.documento().blocos.len(), 1);
+        assert_eq!(marcado(&texto(&s, 0)), "aef");
+        s.desfazer();
+        s.revisoes_resolver(false, true);
+        assert_eq!(s.documento().blocos.len(), 2);
+        assert_eq!((marcado(&texto(&s, 0)), marcado(&texto(&s, 1))), ("abc".into(), "def".into()));
+        assert!(s.documento().blocos.iter().all(|b| b.revisao.is_none()));
+        // Aceitar só a seleção que passa pelos dois parágrafos também junta.
+        s.desfazer();
+        s.cursor = Cursor::em(Pos { bloco: s.documento().blocos[0].id, celula: None, desl: 0 });
+        s.mover(Movimento::Baixo, true);
+        s.mover(Movimento::FimDaLinha, true);
+        s.revisoes_resolver(true, false);
+        assert_eq!(s.documento().blocos.len(), 1);
+        assert_eq!(marcado(&texto(&s, 0)), "aef");
+    }
+
+    #[test]
+    fn rejeitar_marca_de_paragrafo_inserida_junta_e_o_cursor_vem_junto() {
+        let mut s = sessao(&["um", "dois", "tres", "quatro"]);
+        let ids: Vec<u64> = s.documento().blocos.iter().map(|b| b.id).collect();
+        // "um", "dois" e "tres" eram um parágrafo só: as duas marcas foram inseridas (o Word grava `w:pPr/w:rPr/w:ins`).
+        for i in [0, 1] {
+            s.doc.blocos[i].revisao = Some(Box::new(crate::modelo::RevisoesDoBloco { marca: Some(s.revisao(TipoDeRevisao::Insercao)), ..Default::default() }));
+        }
+        s.doc.blocos[2].secao = Some(Box::default());
+        s.cursor = Cursor::em(Pos { bloco: ids[2], celula: None, desl: 1 });
+        s.revisoes_resolver(false, true);
+        assert!(s.documento().blocos[0].secao.is_some(), "a quebra de seção do \"tres\" não se perde");
+        let textos: Vec<String> = s.documento().blocos.iter().map(|b| marcado(b.conteudo.textos()[0])).collect();
+        assert_eq!(textos, ["umdoistres", "quatro"]);
+        assert_eq!((s.cursor.foco.bloco, s.cursor.foco.desl), (ids[0], 7), "o cursor no \"tres\" segue no mesmo lugar do texto");
+        s.desfazer();
+        assert_eq!(s.documento().blocos.len(), 4, "um Ctrl+Z");
+        s.revisoes_resolver(true, true);
+        assert_eq!(s.documento().blocos.len(), 4, "aceitar a inserção deixa os parágrafos");
     }
 
     #[test]

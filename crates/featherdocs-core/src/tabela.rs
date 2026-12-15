@@ -10,12 +10,44 @@ use crate::sessao::{Mudanca, Sessao, Splice};
 /// Pede o mesmo número de colunas (2 a 30) em todas as linhas: texto sem tabulação nunca é grade.
 /// Fora de uma tabela, [`Sessao::colar_grade`] pede ainda duas linhas ou mais, para uma linha com
 /// uma tabulação solta ("Nome:\tAna") continuar texto.
-// shortcut: a célula do Excel com quebra de linha (entre aspas) não é reconhecida e cola como texto; tratar se alguém reclamar.
+/// A célula com quebra de linha vem entre aspas (`"linha 1\nlinha 2"`, aspas dobradas dentro), como o
+/// Excel e o LibreOffice copiam; a quebra vira [`crate::modelo::QUEBRA_DE_LINHA`] na célula.
 pub(crate) fn grade_colada(texto: &str) -> Option<Vec<Vec<String>>> {
     let texto = texto.strip_suffix('\n').unwrap_or(texto);
-    let grade: Vec<Vec<String>> = texto.split('\n').map(|l| l.split('\t').map(|c| c.trim().to_string()).collect()).collect();
+    let grade = grade_com_aspas(texto)
+        .unwrap_or_else(|| texto.split('\n').map(|l| l.split('\t').map(|c| c.trim().to_string()).collect()).collect());
     let n = grade.first()?.len();
     (grade.len() <= 200 && (2..=30).contains(&n) && grade.iter().all(|l| l.len() == n)).then_some(grade)
+}
+
+/// Separa células e linhas respeitando as aspas do começo da célula. `None` se uma aspa abre e
+/// não fecha (o texto não veio de planilha): aí vale a divisão simples.
+// shortcut: a célula que começa com aspas e segue texto depois delas (`"oi" disse`) perde as aspas; o Excel dobra as aspas dessas células, então só texto digitado à mão cai aqui.
+fn grade_com_aspas(texto: &str) -> Option<Vec<Vec<String>>> {
+    let (mut grade, mut linha, mut celula) = (Vec::new(), Vec::new(), String::new());
+    let mut cs = texto.chars().peekable();
+    let mut inicio = true;
+    while let Some(c) = cs.next() {
+        match c {
+            '"' if inicio => loop {
+                match cs.next()? {
+                    '"' if cs.peek() == Some(&'"') => { cs.next(); celula.push('"'); }
+                    '"' => break,
+                    '\n' => celula.push(crate::modelo::QUEBRA_DE_LINHA),
+                    o => celula.push(o),
+                }
+            },
+            '\t' | '\n' => {
+                linha.push(std::mem::take(&mut celula).trim().to_string());
+                if c == '\n' { grade.push(std::mem::take(&mut linha)); }
+            }
+            o => celula.push(o),
+        }
+        inicio = matches!(c, '\t' | '\n') || (inicio && c == ' ');
+    }
+    linha.push(celula.trim().to_string());
+    grade.push(linha);
+    Some(grade)
 }
 
 impl Sessao {
