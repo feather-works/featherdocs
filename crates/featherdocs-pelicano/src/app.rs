@@ -42,6 +42,7 @@ pub enum Comando {
     Desfazer,
     Refazer,
     Copiar,
+    SelecionarTudo,
     Recortar,
     Colar,
     Pincel,
@@ -2538,6 +2539,7 @@ impl App {
                 self.sessao.refazer();
             }
             Comando::Copiar => tarefa = Task::write_clipboard(self.sessao.copiar()),
+            Comando::SelecionarTudo => self.sessao.selecionar_tudo(),
             Comando::Recortar => {
                 let (t, _) = self.sessao.recortar();
                 tarefa = Task::write_clipboard(t);

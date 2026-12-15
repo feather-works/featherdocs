@@ -227,8 +227,13 @@ impl Sessao {
                 let base = linha.pedacos.first().map_or(linha.base, |p| p.y);
                 e.texto(cfg.margem_esq - 14.0 - largura(&n, 0, 8.0), y + base, 8.0, 0, COR_CINZA, &n);
             }
-            if self.marcas && texto && f.de + k + 1 == lay.linhas.len() {
-                pilcrow(e, linha, cfg.margem_esq, y);
+            if texto && f.de + k + 1 == lay.linhas.len() {
+                // A marca de parágrafo sugerida aparece sempre, na cor de quem sugeriu (riscada se apagada).
+                match self.doc.blocos[f.bloco].revisao.as_ref().and_then(|r| r.marca.as_ref()) {
+                    Some(r) => pilcrow(e, linha, cfg.margem_esq, y, crate::layout::cor_do_autor(&r.autor), r.tipo == crate::modelo::TipoDeRevisao::Remocao),
+                    None if self.marcas => pilcrow(e, linha, cfg.margem_esq, y, COR_MARCA, false),
+                    None => {}
+                }
             }
             if let (Some(n), true) = (&lay.numero, k == 0 && f.de == 0) {
                 let base = linha.pedacos.first().map_or(linha.base, |p| p.y);
@@ -601,12 +606,16 @@ fn link_no_caractere(t: &[crate::modelo::Trecho], de: usize) -> Option<String> {
     None
 }
 
-fn pilcrow(e: &mut Escritor, l: &Linha, x0: f32, y0: f32) {
+fn pilcrow(e: &mut Escritor, l: &Linha, x0: f32, y0: f32, cor: u32, riscado: bool) {
     let (x, base, tam) = match l.pedacos.last() {
         Some(p) => (p.x + largura(&p.texto, p.estilo, p.tamanho), p.y, p.tamanho),
         None => (l.x0, l.base, l.tam),
     };
-    e.texto(x0 + x + 1.0, y0 + base, tam, 0, COR_MARCA, "¶");
+    e.texto(x0 + x + 1.0, y0 + base, tam, 0, cor, "¶");
+    if riscado {
+        let meio = y0 + base - tam * 0.3;
+        e.traco([x0 + x + 1.0, meio, x0 + x + 1.0 + largura("¶", 0, tam), meio, 0.8], cor);
+    }
 }
 
 /// Um ponto no meio de cada espaço do pedaço (marcas de formatação).

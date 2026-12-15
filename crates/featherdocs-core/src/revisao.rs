@@ -315,20 +315,29 @@ impl Sessao {
         if self.doc.blocos.is_empty() {
             return self.sem_mudanca();
         }
-        let (mut t, ini, fim) = if tudo {
+        // `com_marca`: quantos blocos do começo do trabalho têm a marca de parágrafo resolvida junto.
+        let (mut t, ini, fim, com_marca) = if tudo {
             let n = self.doc.blocos.len() - 1;
-            (self.trabalho(0, n), self.inicio_do_bloco(0), self.fim_do_bloco(n))
+            (self.trabalho(0, n), self.inicio_do_bloco(0), self.fim_do_bloco(n), n + 1)
         } else if self.cursor.vazio() {
-            let Some((a, b)) = self.sugestao_no_cursor() else { return self.sem_mudanca() };
-            let (t, _, _) = self.trabalho_da_selecao();
-            (t, a, b)
+            match self.sugestao_no_cursor() {
+                Some((a, b)) => (self.trabalho_da_selecao().0, a, b, 0),
+                // Sem texto sugerido no cursor, vale a marca de parágrafo sugerida do bloco (vem com o
+                // seguinte, para poder juntar).
+                None => {
+                    let f = self.cursor.foco;
+                    let Some(i) = self.idx(f.bloco).filter(|&i| self.doc.blocos[i].revisao.as_ref().is_some_and(|r| r.marca.is_some())) else { return self.sem_mudanca() };
+                    (self.trabalho(i, (i + 1).min(self.doc.blocos.len() - 1)), f, f, 1)
+                }
+            }
         } else {
-            self.trabalho_da_selecao()
+            // As marcas de parágrafo dentro da seleção: a do último bloco fica de fora.
+            let (t, a, b) = self.trabalho_da_selecao();
+            let n = t.blocos.len() - 1;
+            (t, a, b, n)
         };
         let mut mudou = false;
         let mut marcas_que_saem = Vec::new();
-        // As marcas de parágrafo dentro da seleção (a do último bloco fica de fora); no documento todo, todas.
-        let com_marca = if tudo { t.blocos.len() } else if self.cursor.vazio() { 0 } else { t.blocos.len() - 1 };
         for (i, b) in t.blocos.iter_mut().enumerate().take(com_marca) {
             if let Some(sai) = tirar_marca(b, aceitar) {
                 mudou = true;
@@ -395,6 +404,10 @@ impl Sessao {
                     }
                     colado = true;
                 }
+            }
+            // A marca de parágrafo sugerida (o Enter inserido ou apagado) aparece como ¶.
+            if let Some(r) = b.revisao.as_ref().and_then(|r| r.marca.as_ref()) {
+                v.push(InfoRevisao { tipo: r.tipo, autor: r.autor.clone(), quando: r.quando.clone(), texto: "¶".into(), bloco: b.id });
             }
         }
         v
@@ -611,6 +624,17 @@ mod testes {
         assert_eq!(s.documento().blocos.len(), 2);
         assert_eq!(marcado(&texto(&s, 0)), "a[-bc]");
         assert_eq!(marcado(&texto(&s, 1)), "[-d]ef");
+        // A marca de parágrafo riscada aparece na tela (sem ligar as marcas de formatação) e na lista.
+        let tem_pilcrow = |s: &mut Sessao| { let q = s.quadro(0, 0).unwrap(); q.windows(2).any(|w| w == "¶".as_bytes()) };
+        assert!(tem_pilcrow(&mut s));
+        assert!(s.revisoes().iter().any(|r| r.texto == "¶" && r.tipo == TipoDeRevisao::Remocao));
+        // Só a marca, com o cursor no parágrafo e nada de texto sugerido ali: aceitar junta.
+        let mut so = sessao(&["abc", "def"]);
+        so.doc.blocos[0].revisao = Some(Box::new(crate::modelo::RevisoesDoBloco { marca: Some(so.revisao(TipoDeRevisao::Remocao)), ..Default::default() }));
+        so.cursor = Cursor::em(Pos { bloco: so.documento().blocos[0].id, celula: None, desl: 1 });
+        so.revisoes_resolver(true, false);
+        assert_eq!(marcado(&texto(&so, 0)), "abcdef");
+        assert!(!tem_pilcrow(&mut so), "resolvida, a marca some da tela");
         // Aceitar junta os parágrafos (a marca do meio saiu); rejeitar os deixa como estavam.
         s.revisoes_resolver(true, true);
         assert_eq!(s.documento().blocos.len(), 1);
@@ -649,6 +673,13 @@ mod testes {
         assert_eq!(s.documento().blocos.len(), 4, "um Ctrl+Z");
         s.revisoes_resolver(true, true);
         assert_eq!(s.documento().blocos.len(), 4, "aceitar a inserção deixa os parágrafos");
+        // O marcador do "tres" vai para o "um", onde o texto dele ficou (não para o primeiro bloco por acaso).
+        s.desfazer();
+        s.doc.marcadores.push(crate::modelo::Marcador { nome: "q".into(), bloco: ids[3] });
+        s.doc.marcadores.push(crate::modelo::Marcador { nome: "t".into(), bloco: ids[2] });
+        s.revisoes_resolver(false, true);
+        let m: Vec<u64> = s.documento().marcadores.iter().map(|m| m.bloco).collect();
+        assert_eq!(m, [ids[3], ids[0]]);
     }
 
     #[test]

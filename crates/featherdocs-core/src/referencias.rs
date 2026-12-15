@@ -273,4 +273,27 @@ mod testes {
         s.marcador_remover("inicio");
         assert!(s.documento().marcadores.is_empty());
     }
+
+    #[test]
+    fn marcador_vai_para_o_paragrafo_que_fica_quando_dois_se_juntam() {
+        let mut s = doc();
+        let (titulo, p) = (s.documento().blocos[0].id, s.documento().blocos[1].id);
+        s.cursor = crate::cursor::Cursor::em(Pos { bloco: p, celula: None, desl: 0 });
+        s.marcador_adicionar("veja").unwrap();
+        s.tecla("Backspace", false, false, false);
+        assert_eq!(s.documento().blocos.len(), 1, "juntou");
+        assert_eq!(s.documento().marcadores[0].bloco, titulo, "o marcador não fica apontando para o bloco que sumiu");
+        s.marcador_adicionar("depois").unwrap();
+        s.desfazer();
+        assert_eq!(s.documento().marcadores.iter().find(|m| m.nome == "veja").unwrap().bloco, p, "desfazer devolve o marcador ao parágrafo dele");
+        assert!(s.documento().marcadores.iter().any(|m| m.nome == "depois"), "o marcador criado depois não some");
+        s.marcador_remover("depois");
+        s.refazer();
+        assert_eq!(s.documento().marcadores[0].bloco, titulo);
+        // Delete no fim do título puxa o parágrafo: o mesmo caminho.
+        s.desfazer();
+        s.cursor = crate::cursor::Cursor::em(Pos { bloco: titulo, celula: None, desl: 10 });
+        s.tecla("Delete", false, false, false);
+        assert_eq!(s.documento().marcadores[0].bloco, titulo);
+    }
 }

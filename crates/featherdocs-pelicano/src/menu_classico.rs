@@ -146,6 +146,7 @@ pub fn menus(app: &App) -> Vec<(&'static str, Vec<Item>)> {
             cmd("copy", "Copiar", "Ctrl+C", Comando::Copiar),
             cmd("clipboard", "Colar", "Ctrl+V", Comando::Colar),
             cmd("clipboard", "Colar sem formatação", "Ctrl+Shift+V", Comando::ColarSemFormatacao),
+            cmd("pointer", "Selecionar tudo", "Ctrl+A", Comando::SelecionarTudo),
             cmd("brush", "Pincel de formatação", "", Comando::Pincel).marcado(f.pincel),
             sep(),
             cmd("search", "Localizar e substituir…", "Ctrl+F", Comando::Buscar),
@@ -458,5 +459,15 @@ mod testes {
         for m in 0..menus(&app).len() as u8 {
             let _ = painel(&app, m, None, 600.);
         }
+    }
+
+    #[test]
+    fn editar_selecionar_tudo() {
+        let mut app = App::default();
+        app.sessao.inserir_texto("um\ndois");
+        let editar = menus(&app).into_iter().find(|(t, _)| *t == "Editar").unwrap().1;
+        let Some(Acao::Msg(m)) = editar.into_iter().find(|i| i.rotulo == "Selecionar tudo").and_then(|i| i.acao) else { panic!("falta Selecionar tudo") };
+        let _ = app.update(Msg::DoMenu(Box::new(m)));
+        assert_eq!(app.sessao.copiar(), "um\ndois");
     }
 }

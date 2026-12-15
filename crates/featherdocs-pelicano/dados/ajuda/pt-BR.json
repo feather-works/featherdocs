@@ -47,6 +47,7 @@
           "O Conferir também aponta a frase longa demais (mais de 45 palavras), que passa de três linhas e cansa quem lê: clicar nela a seleciona para você partir em duas.",
           "O painel Revisão mostra também o tempo de leitura (200 palavras por minuto) e o tempo de fala (130 por minuto): bom para preparar uma apresentação de dez minutos. Com texto selecionado, vale só para a seleção. A meta (Revisão → Meta de palavras…) pode ser em palavras, em caracteres com espaços (como pedem redações e editais) ou nas duas: a barra de baixo conta e fica vermelha ao passar.",
           "Antes de enviar, Revisão → Conferir lista o que ainda está aberto: referências quebradas, citações sem fonte, comentários abertos, alterações sugeridas e palavras desconhecidas. Clicar num item leva até ele.",
+          "No modo Sugerindo, apagar um trecho que passa de um parágrafo a outro também sugere juntar os parágrafos: a marca ¶ aparece riscada na cor de quem sugeriu e entra na lista de alterações. Aceitar junta; rejeitar deixa como estava.",
           "Trabalho acadêmico: no painel do Conferir, ligue Regras da ABNT. A lista passa a acusar papel fora do A4, margens fora de 3 / 2 / 2 / 3 cm, parágrafos do texto sem fonte 12 ou sem entrelinha 1,5 e citação longa (mais de três linhas) sem o recuo de 4 cm. Ela só aponta: confira com o manual da sua faculdade, que às vezes muda alguma regra."
         ]
       },
@@ -68,7 +69,8 @@
         "corpo": [
           "Inserir → Tabela cria uma tabela com o cursor na primeira célula. Tab vai para a próxima célula e, na última, acrescenta uma linha.",
           "Botão direito numa tabela → Abrir no FeatherSheet: uma cópia da tabela abre como planilha (precisa do FeatherSheet instalado). O documento não muda; para trazer números de volta, copie na planilha e cole dentro da tabela.",
-          "Copiar um pedaço de planilha (FeatherSheet, Excel, LibreOffice) e colar vira tabela (a célula com várias linhas continua uma célula só); colado dentro de uma tabela, preenche as células a partir do cursor. Ctrl+Shift+V cola como texto."
+          "Copiar um pedaço de planilha (FeatherSheet, Excel, LibreOffice) e colar vira tabela (a célula com várias linhas continua uma célula só); colado dentro de uma tabela, preenche as células a partir do cursor. Ctrl+Shift+V cola como texto.",
+          "Na tabela listrada (estilo pronto ou fundo alternado), a linha nova segue as listras."
         ]
       },
       "pagina": {

@@ -50,6 +50,28 @@ fn grade_com_aspas(texto: &str) -> Option<Vec<Vec<String>>> {
     Some(grade)
 }
 
+/// O fundo das duas linhas que se alternam no corpo da tabela (da linha `de` até `n`), se ele é
+/// listrado (de um estilo pronto ou pintado à mão): uma linha nova segue a listra.
+fn listras(p: &crate::modelo::PropsTabela, de: usize, n: usize, colunas: usize) -> Option<[Vec<u32>; 2]> {
+    let fundo = |l: usize| (0..colunas).map(|k| p.celula(l, k).map_or(0, |c| c.fundo)).collect::<Vec<u32>>();
+    if n < de + 2 || fundo(de) == fundo(de + 1) || (de + 2..n).any(|l| fundo(l) != fundo(l - 2)) {
+        return None;
+    }
+    Some([fundo(de), fundo(de + 1)])
+}
+
+/// Repinta o corpo (linhas `de..n`) com as listras de [`listras`].
+fn pintar_listras(p: &mut crate::modelo::PropsTabela, de: usize, n: usize, listras: Option<[Vec<u32>; 2]>) {
+    let Some(listras) = listras else { return };
+    for l in de..n {
+        for (k, &cor) in listras[(l - de) % 2].iter().enumerate() {
+            if p.celula(l, k).map_or(0, |c| c.fundo) != cor {
+                p.celula_mut(l, k).fundo = cor;
+            }
+        }
+    }
+}
+
 impl Sessao {
     /// Cola a grade de [`grade_colada`] (um Ctrl+Z). Na tabela, preenche a partir da célula do
     /// cursor, com linhas novas embaixo se faltar; fora dela, vira uma tabela nova com cabeçalho.
@@ -61,8 +83,9 @@ impl Sessao {
             if !self.doc.blocos[i].mesclagens.is_empty() || self.doc.blocos[i].tabela.tem_mescla_vertical() {
                 return self.inserir_texto(original);
             }
-            return self.mudar_tabela(i, (l, k), |linhas, _, props| {
+            return self.mudar_tabela(i, (l, k), |linhas, cabecalho, props| {
                 let colunas = linhas.iter().map(Vec::len).max().unwrap_or(1);
+                let listras = listras(props, usize::from(*cabecalho), linhas.len(), colunas);
                 for (dl, valores) in grade.iter().enumerate() {
                     let r = l + dl;
                     if r >= linhas.len() {
@@ -75,6 +98,7 @@ impl Sessao {
                         }
                     }
                 }
+                pintar_listras(props, usize::from(*cabecalho), linhas.len(), listras);
             });
         }
         let cru = self.idx(self.cursor.foco.bloco).is_some_and(|i| crate::alvo::eh_texto_cru(&self.doc.blocos[i].conteudo));
@@ -243,10 +267,12 @@ impl Sessao {
             return self.sem_mudanca(); // exigir desmesclar antes de alterar estrutura
         }
         let nova = if abaixo { l + 1 } else { l };
-        self.mudar_tabela(i, (nova, k), |linhas, _, props| {
+        self.mudar_tabela(i, (nova, k), |linhas, cabecalho, props| {
             let colunas = linhas.iter().map(Vec::len).max().unwrap_or(1);
+            let listras = listras(props, usize::from(*cabecalho), linhas.len(), colunas);
             linhas.insert(nova, vec![Vec::new(); colunas]);
             props.inserir_linha(nova);
+            pintar_listras(props, usize::from(*cabecalho), linhas.len(), listras);
         })
     }
 
@@ -275,9 +301,13 @@ impl Sessao {
             return Err("Desmescle as células antes de excluir linhas ou colunas.".into());
         }
         Ok(match o_que {
-            "linha" if n_linhas > 1 => self.mudar_tabela(i, (l, k), |linhas, _, props| {
+            "linha" if n_linhas > 1 => self.mudar_tabela(i, (l, k), |linhas, cabecalho, props| {
+                let de = usize::from(*cabecalho);
+                // Tirar o cabeçalho não repinta: a linha de baixo vira cabeçalho com o fundo dela.
+                let listras = if l >= de { listras(props, de, linhas.len(), n_colunas) } else { None };
                 linhas.remove(l);
                 props.remover_linha(l);
+                pintar_listras(props, de, linhas.len(), listras);
             }),
             "coluna" if n_colunas > 1 => self.mudar_tabela(i, (l, k), |linhas, _, props| {
                 for r in linhas.iter_mut().filter(|r| k < r.len()) {
@@ -360,7 +390,6 @@ impl Sessao {
     /// Aplica o estilo pronto `ESTILOS_DE_TABELA[n]` à tabela do cursor, num Ctrl+Z: fios, fundo do
     /// cabeçalho e das linhas listradas, e o texto do cabeçalho em negrito (branco no fundo escuro).
     /// As cores ficam nas células (não num estilo do Word), então a tela, o .fdoz e o .docx mostram igual.
-    // shortcut: linha nova inserida depois não herda a listra; reaplicar o estilo corrige.
     pub fn tabela_estilo_aplicar(&mut self, n: usize) -> Mudanca {
         use crate::modelo::{BordasDeTabela, FioDeBorda, NEGRITO};
         let (Some((i, _, _)), Some(e)) = (self.celula_do_cursor(), ESTILOS_DE_TABELA.get(n)) else { return self.sem_mudanca() };
@@ -507,6 +536,20 @@ mod testes {
         assert!(linhas[0][0].iter().all(|t| t.fmt.cor == BRANCO && t.estilo & crate::modelo::NEGRITO != 0));
         assert_eq!(b.tabela.bordas.dentro_v.as_ref().map(|f| f.estilo.as_str()), Some("nil"));
         // Trocar para um estilo claro devolve a cor automática ao texto do cabeçalho.
+        // Linha nova no meio segue a listra (as de baixo trocam de lado junto), num Ctrl+Z.
+        let id = s.documento().blocos[0].id;
+        s.cursor = Cursor::em(Pos { bloco: id, celula: Some((1, 0)), desl: 0 });
+        s.tabela_linha(true);
+        let b = &s.documento().blocos[0];
+        let fundo = |l| b.tabela.celula(l, 0).map_or(0, |c| c.fundo);
+        assert_eq!((fundo(1), fundo(2), fundo(3), fundo(4)), (0, 0xe8f1_fbff, 0, 0xe8f1_fbff));
+        // Excluir uma linha do meio também mantém a alternância.
+        s.tabela_excluir("linha").unwrap();
+        let b = &s.documento().blocos[0];
+        let fundo = |l| b.tabela.celula(l, 0).map_or(0, |c| c.fundo);
+        assert_eq!((fundo(1), fundo(2), fundo(3)), (0, 0xe8f1_fbff, 0));
+        s.desfazer();
+        s.desfazer();
         s.tabela_estilo_aplicar(5);
         let Conteudo::Tabela { linhas, .. } = &s.documento().blocos[0].conteudo else { panic!() };
         assert!(linhas[0][0].iter().all(|t| t.fmt.cor == 0));

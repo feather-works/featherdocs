@@ -36,6 +36,9 @@ struct Passo {
     comentarios: Option<Vec<Comentario>>,
     /// Os extras (cabeçalho, figuras da página…) de antes, quando a edição também mexeu neles.
     extras: Option<Box<crate::modelo::Extras>>,
+    /// Os marcadores que a edição levou de um bloco que sumiu para o que ficou, com o bloco de antes.
+    /// Só eles voltam (um marcador criado depois não some no desfazer).
+    marcadores: Option<Vec<crate::modelo::Marcador>>,
 }
 
 /// O que, além do próprio bloco, decide a composição dele: guardado junto, para saber quando refazer.
@@ -581,18 +584,57 @@ impl Sessao {
         afetados.extend(self.doc.blocos[s.pos..(s.pos + s.quantos).min(self.doc.blocos.len())].iter().map(|b| b.id));
         let pos = s.pos;
         let antes = self.cursor;
+        let marcadores_antes = self.levar_marcadores(&s);
         let inverso = self.aplicar(s);
         let funde = continuo.is_some() && self.digitando == continuo && !self.desfazer.is_empty();
         if !funde {
-            self.desfazer.push(Passo { s: inverso, cursor: antes, estilos: None, comentarios: None, extras: None });
+            self.desfazer.push(Passo { s: inverso, cursor: antes, estilos: None, comentarios: None, extras: None, marcadores: marcadores_antes });
             if self.desfazer.len() > MAXIMO_DESFAZER {
                 self.desfazer.remove(0);
+            }
+        } else if let (Some(m), Some(p)) = (marcadores_antes, self.desfazer.last_mut()) {
+            // O passo fundido guarda o bloco mais antigo de cada marcador.
+            let lista = p.marcadores.get_or_insert_with(Vec::new);
+            for x in m {
+                if !lista.iter().any(|y| y.nome == x.nome) {
+                    lista.push(x);
+                }
             }
         }
         self.refazer.clear();
         self.cursor = cursor;
         self.digitando = continuo;
         self.fim_da_edicao(afetados, pos)
+    }
+
+    /// O marcador de um bloco que a edição tira vai para o bloco de antes dele que fica (o parágrafo
+    /// que ficou quando dois se juntam), ou para o primeiro que entra no lugar. Devolve os que mudaram,
+    /// com o bloco de antes, para o desfazer. Sem bloco no lugar, ou de tabela e figura, o
+    /// marcador fica quebrado e o Conferir aponta.
+    fn levar_marcadores(&mut self, s: &Splice) -> Option<Vec<crate::modelo::Marcador>> {
+        if self.doc.marcadores.is_empty() {
+            return None;
+        }
+        let primeiro = s.dentro.first()?.id;
+        let fim = (s.pos + s.quantos).min(self.doc.blocos.len());
+        let entram: std::collections::HashSet<u64> = s.dentro.iter().map(|d| d.id).collect();
+        let mut destino: HashMap<u64, u64> = HashMap::new();
+        let mut ficou = None;
+        for b in &self.doc.blocos[s.pos..fim] {
+            if entram.contains(&b.id) {
+                ficou = Some(b.id);
+            } else if crate::alvo::texto_alvo(&b.conteudo, None).is_some() {
+                // Só o texto continua em outro bloco; a tabela ou figura apagada deixa o marcador quebrado.
+                destino.insert(b.id, ficou.unwrap_or(primeiro));
+            }
+        }
+        let mut antes = Vec::new();
+        for m in &mut self.doc.marcadores {
+            if let Some(&para) = destino.get(&m.bloco) {
+                antes.push(crate::modelo::Marcador { nome: m.nome.clone(), bloco: std::mem::replace(&mut m.bloco, para) });
+            }
+        }
+        (!antes.is_empty()).then_some(antes)
     }
 
     /// Desfaz a última edição (e devolve o cursor para onde estava).
@@ -621,7 +663,13 @@ impl Sessao {
         let estilos = p.estilos.map(|e| std::mem::replace(&mut self.doc.estilos, e));
         let comentarios = p.comentarios.map(|c| std::mem::replace(&mut self.doc.comentarios, c));
         let extras = p.extras.map(|x| Box::new(std::mem::replace(&mut self.doc.extras, *x)));
-        let passo = Passo { s: inverso, cursor: cursor_antes, estilos, comentarios, extras };
+        let marcadores = p.marcadores.map(|lista| {
+            lista.into_iter().filter_map(|x| {
+                let m = self.doc.marcadores.iter_mut().find(|m| m.nome == x.nome)?;
+                Some(crate::modelo::Marcador { nome: x.nome, bloco: std::mem::replace(&mut m.bloco, x.bloco) })
+            }).collect()
+        });
+        let passo = Passo { s: inverso, cursor: cursor_antes, estilos, comentarios, extras, marcadores };
         if desfazendo {
             self.refazer.push(passo);
         } else {
@@ -662,7 +710,7 @@ impl Sessao {
 
     /// Guarda o passo de desfazer de uma mudança só nos comentários (`antes` é como estavam).
     pub(crate) fn passo_de_comentarios(&mut self, antes: Vec<Comentario>) {
-        self.desfazer.push(Passo { s: Splice { pos: 0, quantos: 0, dentro: Vec::new() }, cursor: self.cursor, estilos: None, comentarios: Some(antes), extras: None });
+        self.desfazer.push(Passo { s: Splice { pos: 0, quantos: 0, dentro: Vec::new() }, cursor: self.cursor, estilos: None, comentarios: Some(antes), extras: None, marcadores: None });
         if self.desfazer.len() > MAXIMO_DESFAZER {
             self.desfazer.remove(0);
         }

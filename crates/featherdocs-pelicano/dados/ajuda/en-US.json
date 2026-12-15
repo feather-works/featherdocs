@@ -47,6 +47,7 @@
           "Check also points out sentences that are too long (more than 45 words), which run past three lines and tire the reader: clicking one selects it so you can split it in two.",
           "The Review panel also shows the reading time (200 words a minute) and the speaking time (130 a minute): handy when preparing a ten-minute talk. With text selected, it counts only the selection. The goal (Review → Word goal…) can be in words, in characters with spaces (as essays and calls for papers ask) or both: the bottom bar counts them and turns red when you go over.",
           "Before sending, Review → Check lists what is still open: broken cross-references, citations without a source, open comments, suggested changes and unknown words. Clicking an item takes you there.",
+          "In Suggesting mode, deleting text that runs from one paragraph into the next also suggests joining them: the ¶ mark shows struck through in the color of whoever suggested it and appears in the list of changes. Accept joins them; reject leaves them as they were.",
           "Academic papers: in the Check panel, turn on ABNT rules. The list then flags paper other than A4, margins other than 3 / 2 / 2 / 3 cm, body paragraphs not in 12 pt or not at 1.5 spacing, and long quotes (over three lines) without the 4 cm indent. It only points things out: check your school's guide, which sometimes changes a rule."
         ]
       },
@@ -68,7 +69,8 @@
         "corpo": [
           "Insert → Table creates a table with the cursor in the first cell. Tab moves to the next cell and, in the last one, adds a row.",
           "Right-click a table → Open in FeatherSheet: a copy of the table opens as a spreadsheet (FeatherSheet must be installed). The document does not change; to bring numbers back, copy them in the spreadsheet and paste inside the table.",
-          "Copying a range from a spreadsheet (FeatherSheet, Excel, LibreOffice) and pasting it makes a table (a cell with several lines stays one cell); pasted inside a table, it fills the cells from the cursor. Ctrl+Shift+V pastes it as text."
+          "Copying a range from a spreadsheet (FeatherSheet, Excel, LibreOffice) and pasting it makes a table (a cell with several lines stays one cell); pasted inside a table, it fills the cells from the cursor. Ctrl+Shift+V pastes it as text.",
+          "In a striped table (a ready-made style or alternating fill), a new row follows the stripes."
         ]
       },
       "pagina": {
