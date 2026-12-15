@@ -2809,10 +2809,11 @@ impl Leitor {
             self.doc.acrescentar(Conteudo::QuebraDePagina);
         }
         let vazio = p.trechos.iter().all(|t| t.texto.trim().is_empty());
-        // O parágrafo que só leva decorações (o de 1 pt que o FeatherDocs grava antes do bloco) não vira
-        // bloco: elas ficam ancoradas no seguinte, que recebe o mesmo id.
-        // shortcut: o parágrafo vazio de verdade que só tinha a figura também some (perde uma linha em branco).
-        if p.com_decoracao && vazio && p.imagens.is_empty() && p.gerado.is_none() {
+        // O parágrafo de 1 pt (entrelinha exata) que o FeatherDocs grava antes do bloco só para levar as
+        // decorações não vira bloco: elas ficam ancoradas no seguinte, que recebe o mesmo id. O parágrafo
+        // vazio comum do Word que segura uma figura fica (era uma linha em branco que sumia).
+        let so_de_decoracao = (p.atrib.mais.entrelinha_exata - 1.0).abs() < 0.01;
+        if p.com_decoracao && so_de_decoracao && vazio && p.imagens.is_empty() && p.gerado.is_none() {
             return;
         }
         // A imagem em linha num parágrafo com texto fica no meio dele; a sozinha e a flutuante viram bloco.

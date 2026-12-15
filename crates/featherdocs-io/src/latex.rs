@@ -5227,6 +5227,8 @@ struct Analisador<'a> {
     vertical: bool,
     /// A última `minipage` (ou a fila delas lado a lado): a próxima colada nela entra na mesma linha.
     minipages: Option<Minipages>,
+    /// Os `\label` lidos antes de qualquer bloco (no começo de um ambiente): vão para o primeiro.
+    rotulos_no_comeco: Vec<String>,
 }
 
 /// As `minipage` seguidas, sem linha em branco entre elas: no LaTeX ficam lado a lado, e aqui viram
@@ -5345,6 +5347,18 @@ const IGNORADOS: &[(&str, usize)] = &[
     ("sisetup", 1),
 ];
 
+/// Junta `nome` aos rótulos do bloco (o id marcado aponta para a lista deles nos avisos).
+fn rotular_bloco(ctx: &Ctx, b: &mut Bloco, nome: String) {
+    if b.id & avisos::MARCA_DE_ROTULO != 0 {
+        let indice = (b.id & !avisos::MARCA_DE_ROTULO) as usize;
+        if let Some(v) = ctx.avisos.0.borrow_mut().rotulos.get_mut(indice) {
+            v.push(nome);
+        }
+    } else {
+        b.id = ctx.avisos.rotular(vec![nome]);
+    }
+}
+
 impl<'a> Analisador<'a> {
     /// O `\topsep` da classe (8, 9 ou 10 pt): o espaço em volta de listas e teoremas.
     fn topsep(&self) -> f32 {
@@ -5381,20 +5395,15 @@ impl<'a> Analisador<'a> {
     }
 
     fn novo(s: &'a str, ctx: Ctx) -> Self {
-        Self { s, i: 0, ctx, saida: Vec::new(), recuo: (0.0, false), vertical: false, minipages: None }
+        Self { s, i: 0, ctx, saida: Vec::new(), recuo: (0.0, false), vertical: false, minipages: None, rotulos_no_comeco: Vec::new() }
     }
 
-    /// Prende o `\label{nome}` ao último bloco lido (o título logo antes, a imagem da figura).
-    /// shortcut: o rótulo antes de qualquer bloco (no começo de um ambiente) é perdido.
+    /// Prende o `\label{nome}` ao último bloco lido (o título logo antes, a imagem da figura). Antes de
+    /// qualquer bloco (`\begin{theorem}\label{t}`), espera o primeiro do ambiente.
     fn rotular(&mut self, nome: String) {
-        let Some(b) = self.saida.last_mut() else { return };
-        if b.id & avisos::MARCA_DE_ROTULO != 0 {
-            let indice = (b.id & !avisos::MARCA_DE_ROTULO) as usize;
-            if let Some(v) = self.ctx.avisos.0.borrow_mut().rotulos.get_mut(indice) {
-                v.push(nome);
-            }
-        } else {
-            b.id = self.ctx.avisos.rotular(vec![nome]);
+        match self.saida.last_mut() {
+            Some(b) => rotular_bloco(&self.ctx, b, nome),
+            None => self.rotulos_no_comeco.push(nome),
         }
     }
 
@@ -5479,6 +5488,11 @@ impl<'a> Analisador<'a> {
             }
             if !self.bloco() {
                 self.paragrafo();
+            }
+        }
+        if let Some(b) = self.saida.first_mut() {
+            for nome in std::mem::take(&mut self.rotulos_no_comeco) {
+                rotular_bloco(&self.ctx, b, nome);
             }
         }
         // O espaço pedido no fim (o `\\[8ex]` antes do `\end{center}`) fica embaixo do último bloco.
@@ -7272,6 +7286,16 @@ mod testes {
         assert_eq!(d.blocos[1].conteudo.textos()[0][0].fmt.mais.idioma.nome(), "en-US", "a ortografia confere em inglês");
         let d = ler("\\section{Método}\\label{s:m}\nVeja \\nameref{s:m} e \\nameref{x}.");
         assert_eq!(texto(&d, 1), "Veja Método e ??.");
+    }
+
+    #[test]
+    fn rotulo_no_comeco_do_ambiente_vai_para_o_primeiro_bloco_dele() {
+        // `\\label` logo depois do `\\begin` (o jeito comum no teorema e na figura) era perdido: o `\\ref` virava texto solto.
+        let d = ler("\\documentclass{article}\\newtheorem{teo}{Teorema}\\begin{document}Antes.\n\n\\begin{teo}\\label{t}Todo x.\\end{teo}\n\nVer \\ref{t}.\\end{document}");
+        let alvo = d.blocos.iter().find(|b| b.conteudo.textos().first().is_some_and(|t| texto_puro(t).contains("Todo x"))).expect("o teorema").id;
+        let ultimo = d.blocos.last().unwrap().conteudo.textos()[0].clone();
+        let link = ultimo.iter().find_map(|t| t.link.clone());
+        assert_eq!(link, Some(format!("#bloco:{alvo}")), "{:?}", ultimo);
     }
 
     #[test]

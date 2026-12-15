@@ -707,6 +707,30 @@ fn decoracao_presa_a_pagina_vai_e_volta_pelo_docx_e_pelo_fdoz() {
     assert!(lido.blocos.iter().all(|b| !matches!(b.conteudo, Conteudo::Imagem { .. })), "não vira imagem em linha");
     let pelo_fdoz = crate::fdoz::ler(&crate::fdoz::gravar(&lido).unwrap()).unwrap();
     assert_eq!(pelo_fdoz.extras.decoracoes, lido.extras.decoracoes);
+    // No Word, a figura presa à página costuma ficar num parágrafo vazio comum: ele é uma linha em
+    // branco do documento e não pode sumir (só o de 1 pt que o FeatherDocs grava some).
+    let bytes = gravar(&d).unwrap();
+    let mut arq = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut partes: Vec<(String, String)> = Vec::new();
+    for i in 0..arq.len() {
+        let mut f = arq.by_index(i).unwrap();
+        let mut t = String::new();
+        if std::io::Read::read_to_string(&mut f, &mut t).is_ok() {
+            partes.push((f.name().to_string(), t));
+        }
+    }
+    let marca = "<w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/></w:pPr>";
+    for (nome, t) in &mut partes {
+        if nome == "word/document.xml" {
+            assert!(t.contains(marca), "o FeatherDocs grava a marca de 1 pt");
+            *t = t.replacen(marca, "", 1);
+        }
+    }
+    let partes: Vec<(&str, &str)> = partes.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let do_word = ler(&docx(&partes)).unwrap();
+    let textos: Vec<String> = do_word.blocos.iter().map(|b| b.conteudo.textos().first().map(|t| texto_puro(t)).unwrap_or_default()).collect();
+    assert_eq!(textos, ["", "Capa", "Resto"], "a linha em branco que segura a figura fica");
+    assert_eq!(do_word.extras.decoracoes[0].bloco, Some(do_word.blocos[0].id), "a figura fica presa a ela");
 }
 
 #[test]
