@@ -12,6 +12,8 @@ const MAXIMO_LER: usize = 120;
 /// Teto de caracteres por bloco lido.
 const MAXIMO_BLOCO: usize = 3000;
 const MAXIMO_ACHADOS: usize = 50;
+/// Teto de sugestões pendentes listadas no resumo.
+const MAXIMO_SUGESTOES: usize = 30;
 
 fn esquema(nome: &str, descricao: &str, propriedades: Value, obrigatorias: &[&str]) -> Value {
     json!({ "name": nome, "description": descricao,
@@ -22,7 +24,7 @@ pub fn esquemas() -> Vec<Value> {
     let inteiro = |d: &str| json!({ "type": "integer", "description": d });
     let texto = |d: &str| json!({ "type": "string", "description": d });
     vec![
-        esquema("docs_resumo", "Título, autor, páginas, palavras, número de blocos e os títulos do documento com o índice do bloco de cada um.", json!({}), &[]),
+        esquema("docs_resumo", "Título, autor, páginas, palavras, número de blocos, os títulos do documento com o índice do bloco de cada um e as sugestões pendentes (alterações controladas).", json!({}), &[]),
         esquema("docs_ler", "Os blocos de..ate (índices, inclusive) em Markdown, cada um com o índice e o tipo. Teto de 120 blocos.",
             json!({ "de": inteiro("Primeiro bloco (0 = o começo)."), "ate": inteiro("Último bloco (padrão: de + 40).") }), &[]),
         esquema("docs_buscar", "Os blocos que contêm um texto (sem diferenciar maiúsculas), com o índice e um trecho.",
@@ -73,7 +75,12 @@ fn formulario(h: &mut dyn Hospede, args: &Value) -> Result<String, String> {
     editavel(h)?;
     let mut feitos = 0;
     for (chave, valor) in pedidos {
-        let valor = valor.as_str().map(str::to_string).unwrap_or_else(|| valor.to_string());
+        let valor = match valor {
+            Value::String(t) => t.clone(),
+            Value::Bool(b) => if *b { "sim" } else { "não" }.to_string(),
+            Value::Number(n) => n.to_string(),
+            _ => return Err(format!("O valor do campo `{chave}` precisa ser texto (veio {valor}); {feitos} preenchido(s) antes dele.")),
+        };
         let campos = h.sessao().campos();
         let achado = chave.parse::<usize>().ok().and_then(|i| campos.get(i))
             .or_else(|| campos.iter().find(|c| c.info.titulo.eq_ignore_ascii_case(chave) || c.info.marca.eq_ignore_ascii_case(chave)));
@@ -169,7 +176,50 @@ fn trocar(s: &mut Sessao, de: usize, ate: usize, novos: Vec<Bloco>) -> Result<()
     Ok(())
 }
 
+/// Confere os argumentos contra o esquema antes de mexer no documento: um nome errado ("text",
+/// "inicio") ou um tipo errado ("de": "3") era ignorado e a ferramenta respondia como se tivesse
+/// feito o pedido. `null` conta como não informado.
+fn conferir_argumentos(nome: &str, args: &Value) -> Result<(), String> {
+    let Some(esquema) = esquemas().into_iter().find(|f| f["name"] == nome) else {
+        return Ok(()); // ferramenta desconhecida: o despacho responde
+    };
+    let props = &esquema["inputSchema"]["properties"];
+    let aceitos = || {
+        let nomes: Vec<String> = props.as_object().map(|o| o.keys().map(|k| format!("`{k}`")).collect()).unwrap_or_default();
+        if nomes.is_empty() { "nenhum".to_string() } else { nomes.join(", ") }
+    };
+    let vazio = serde_json::Map::new();
+    let args = match args {
+        Value::Object(o) => o,
+        Value::Null => &vazio,
+        _ => return Err("Os argumentos precisam ser um objeto JSON.".into()),
+    };
+    for (k, v) in args {
+        let Some(tipo) = props.get(k).and_then(|p| p["type"].as_str()) else {
+            return Err(format!("Argumento desconhecido `{k}` em `{nome}`. Aceitos: {}.", aceitos()));
+        };
+        let (certo, esperado) = match tipo {
+            _ if v.is_null() => (true, ""),
+            "string" => (v.is_string(), "um texto"),
+            "integer" => (v.is_u64(), "um inteiro de 0 para cima"),
+            "boolean" => (v.is_boolean(), "true ou false"),
+            "object" => (v.is_object(), "um objeto JSON"),
+            _ => (true, ""),
+        };
+        if !certo {
+            return Err(format!("O argumento `{k}` de `{nome}` precisa ser {esperado} (veio {v})."));
+        }
+    }
+    for obrigatorio in esquema["inputSchema"]["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if args.get(obrigatorio).map_or(true, Value::is_null) {
+            return Err(format!("Faltou o argumento `{obrigatorio}` em `{nome}`."));
+        }
+    }
+    Ok(())
+}
+
 pub fn chamar(h: &mut dyn Hospede, nome: &str, args: &Value) -> Result<String, String> {
+    conferir_argumentos(nome, args)?;
     match nome {
         "docs_resumo" => {
             let s = h.sessao();
@@ -186,15 +236,32 @@ pub fn chamar(h: &mut dyn Hospede, nome: &str, args: &Value) -> Result<String, S
                     r.push_str(&format!("{}[{i}] {} · p. {}\n", "  ".repeat(usize::from(t.nivel.saturating_sub(1))), t.texto, t.pagina + 1));
                 }
             }
+            // As alterações controladas ainda sem aceitar ou rejeitar (o Word e o modo Sugerindo).
+            let revisoes = s.revisoes();
+            if !revisoes.is_empty() {
+                use featherdocs_core::modelo::TipoDeRevisao as T;
+                r.push_str(&format!("Sugestões pendentes: {} (aceitar ou rejeitar no aplicativo, em Revisão):\n", revisoes.len()));
+                for v in revisoes.iter().take(MAXIMO_SUGESTOES) {
+                    let tipo = match v.tipo { T::Insercao => "inserido", T::Remocao => "apagado", T::Formatacao => "formatado" };
+                    let i = d.indice(v.bloco).map_or_else(|| "?".to_string(), |i| i.to_string());
+                    r.push_str(&format!("[{i}] {tipo} por {}: {}\n", if v.autor.is_empty() { "?" } else { &v.autor }, v.texto.chars().take(80).collect::<String>()));
+                }
+                if revisoes.len() > MAXIMO_SUGESTOES {
+                    r.push_str(&format!("… mais {}.\n", revisoes.len() - MAXIMO_SUGESTOES));
+                }
+            }
             Ok(r)
         }
         "docs_ler" => {
             let blocos = &h.sessao().documento().blocos;
             let de = numero(args, "de").unwrap_or(0);
-            let ate = numero(args, "ate").unwrap_or(de + 40).min(de + MAXIMO_LER - 1).min(blocos.len().saturating_sub(1));
             if de >= blocos.len() {
-                return Err(format!("O documento tem {} bloco(s).", blocos.len()));
+                return Err(format!("`de` ({de}) fora do documento: ele tem {} bloco(s) (0 a {}).", blocos.len(), blocos.len().saturating_sub(1)));
             }
+            if let Some(ate) = numero(args, "ate").filter(|&a| a < de) {
+                return Err(format!("`ate` ({ate}) vem antes de `de` ({de})."));
+            }
+            let ate = numero(args, "ate").unwrap_or(de + 40).min(de + MAXIMO_LER - 1).min(blocos.len() - 1);
             let mut r = String::new();
             for (i, b) in blocos.iter().enumerate().take(ate + 1).skip(de) {
                 r.push_str(&format!("[{i}] ({}) {}\n", tipo(&b.conteudo), markdown(&b.conteudo)));
@@ -226,7 +293,10 @@ pub fn chamar(h: &mut dyn Hospede, nome: &str, args: &Value) -> Result<String, S
             editavel(h)?;
             let novos = blocos_do_markdown(texto(args, "markdown")?);
             let total = h.sessao().documento().blocos.len();
-            let pos = numero(args, "posicao").unwrap_or(total).min(total);
+            let pos = numero(args, "posicao").unwrap_or(total);
+            if pos > total {
+                return Err(format!("`posicao` ({pos}) fora do documento: use de 0 a {total} ({total} = no fim)."));
+            }
             let n = novos.len();
             trocar(h.sessao_mut(), pos, pos, novos)?;
             Ok(format!("{n} bloco(s) inseridos a partir do índice {pos}."))
@@ -272,6 +342,9 @@ pub fn chamar(h: &mut dyn Hospede, nome: &str, args: &Value) -> Result<String, S
         "docs_formulario" => formulario(h, args),
         "docs_metadados" => {
             editavel(h)?;
+            if ["titulo", "autor"].iter().all(|k| args.get(k).map_or(true, Value::is_null)) {
+                return Err("Informe `titulo`, `autor` ou os dois.".into());
+            }
             let d = h.sessao().documento();
             let titulo = args.get("titulo").and_then(Value::as_str).unwrap_or(&d.meta.titulo).to_string();
             let autor = args.get("autor").and_then(Value::as_str).unwrap_or(&d.meta.autor).to_string();
