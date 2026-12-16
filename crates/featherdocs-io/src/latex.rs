@@ -525,8 +525,9 @@ fn legenda_do_preambulo(preambulo: &str, coletor: &avisos::Coletor) -> (bool, &'
     (negrito, separador)
 }
 
-/// Chave → (autores, ano) de cada fonte, como o `\citeauthor`/`\citeyear` os escrevem.
-fn autor_e_ano_das_fontes(doc: &Documento) -> HashMap<String, (String, String)> {
+/// Chave → (autores, ano, autores no texto) de cada fonte, como o `\citeauthor`/`\citeyear` e o
+/// `\citeauthoronline` do `abntex2cite` (sem maiúsculas) os escrevem.
+fn autor_e_ano_das_fontes(doc: &Documento) -> HashMap<String, (String, String, String)> {
     // Na ABNT (`abntex2cite`) o `\citeauthor` sai em maiúsculas: "OLIVEIRA (2020)".
     let maiusculas = doc.bibliografia.estilo == EstiloDeCitacao::Abnt;
     doc.bibliografia
@@ -534,7 +535,8 @@ fn autor_e_ano_das_fontes(doc: &Documento) -> HashMap<String, (String, String)> 
         .iter()
         .map(|f| {
             let a = autores_no_texto(&f.autores, if maiusculas { "; " } else { " e " });
-            (f.chave.clone(), (if maiusculas { a.to_uppercase().replace(" ET AL.", " et al.") } else { a }, f.ano.clone()))
+            let no_texto = autores_no_texto(&f.autores, " e ");
+            (f.chave.clone(), (if maiusculas { a.to_uppercase().replace(" ET AL.", " et al.") } else { a }, f.ano.clone(), no_texto))
         })
         .collect()
 }
@@ -2399,6 +2401,11 @@ fn sem_literais(s: &str) -> String {
         let k = literal_inteiro(&s[i..]).unwrap_or(1);
         if k == 1 {
             saida.push('\\');
+        } else if let Some(r) = s[i..i + k].strip_prefix("\\begin{lstlisting}") {
+            // As opções ficam (sem o código): a `caption` e o `label=` numeram a listagem para o `\ref`.
+            let o = opcional(r).map_or(0, |o| o.1);
+            saida.push_str(&s[i..i + k - r.len() + o]);
+            saida.push_str("\\end{lstlisting}");
         }
         i += k;
     }
@@ -3876,7 +3883,7 @@ impl Inline<'_> {
                 return n + k;
             }
         }
-        if matches!(nome, "cite" | "citep" | "citet" | "parencite" | "textcite" | "autocite" | "footcite" | "citeonline" | "apud") {
+        if matches!(nome, "cite" | "citep" | "citet" | "parencite" | "textcite" | "autocite" | "footcite" | "citeonline" | "apud" | "citealp" | "citealt") {
             if let Some(k) = self.citacao(depois) {
                 return n + k;
             }
@@ -4190,15 +4197,8 @@ impl Inline<'_> {
             "hypertarget" => self.grupo(grupo(depois).map_or("", |g| g.0)),
             "hyperlink" => self.com_link(&format!("#rotulo:{}", arg.trim()), grupo(depois).map_or("", |g| g.0)),
             "ref" | "eqref" | "autoref" | "Autoref" | "cref" | "Cref" | "pageref" | "autopageref" | "nameref" | "gls" | "Gls" | "glspl" | "Glspl" | "ac" | "Ac" | "acp" | "Acp" | "acs" | "acsp" | "acl" | "Acl" | "aclp" | "acf" | "Acf" | "acfp" | "acrshort" | "acrlong" | "Acrlong" | "acrfull" | "Acrfull" | "glsdesc" | "Glsdesc" | "glssymbol" | "glsunset" | "glstext" | "Glstext" | "glsname" | "glsentrytext" | "Glsentrytext" | "glsentryname" | "Glsentryname" | "glsentryshort" | "glsentrylong" | "Glsentrylong" | "glsentrydesc" | "Glsentrydesc" => return self.referencia(nome, arg),
-            "citeauthor" | "citeyear" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => {
-                let partes: Vec<String> = arg.split(',').map(|k| {
-                    let (autores, ano) = &self.ctx.fontes[k.trim()];
-                    if nome == "citeauthor" { autores.clone() } else { ano.clone() }
-                }).collect();
-                // Como o hyperref: o autor citado leva à lista de referências.
-                self.com_link("#rotulo:@referencias", &partes.join("; "));
-            }
-            "cite" | "citep" | "citet" | "citeauthor" | "citeyear" => self.texto(&format!("[{arg}]"), 0),
+            "citeauthor" | "citeyear" | "citeauthoronline" | "citeyearpar" if arg.split(',').all(|k| self.ctx.fontes.contains_key(k.trim())) => self.autor_ou_ano(nome, arg),
+            "cite" | "citep" | "citet" | "citeauthor" | "citeyear" | "citeauthoronline" | "citeyearpar" => self.texto(&format!("[{arg}]"), 0),
             "footnote" | "endnote" | "thanks" => {
                 let mut nota = Inline { saida: Vec::new(), e: Estado::default(), link: None, ctx: self.ctx, aspas: 0 };
                 nota.corre(arg);
@@ -4261,6 +4261,21 @@ impl Inline<'_> {
             }
             empurrar(&mut atual, minuscula, &mut self.saida);
         }
+    }
+
+    /// `\citeauthor`, `\citeyear`, `\citeauthoronline` e `\citeyearpar` das fontes que o documento tem.
+    fn autor_ou_ano(&mut self, nome: &str, arg: &str) {
+        let partes: Vec<String> = arg.split(',').map(|k| {
+            let (autores, ano, no_texto) = &self.ctx.fontes[k.trim()];
+            match nome {
+                "citeauthor" => autores.clone(),
+                "citeauthoronline" => no_texto.clone(),
+                _ => ano.clone(),
+            }
+        }).collect();
+        let texto = partes.join("; ");
+        // Como o hyperref: o autor citado leva à lista de referências.
+        self.com_link("#rotulo:@referencias", &if nome == "citeyearpar" { format!("({texto})") } else { texto });
     }
 
     /// `\ref`, `\eqref`, `\cref`, `\autoref`, `\nameref`, `\pageref`. `false`: não tratou.
@@ -4598,7 +4613,7 @@ struct Ctx {
     /// O que o leitor não entendeu (compartilhado com os analisadores filhos).
     avisos: avisos::Coletor,
     /// Chave da fonte → (autores como o texto os cita, ano).
-    fontes: std::rc::Rc<HashMap<String, (String, String)>>,
+    fontes: std::rc::Rc<HashMap<String, (String, String, String)>>,
     /// Rótulo do `\label` → o número que o `\ref` mostra e o nome do que ele numera ("seção", "figura").
     rotulos: std::rc::Rc<HashMap<String, (String, String)>>,
     /// O título que cada rótulo nomeia, em LaTeX (o `\nameref`).
@@ -5117,10 +5132,11 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
 
 /// A listagem com `caption=` conta; o `label=` dela vem nas opções.
 fn rotulo_da_listagem(depois: &str, listagens: &mut u32, saida: &mut HashMap<String, (String, String)>) {
-    let opcoes = opcional(&depois[grupo(depois).map_or(0, |g| g.1)..]).map_or("", |o| o.0);
-    if opcoes.contains("caption") {
+    let opcoes = opcoes_chave_valor(opcional(&depois[grupo(depois).map_or(0, |g| g.1)..]).map_or("", |o| o.0));
+    // Só a chave `caption` numera (o `captionpos=b` sozinho não), como em `codigo`.
+    if opcoes.iter().any(|(k, _)| k == "caption") {
         *listagens += 1;
-        if let Some((_, r)) = opcoes_chave_valor(opcoes).into_iter().find(|(k, _)| k == "label") {
+        if let Some((_, r)) = opcoes.into_iter().find(|(k, _)| k == "label") {
             saida.entry(r.trim_matches(['{', '}']).trim().to_string()).or_insert((listagens.to_string(), "listagem".to_string()));
         }
     }
@@ -7296,6 +7312,33 @@ mod testes {
         let ultimo = d.blocos.last().unwrap().conteudo.textos()[0].clone();
         let link = ultimo.iter().find_map(|t| t.link.clone());
         assert_eq!(link, Some(format!("#bloco:{alvo}")), "{:?}", ultimo);
+    }
+
+    #[test]
+    fn ref_de_listagem_mostra_o_numero_e_leva_a_legenda() {
+        // O código do `lstlisting` saía da contagem junto com as opções: o `\ref{lst:b}` virava "??".
+        let d = ler("\\documentclass{article}\\usepackage{listings}\\begin{document}\\begin{lstlisting}[caption=Um, label=lst:a]\nx = 1\n\\end{lstlisting}\n\\begin{lstlisting}[language=C, captionpos=b]\nz\n\\end{lstlisting}\n\\begin{lstlisting}[caption={Dois, com vírgula},label={lst:b}]\ny = [2]\n\\end{lstlisting}\nVer \\ref{lst:b} e \\ref{lst:a}.\\end{document}");
+        let legenda = d.blocos.iter().find(|b| b.conteudo.textos().first().is_some_and(|t| texto_puro(t).contains("Dois"))).expect("a legenda").id;
+        let ultimo = d.blocos.last().unwrap().conteudo.textos()[0].clone();
+        assert_eq!(texto_puro(&ultimo), "Ver 2 e 1.");
+        assert_eq!(ultimo.iter().find_map(|t| t.link.clone()), Some(format!("#bloco:{legenda}")));
+    }
+
+    #[test]
+    fn citacoes_do_natbib_e_do_abntex2cite_nao_vazam_a_chave() {
+        let bib = "\\begin{filecontents*}{x.bib}\n@article{ab, author={Oliveira, Ana and Ferreira, Bia}, title={T}, year={2022}}\n\\end{filecontents*}\n";
+        let l = ler_com_avisos(&format!("\\documentclass{{abntex2}}\\usepackage[alf]{{abntex2cite}}\n{bib}\\begin{{document}}Segundo \\citeauthoronline{{ab}} (\\citeyear{{ab}}), \\citeauthor{{ab}}.\\end{{document}}"));
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        assert_eq!(texto_puro(l.documento.blocos[0].conteudo.textos()[0]), "Segundo Oliveira e Ferreira (2022), OLIVEIRA; FERREIRA.");
+        let l = ler_com_avisos(&format!("\\documentclass{{article}}\\usepackage{{natbib}}\n{bib}\\begin{{document}}Como em \\citealp{{ab}}, \\citealt[p.~3]{{ab}} e \\citeyearpar{{ab}}.\\end{{document}}"));
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        let t = l.documento.blocos[0].conteudo.textos()[0];
+        let paginas: Vec<String> = t.iter().filter_map(|x| match x.marca.as_deref() {
+            Some(Marca::Citacao { chaves, pagina }) if chaves == &["ab"] => Some(pagina.clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(paginas, ["", "3"], "o \\citealp e o \\citealt viram citação");
+        assert!(texto_puro(t).ends_with(" e (2022)."), "{}", texto_puro(t));
     }
 
     #[test]
