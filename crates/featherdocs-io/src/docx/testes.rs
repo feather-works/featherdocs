@@ -168,6 +168,23 @@ fn sumario_e_lista_com_texto_curto_saem_dos_campos_tc() {
 }
 
 #[test]
+fn tc_de_outra_lista_do_word_volta_com_o_identificador() {
+    let tc = |instr: &str| format!("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>");
+    let d = ler(&corpo(&format!(
+        "<w:p><w:pPr><w:pStyle w:val=\"Ttulo1\"/></w:pPr><w:r><w:t>Título longo</w:t></w:r>{}</w:p><w:p><w:pPr><w:pStyle w:val=\"Ttulo1\"/></w:pPr><w:r><w:t>Outro título</w:t></w:r>{}</w:p>",
+        tc("TC \"Lista A\" \\f A \\l 2"),
+        tc("TC \"Curto\" \\f C \\l 1")
+    ))).unwrap();
+    let curtos: Vec<&str> = d.blocos.iter().map(|b| b.curto.as_str()).collect();
+    assert_eq!(curtos, ["", "Curto"], "o `\\f A` não vira texto curto");
+    let xml = xml_do_documento(&d);
+    assert!(xml.contains("TC \"Lista A\" \\f A \\l 2") || xml.contains("TC &quot;Lista A&quot; \\f A \\l 2"), "o identificador A volta");
+    let v = ida_e_volta(&d);
+    assert_eq!(v.blocos.iter().map(|b| b.curto.as_str()).collect::<Vec<_>>(), ["", "Curto"]);
+    assert_eq!(texto_puro(v.blocos[0].conteudo.textos()[0]), texto_puro(d.blocos[0].conteudo.textos()[0]), "o campo continua igual depois da volta");
+}
+
+#[test]
 fn texto_curto_volta_no_campo_tc() {
     let mut d = Documento::vazio();
     d.acrescentar(Conteudo::Titulo { nivel: 2, texto: analisar("Um título longo") });

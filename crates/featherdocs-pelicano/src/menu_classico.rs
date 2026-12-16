@@ -86,6 +86,14 @@ pub fn menus(app: &App) -> Vec<(&'static str, Vec<Item>)> {
     let marcadores = faixa::MARCADORES.iter().map(|&(nome, id)| cmd("list", nome, "", Comando::Lista(id)).marcado(f.estilo == "item" && f.lista == id)).collect();
     let numeracao = faixa::NUMERACOES.iter().map(|&(nome, id)| cmd("list-numbers", nome, "", Comando::Lista(id)).marcado(f.estilo == "item_ordenado" && f.lista == id))
         .chain([sep(), cmd("refresh", "Reiniciar numeração em 1", "", Comando::ListaReiniciar)]).collect();
+    // Espaço antes e depois do parágrafo: os mesmos valores do menu Entrelinha da faixa.
+    let espaco = |antes: bool, atual: f32| [("0 pt", 0.), ("6 pt", 6.), ("12 pt", 12.)].into_iter()
+        .map(|(nome, v)| cmd("", nome, "", Comando::Espaco(antes, v)).marcado((atual - v).abs() < 0.01)).collect();
+    let estilos_de_citacao = {
+        use featherdocs_core::modelo::EstiloDeCitacao as E;
+        [("ABNT", "abnt", E::Abnt), ("APA", "apa", E::Apa), ("Vancouver", "vancouver", E::Vancouver), ("IEEE", "ieee", E::Ieee), ("Chicago", "chicago", E::Chicago)]
+            .into_iter().map(|(nome, id, e)| cmd("", nome, "", Comando::EstiloCitacao(id)).marcado(doc.bibliografia.estilo == e)).collect()
+    };
     let bordas = faixa::BORDAS.iter().map(|&(nome, bits)| cmd("square", nome, "", Comando::Borda(bits)).marcado(f.borda == bits)).collect();
     let maiusculas = faixa::MAIUSCULAS.iter().map(|&(nome, id)| cmd("text-size", nome, "", Comando::Maiusculas(id))).collect();
     let estilos = faixa::DE_FABRICA.iter().map(|&(id, nome, ..)| cmd("", nome, "", Comando::Estilo(id)).marcado(f.estilo == id))
@@ -200,6 +208,8 @@ pub fn menus(app: &App) -> Vec<(&'static str, Vec<Item>)> {
             cmd("superscript", "Sobrescrito", "Ctrl+Shift+=", Comando::Posicao(1)).marcado(f.sobrescrito),
             cmd("subscript", "Subscrito", "Ctrl+=", Comando::Posicao(-1)).marcado(f.subscrito),
             cmd("code", "Código", "Ctrl+Shift+E", Comando::Formato(CODIGO)).marcado(f.codigo),
+            cmd("font-increase", "Aumentar fonte", "Ctrl+Shift+>", Comando::TamanhoPasso(1)),
+            cmd("font-decrease", "Diminuir fonte", "Ctrl+Shift+<", Comando::TamanhoPasso(-1)),
             sub("text-size", "Maiúsculas e minúsculas", maiusculas),
             sub("font-color", "Cor do texto", cores(app, AlvoCor::Texto)),
             sub("highlight", "Marca-texto", cores(app, AlvoCor::Realce)),
@@ -207,6 +217,8 @@ pub fn menus(app: &App) -> Vec<(&'static str, Vec<Item>)> {
             sep(),
             sub("align-left", "Alinhamento", alinhar),
             sub("line-height", "Entrelinha", entrelinha),
+            sub("line-height", "Espaço antes", espaco(true, f.antes)),
+            sub("line-height", "Espaço depois", espaco(false, f.depois)),
             sub("list", "Marcadores", marcadores),
             sub("list-numbers", "Numeração", numeracao),
             cmd("indent-decrease", "Diminuir recuo", "Shift+Tab", Comando::Recuar(-1)),
@@ -252,6 +264,7 @@ pub fn menus(app: &App) -> Vec<(&'static str, Vec<Item>)> {
                 cmd("list-details", "Só as citadas", "", Comando::Bibliografia(false)),
                 cmd("list-details", "Todas as fontes", "", Comando::Bibliografia(true)),
             ]),
+            sub("list-details", "Estilo de citação", estilos_de_citacao),
             sep(),
             sub("tag", "Inserir legenda", ["Figura", "Tabela", "Equação"].into_iter().zip(["figura", "tabela", "equacao"])
                 .map(|(nome, id)| cmd("tag", nome, "", Comando::Legenda(id))).collect()),
@@ -458,6 +471,43 @@ mod testes {
         assert!(app.sessao.documento().blocos.len() > antes);
         for m in 0..menus(&app).len() as u8 {
             let _ = painel(&app, m, None, 600.);
+        }
+    }
+
+    #[test]
+    fn itens_da_especificacao_ligados_a_acoes_prontas() {
+        let mut app = App::default();
+        app.sessao.inserir_texto("texto");
+        let _ = app.update(Msg::Comando(Comando::SelecionarTudo));
+        let achar = |app: &App, menu: &str, caminho: &[&str]| -> Msg {
+            let mut itens = menus(app).into_iter().find(|(t, _)| *t == menu).unwrap().1;
+            for (k, rotulo) in caminho.iter().enumerate() {
+                let item = itens.into_iter().find(|i| i.rotulo == *rotulo).unwrap_or_else(|| panic!("falta {rotulo} em {menu}"));
+                match item.acao {
+                    Some(Acao::Sub(filhos)) if k + 1 < caminho.len() => itens = filhos,
+                    Some(Acao::Msg(m)) if k + 1 == caminho.len() => return m,
+                    _ => panic!("{rotulo}: caminho errado"),
+                }
+            }
+            unreachable!()
+        };
+        let tamanho = |app: &App| app.visao.formato.tamanho;
+        let antes = tamanho(&app);
+        let _ = app.update(Msg::DoMenu(Box::new(achar(&app, "Formatar", &["Aumentar fonte"]))));
+        assert!(tamanho(&app) > antes, "Aumentar fonte");
+        let _ = app.update(Msg::DoMenu(Box::new(achar(&app, "Formatar", &["Diminuir fonte"]))));
+        assert!((tamanho(&app) - antes).abs() < 0.01, "Diminuir fonte");
+        let _ = app.update(Msg::DoMenu(Box::new(achar(&app, "Formatar", &["Espaço antes", "12 pt"]))));
+        assert!((app.visao.formato.antes - 12.).abs() < 0.01);
+        assert!(menus(&app).into_iter().find(|(t, _)| *t == "Formatar").unwrap().1.into_iter().find(|i| i.rotulo == "Espaço antes")
+            .and_then(|i| match i.acao { Some(Acao::Sub(f)) => f.into_iter().find(|x| x.rotulo == "12 pt"), _ => None }).unwrap().marcado);
+        let _ = app.update(Msg::DoMenu(Box::new(achar(&app, "Referências", &["Estilo de citação", "APA"]))));
+        assert_eq!(app.sessao.documento().bibliografia.estilo, featherdocs_core::modelo::EstiloDeCitacao::Apa);
+        // Os rótulos novos têm tradução.
+        for rotulo in ["Aumentar fonte", "Diminuir fonte", "Espaço antes", "Espaço depois", "Estilo de citação"] {
+            for idioma in ["en-US", "es-ES"] {
+                assert_ne!(crate::localidade::tr_em(idioma, rotulo), rotulo, "{rotulo} sem tradução em {idioma}");
+            }
         }
     }
 

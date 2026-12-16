@@ -4329,10 +4329,10 @@ impl Inline<'_> {
                         tipo.clone()
                     };
                     // Na língua do `babel` ("Figure 1", "sección 2").
-                    let nome_do_tipo = palavra(&self.ctx.idioma, tipo);
+                    let nome_do_tipo = palavra(lingua(self.ctx, self.e.idioma), tipo);
                     if tipo == "equação" { format!("{nome_do_tipo} ({n})") } else if tipo.is_empty() { n.clone() } else { format!("{nome_do_tipo} {n}") }
                 }).collect();
-                let e = match self.ctx.idioma.get(..2) {
+                let e = match lingua(self.ctx, self.e.idioma).get(..2) {
                     Some("en") => " and ",
                     Some("es") => " y ",
                     _ => " e ",
@@ -4350,7 +4350,7 @@ impl Inline<'_> {
             // preenche ao abrir (a página só existe depois de paginar).
             "pageref" | "autopageref" if self.ctx.nomes_rotulos.contains_key(arg.trim()) => {
                 if nome == "autopageref" {
-                    self.texto_colapsado(&format!("{} ", palavra(&self.ctx.idioma, "página")));
+                    self.texto_colapsado(&format!("{} ", palavra(lingua(self.ctx, self.e.idioma), "página")));
                 }
                 self.com_link(&format!("#rotulopagina:{}", arg.trim()), "?");
             }
@@ -5323,6 +5323,12 @@ fn palavra(idioma: &str, pt: &str) -> String {
     }
 }
 
+/// A língua que vale no trecho: a do `\selectlanguage`/`\foreignlanguage` em volta (`e`, o estado
+/// do texto) ou, sem ela, a do `babel` do preâmbulo.
+fn lingua(ctx: &Ctx, e: featherdocs_core::modelo::Familia) -> &str {
+    if e.vazia() { &ctx.idioma } else { e.nome() }
+}
+
 /// "seção 3" → "Seção 3".
 fn maiuscula_inicial(t: &str) -> String {
     let mut c = t.chars();
@@ -6107,7 +6113,7 @@ impl<'a> Analisador<'a> {
         if self.ctx.em_quadro {
             let n = self.ctx.quadros.get() + 1;
             self.ctx.quadros.set(n);
-            texto.insert(0, Trecho { texto: format!("{} {n} – ", palavra(&self.ctx.idioma, "Quadro")), estilo: texto.first().map_or(0, |t| t.estilo), ..Trecho::default() });
+            texto.insert(0, Trecho { texto: format!("{} {n} – ", palavra(lingua(&self.ctx, self.ctx.estado.idioma), "Quadro")), estilo: texto.first().map_or(0, |t| t.estilo), ..Trecho::default() });
             self.push_bloco(Conteudo::Paragrafo { texto });
             if let Some(b) = self.saida.last_mut() {
                 b.atrib.alinhamento = Alinhamento::Centro;
@@ -6580,7 +6586,7 @@ impl Analisador<'_> {
         ctx.estado.tamanho = ctx.classe.tamanho_de("small").unwrap_or(0.0);
         let ctx_pequeno = ctx.clone();
         ctx.estado.estilo |= NEGRITO;
-        let titulo = inline_em(&palavra(&ctx.idioma, "Resumo"), &ctx, &mut ctx.estado.clone());
+        let titulo = inline_em(&palavra(lingua(&ctx, ctx.estado.idioma), "Resumo"), &ctx, &mut ctx.estado.clone());
         self.push_bloco(Conteudo::Paragrafo { texto: titulo });
         if let Some(b) = self.saida.last_mut() {
             b.atrib.alinhamento = Alinhamento::Centro;
@@ -6775,7 +6781,7 @@ impl Analisador<'_> {
                 let n = self.ctx.listagens.get() + 1;
                 self.ctx.listagens.set(n);
                 let separador = if self.ctx.separador_legenda.is_empty() { " –" } else { self.ctx.separador_legenda };
-                let mut texto = vec![Trecho { texto: format!("{} {n}{separador} ", palavra(&self.ctx.idioma, "Listagem")), estilo: self.ctx.classe.familia | if self.ctx.legenda_negrito { NEGRITO } else { 0 }, ..Trecho::default() }];
+                let mut texto = vec![Trecho { texto: format!("{} {n}{separador} ", palavra(lingua(&self.ctx, self.ctx.estado.idioma), "Listagem")), estilo: self.ctx.classe.familia | if self.ctx.legenda_negrito { NEGRITO } else { 0 }, ..Trecho::default() }];
                 texto.extend(self.inline_aqui(&legenda));
                 self.push_bloco(Conteudo::Paragrafo { texto });
                 if let Some(b) = self.saida.last_mut() {
@@ -7598,6 +7604,10 @@ mod testes {
         assert!(textos.iter().any(|t| t.starts_with("Listado 1:")), "{textos:?}");
         let (_, textos) = ler_em("brazil");
         assert!(textos.iter().any(|t| t == "Ver Figura 1, seção 1 e figura 1 e Seção 1."), "{textos:?}");
+        // Sem `babel`: a língua do `\selectlanguage`/`\foreignlanguage` que vale no trecho.
+        let d = ler("\\documentclass{article}\\usepackage{hyperref}\\begin{document}\\section{A}\\label{s}\\selectlanguage{english}\nSee \\autoref{s}.\n\n\\selectlanguage{spanish}\nVer \\autoref{s}.\n\n\\selectlanguage{brazil}\nVer \\autoref{s} e \\foreignlanguage{english}{\\autoref{s}}.\\end{document}");
+        let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().iter().flat_map(|t| t.iter().map(|x| x.texto.clone())).collect()).collect();
+        assert_eq!(&textos[1..], ["See Section 1.", "Ver Sección 1.", "Ver Seção 1 e Section 1."]);
     }
 
     #[test]

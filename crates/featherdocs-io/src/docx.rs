@@ -2250,7 +2250,10 @@ impl Leitor {
                 // O `TC` no título ou na legenda é o texto curto dele; noutro parágrafo (a entrada solta
                 // do sumário do Word) continua campo guardado, com as opções.
                 let de_titulo_ou_legenda = self.par.as_ref().is_some_and(|p| (1..=6).contains(&p.atrib.mais.nivel_topico) || p.estilo.as_deref().is_some_and(|id| matches!(id, "Caption" | "FDLegendaImagem") || self.estilos.get(id).is_some_and(|e| e.nivel.is_some())));
-                if let Some(curto) = texto_do_tc(&instr).filter(|_| de_titulo_ou_legenda) {
+                // Só os identificadores que o FeatherDocs grava (C sumário, F figuras, T tabelas): o `TC`
+                // de outra lista do Word (`\\f A`) fica campo guardado e volta como estava.
+                let identificador_nosso = instr.split("\\f").nth(1).and_then(|r| r.split_whitespace().next()).map_or(true, |id| matches!(id.trim_matches('"'), "C" | "F" | "T"));
+                if let Some(curto) = texto_do_tc(&instr).filter(|_| de_titulo_ou_legenda && identificador_nosso) {
                     self.com_par(|p| p.curto = curto);
                 } else if !instr.trim().is_empty() && !self.campo_objeto(&instr) {
                     // O campo sem resultado guardado também volta (com o resultado vazio).

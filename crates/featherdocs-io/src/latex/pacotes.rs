@@ -226,7 +226,7 @@ impl Analisador<'_> {
         let familia = self.ctx.classe.familia;
         let (titulo, corpo) = match opcional(corpo) {
             Some((o, k)) => (self.inline_aqui(o), &corpo[k..]),
-            None => (vec![Trecho { texto: super::palavra(&self.ctx.idioma, "Demonstração"), estilo: familia, ..Trecho::default() }], corpo),
+            None => (vec![Trecho { texto: super::palavra(super::lingua(&self.ctx, self.ctx.estado.idioma), "Demonstração"), estilo: familia, ..Trecho::default() }], corpo),
         };
         let mut cabeca: Vec<Trecho> = titulo.into_iter().map(|t| Trecho { estilo: t.estilo | ITALICO, ..t }).collect();
         cabeca.push(Trecho { texto: ". ".into(), estilo: familia | ITALICO, ..Trecho::default() });
