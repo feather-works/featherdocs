@@ -1081,3 +1081,52 @@ fn variacoes_do_word_e_do_libreoffice_nao_perdem_nada_ao_salvar() {
         assert_eq!(sem_espaco(&volta2), textos(&bytes), "{nome}: perdeu algo na segunda volta");
     }
 }
+
+/// O link e a imagem da nota apontam para `footnotes.xml.rels`: voltam iguais ao abrir e salvar.
+#[test]
+fn nota_com_link_e_imagem_volta_igual() {
+    let wp = "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
+    let imagem = "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"914400\" cy=\"457200\"/><wp:docPr id=\"1\" name=\"x\"/><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:blipFill><a:blip r:embed=\"rId2\"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
+    let bytes = docx(&[
+        ("word/document.xml", &format!("<w:document {W}><w:body><w:p><w:r><w:t>Texto</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p></w:body></w:document>")),
+        ("word/footnotes.xml", &format!("<w:footnotes {W} {wp}><w:footnote w:id=\"1\"><w:p><w:r><w:t xml:space=\"preserve\">veja </w:t></w:r><w:hyperlink r:id=\"rId1\"><w:r><w:t>o site</w:t></w:r></w:hyperlink></w:p>{imagem}</w:footnote></w:footnotes>")),
+        ("word/_rels/footnotes.xml.rels", "<Relationships><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"http://exemplo.org/\" TargetMode=\"External\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/n.png\"/></Relationships>"),
+        ("word/media/n.png", "PNG"),
+    ]);
+    // O link do texto e a origem de cada imagem da nota.
+    let da_nota = |d: &Documento| {
+        let Conteudo::Paragrafo { texto } = &d.blocos[0].conteudo else { panic!() };
+        let Some(Marca::Nota { texto, .. }) = texto.iter().find_map(|t| t.marca.as_deref()).cloned() else { panic!("{texto:?}") };
+        let links: Vec<_> = texto.iter().filter_map(|t| t.link.clone().map(|l| (t.texto.clone(), l))).collect();
+        let imagens: Vec<_> = texto.iter().filter_map(|t| match t.marca.as_deref() {
+            Some(Marca::ObjetoWord { blocos, .. }) => blocos.iter().find_map(|b| match &b.conteudo { Conteudo::Imagem { origem, .. } => Some(origem.clone()), _ => None }),
+            _ => None,
+        }).collect();
+        (texto_puro(&texto), links, imagens)
+    };
+    let d = ler(&bytes).unwrap();
+    let primeira = da_nota(&d);
+    assert_eq!(primeira.1, vec![("o site".to_string(), "http://exemplo.org/".to_string())]);
+    assert_eq!(primeira.2.len(), 1, "a imagem da nota não pode sumir: {primeira:?}");
+    assert!(primeira.2[0].starts_with("data:image/png"), "{:?}", primeira.2);
+    let volta = ler(&gravar(&d).unwrap()).unwrap();
+    assert_eq!(da_nota(&volta), primeira);
+    assert_eq!(da_nota(&ida_e_volta(&volta)), primeira);
+}
+
+/// O link do comentário aponta para `comments.xml.rels`: o endereço volta igual ao abrir e salvar.
+#[test]
+fn comentario_com_link_volta_com_o_endereco() {
+    let bytes = docx(&[
+        ("word/document.xml", &format!("<w:document {W}><w:body><w:p><w:commentRangeStart w:id=\"0\"/><w:r><w:t>Texto</w:t></w:r><w:commentRangeEnd w:id=\"0\"/><w:r><w:commentReference w:id=\"0\"/></w:r></w:p></w:body></w:document>")),
+        ("word/comments.xml", &format!("<w:comments {W}><w:comment w:id=\"0\" w:author=\"Ana\"><w:p><w:r><w:t xml:space=\"preserve\">veja </w:t></w:r><w:hyperlink r:id=\"rId1\"><w:r><w:t>o site</w:t></w:r></w:hyperlink></w:p><w:p><w:r><w:t>e mais</w:t></w:r></w:p></w:comment></w:comments>")),
+        ("word/_rels/comments.xml.rels", "<Relationships><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"http://exemplo.org/\" TargetMode=\"External\"/></Relationships>"),
+    ]);
+    let links = |d: &Documento| d.comentarios[0].trechos.iter().filter_map(|t| t.link.clone().map(|l| (t.texto.clone(), l))).collect::<Vec<_>>();
+    let d = ler(&bytes).unwrap();
+    assert_eq!(d.comentarios[0].texto, "veja o site\ne mais");
+    assert_eq!(links(&d), vec![("o site".to_string(), "http://exemplo.org/".to_string())]);
+    let volta = ida_e_volta(&d);
+    assert_eq!(volta.comentarios[0].texto, d.comentarios[0].texto);
+    assert_eq!(links(&volta), links(&d));
+}

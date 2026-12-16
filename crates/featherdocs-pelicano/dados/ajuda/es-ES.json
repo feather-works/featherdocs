@@ -65,7 +65,7 @@
           "• En el menú clásico (Ctrl+F1), Formato también tiene Aumentar y Reducir tamaño y el espacio antes y después del párrafo, y Referencias tiene el Estilo de cita (ABNT, APA, Vancouver, IEEE, Chicago).",
           "• Llevar una tabla a la hoja de cálculo: con el cursor en la tabla, clic derecho → Copiar tabla como hoja de cálculo (o Tabla en el menú clásico). La tabla entera va al portapapeles, una celda por columna; péguela en FeatherSheet o en Excel. La celda combinada sale vacía en su lugar.",
           "• Combinar celdas con texto: Combinar → (Insertar → Editar tabla) junta el texto de las celdas cubiertas en la primera, separado por un espacio, como en Word; un Ctrl+Z lo deshace todo. Solo se niega si una de las celdas tiene una lista, una imagen o varios párrafos.",
-          "• Nota al pie con tabla, venida de Word: la tabla aparece como un cuadro en la nota y vuelve igual al guardar en .docx. Al editar la nota, deje la línea <!-- tabela do Word… --> en el cuadro para conservarla; borrar la línea quita la tabla."
+          "• Nota al pie con tabla o imagen, venida de Word: la tabla o la imagen aparece como un cuadro en la nota y vuelve igual al guardar en .docx, como los enlaces de la nota. Al editar la nota, deje la línea <!-- tabla de Word… --> (o <!-- imagen de Word… -->) en el cuadro para conservarla; borrar la línea quita el objeto."
         ]
       },
       "tabelas": {

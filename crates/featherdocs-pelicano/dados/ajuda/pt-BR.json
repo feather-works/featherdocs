@@ -65,7 +65,7 @@
           "• No menu clássico (Ctrl+F1), Formatar também tem Aumentar e Diminuir fonte e o Espaço antes e depois do parágrafo, e Referências tem o Estilo de citação (ABNT, APA, Vancouver, IEEE, Chicago).",
           "• Levar uma tabela para a planilha: com o cursor na tabela, clique com o botão direito → Copiar tabela como planilha (ou no menu clássico, Tabela). A tabela inteira vai para a área de transferência, uma célula por coluna; cole no FeatherSheet ou no Excel. A célula mesclada sai vazia no lugar dela.",
           "• Mesclar células com texto: Mesclar → (Inserir → Editar tabela) junta o texto das células cobertas na primeira, separado por um espaço, como no Word; um Ctrl+Z desfaz tudo. Só recusa se uma das células tiver lista, imagem ou vários parágrafos.",
-          "• Nota de rodapé com tabela, vinda do Word: a tabela aparece como um quadro na nota e volta igual ao salvar em .docx. Ao editar a nota, deixe a linha <!-- tabela do Word… --> na caixa para mantê-la; apagar a linha tira a tabela."
+          "• Nota de rodapé com tabela ou imagem, vinda do Word: a tabela ou a imagem aparece como um quadro na nota e volta igual ao salvar em .docx, como os links da nota. Ao editar a nota, deixe a linha <!-- tabela do Word… --> (ou <!-- imagem do Word… -->) na caixa para mantê-la; apagar a linha tira o objeto."
         ]
       },
       "tabelas": {

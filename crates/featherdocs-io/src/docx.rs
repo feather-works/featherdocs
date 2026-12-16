@@ -82,7 +82,10 @@ pub fn ler(bytes: &[u8]) -> Result<Documento, String> {
     let estilos = estilos_do_word(parte(&mut zip, "word/styles.xml").as_deref(), tema, &mut numeracao);
     let relacoes = parte(&mut zip, "word/_rels/document.xml.rels").map(|x| relacoes(&x)).unwrap_or_default();
     let (comentarios, respostas) = match parte(&mut zip, "word/comments.xml") {
-        Some(c) => crate::docx_comentarios::ler(&c, parte(&mut zip, "word/commentsExtended.xml").as_deref()),
+        Some(c) => {
+            let rels = parte(&mut zip, "word/_rels/comments.xml.rels").map(|x| self::relacoes(&x)).unwrap_or_default();
+            crate::docx_comentarios::ler(&c, parte(&mut zip, "word/commentsExtended.xml").as_deref(), &rels)
+        }
         None => (Vec::new(), Vec::new()),
     };
     let mut l = Leitor::novo(estilos, numeracao, relacoes);
@@ -100,7 +103,9 @@ pub fn ler(bytes: &[u8]) -> Result<Documento, String> {
     let mut notas = HashMap::new();
     for (k, nome) in ["word/footnotes.xml", "word/endnotes.xml"].into_iter().enumerate() {
         if let Some(x) = parte(&mut zip, nome) {
-            notas.extend(ler_notas(&x, l.estilos.clone(), k == 1));
+            // Os links e as imagens da nota apontam para as relações da parte dela, não as do documento.
+            let rels = parte(&mut zip, &format!("word/_rels/{}.rels", &nome[5..])).map(|x| self::relacoes(&x)).unwrap_or_default();
+            notas.extend(ler_notas(&x, l.estilos.clone(), k == 1, rels));
         }
     }
     ligar_notas(&mut l.doc, &notas);
@@ -275,8 +280,8 @@ fn partes_finais(doc: &mut Documento, zip: &mut Zip) {
 }
 
 /// O texto de cada nota de `footnotes.xml` ou `endnotes.xml`, pela chave `(fim, w:id)`.
-fn ler_notas(xml: &[u8], estilos: EstilosDocx, fim: bool) -> HashMap<(bool, String), Vec<Trecho>> {
-    let mut l = Leitor::novo(estilos, Numeracoes::default(), HashMap::new());
+fn ler_notas(xml: &[u8], estilos: EstilosDocx, fim: bool, relacoes: HashMap<String, String>) -> HashMap<(bool, String), Vec<Trecho>> {
+    let mut l = Leitor::novo(estilos, Numeracoes::default(), relacoes);
     let mut leitor = Reader::from_reader(xml);
     while let Ok(e) = leitor.read_event() {
         if matches!(e, Event::Eof) {
@@ -287,8 +292,8 @@ fn ler_notas(xml: &[u8], estilos: EstilosDocx, fim: bool) -> HashMap<(bool, Stri
     l.notas.into_iter().map(|(id, t)| ((fim, id), t)).collect()
 }
 
-/// O objeto que guarda uma tabela dentro de uma nota (sem XML do Word: ela se grava pelos blocos).
-pub(crate) fn tabela_da_nota(t: &Trecho) -> bool {
+/// O objeto que guarda uma tabela ou imagem dentro de uma nota (sem XML do Word: ela se grava pelos blocos).
+pub(crate) fn bloco_da_nota(t: &Trecho) -> bool {
     matches!(t.marca.as_deref(), Some(Marca::ObjetoWord { xml, blocos, .. }) if xml.is_empty() && !blocos.is_empty())
 }
 
@@ -1411,17 +1416,28 @@ fn embutir_imagens(doc: &mut Documento, zip: &mut Zip) {
             *origem = url.clone();
         }
     };
-    featherdocs_core::modelo::cada_bloco_mut(&mut doc.blocos, &mut |b| {
-        if let Conteudo::Imagem { origem, .. } = &mut b.conteudo {
-            embutir(origem);
-        }
-        // A imagem de dentro da célula, que o texto da célula mostra no meio da linha.
-        for t in b.conteudo.textos_mut() {
-            for tr in t.iter_mut() {
-                if let Some(Marca::Imagem { origem, .. }) = tr.marca.as_deref_mut() {
-                    embutir(origem);
-                }
+    imagens_dos_blocos(&mut doc.blocos, &mut embutir);
+}
+
+/// Cada origem de imagem dos blocos: a do bloco, a do meio da linha (na célula, na nota) e a dos
+/// blocos guardados na nota (tabela, imagem).
+fn imagens_dos_blocos(blocos: &mut [featherdocs_core::modelo::Bloco], f: &mut dyn FnMut(&mut String)) {
+    fn trechos(ts: &mut [Trecho], f: &mut dyn FnMut(&mut String)) {
+        for tr in ts {
+            match tr.marca.as_deref_mut() {
+                Some(Marca::Imagem { origem, .. }) => f(origem),
+                Some(Marca::Nota { texto, .. }) => trechos(texto, &mut *f),
+                Some(Marca::ObjetoWord { blocos, xml, .. }) if xml.is_empty() => imagens_dos_blocos(blocos, &mut *f),
+                _ => {}
             }
+        }
+    }
+    featherdocs_core::modelo::cada_bloco_mut(blocos, &mut |b| {
+        if let Conteudo::Imagem { origem, .. } = &mut b.conteudo {
+            f(origem);
+        }
+        for t in b.conteudo.textos_mut() {
+            trechos(t, &mut *f);
         }
     });
 }
@@ -1701,15 +1717,20 @@ impl Leitor {
         let Some((id, antes)) = self.nota.take() else { return };
         let mut texto: Vec<Trecho> = Vec::new();
         for b in self.doc.blocos.drain(antes.min(self.doc.blocos.len())..) {
-            // A tabela da nota fica inteira num objeto; o parágrafo de depois já é outro.
-            if matches!(b.conteudo, Conteudo::Tabela { .. }) {
-                texto.push(Trecho::objeto(Marca::ObjetoWord { xml: String::new(), partes: Vec::new(), resumo: "tabela".into(), blocos: vec![b] }));
+            // A tabela ou a imagem da nota fica inteira num objeto; o parágrafo de depois já é outro.
+            let resumo = match b.conteudo {
+                Conteudo::Tabela { .. } => "tabela",
+                Conteudo::Imagem { .. } => "imagem",
+                _ => "",
+            };
+            if !resumo.is_empty() {
+                texto.push(Trecho::objeto(Marca::ObjetoWord { xml: String::new(), partes: Vec::new(), resumo: resumo.into(), blocos: vec![b] }));
                 continue;
             }
             for t in b.conteudo.textos() {
                 // O parágrafo seguinte da nota começa depois de um QUEBRA_DE_PARAGRAFO no fim do texto de antes.
                 match texto.last_mut() {
-                    Some(u) if tabela_da_nota(u) => {}
+                    Some(u) if bloco_da_nota(u) => {}
                     Some(u) if u.marca.is_none() => u.texto.push(featherdocs_core::modelo::QUEBRA_DE_PARAGRAFO),
                     Some(_) => texto.push(Trecho::simples(&featherdocs_core::modelo::QUEBRA_DE_PARAGRAFO.to_string())),
                     None => {}

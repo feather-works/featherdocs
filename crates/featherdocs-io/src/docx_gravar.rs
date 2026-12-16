@@ -125,8 +125,12 @@ pub fn gravar(doc: &Documento) -> Result<Vec<u8>, String> {
     let fontes = !doc.bibliografia.fontes.is_empty();
     let comentarios = !doc.comentarios.is_empty();
     if comentarios {
-        let (c, x) = crate::docx_comentarios::gravar(&doc.comentarios);
+        let (c, x, links) = crate::docx_comentarios::gravar(&doc.comentarios);
         partes.push(("word/comments.xml".into(), c.into_bytes()));
+        if !links.is_empty() {
+            let rels: Vec<_> = links.into_iter().map(|(id, u)| (id, format!("{REL}/hyperlink"), u, true)).collect();
+            partes.push(("word/_rels/comments.xml.rels".into(), rels_da_parte(&rels).into_bytes()));
+        }
         partes.push(("word/commentsExtended.xml".into(), x.into_bytes()));
     }
     if fontes {
@@ -137,6 +141,9 @@ pub fn gravar(doc: &Documento) -> Result<Vec<u8>, String> {
     for (k, (parte, raiz)) in [("word/footnotes.xml", "footnotes"), ("word/endnotes.xml", "endnotes")].into_iter().enumerate() {
         if notas[k] {
             partes.push((parte.into(), notas_xml(raiz, &g.notas[k]).into_bytes()));
+            if !g.rels_notas[k].is_empty() {
+                partes.push((format!("word/_rels/{raiz}.xml.rels"), rels_da_parte(&g.rels_notas[k]).into_bytes()));
+            }
         }
     }
     fontes_embutidas(&mut g.sacola, &doc.extras.documento.fontes_embutidas);
@@ -302,13 +309,15 @@ struct Gravador<'a> {
     tc: [bool; 3],
     /// O XML de cada nota de rodapé (0) e de fim (1), na ordem: o `w:id` é a posição + 1.
     notas: [Vec<String>; 2],
+    /// As relações (links, imagens) de `footnotes.xml` (0) e `endnotes.xml` (1).
+    rels_notas: [Vec<(String, String, String, bool)>; 2],
     /// Quantas sugestões já foram (o `w:id` de cada `w:ins`/`w:del`).
     revisoes: u32,
 }
 
 impl<'a> Gravador<'a> {
     fn novo(doc: &'a Documento) -> Self {
-        Self { doc, rels: Vec::new(), sacola: Vec::new(), controles: 0, midias: Vec::new(), nums: Vec::new(), em_uso: [None; TIPOS_DE_LISTA.len()], em_uso_word: HashMap::new(), anterior_item: false, figuras: 0, indicadores: 0, legendas: Vec::new(), tc: campos_tc(doc), notas: [Vec::new(), Vec::new()], revisoes: 0, sumario_gravado: false }
+        Self { doc, rels: Vec::new(), sacola: Vec::new(), controles: 0, midias: Vec::new(), nums: Vec::new(), em_uso: [None; TIPOS_DE_LISTA.len()], em_uso_word: HashMap::new(), anterior_item: false, figuras: 0, indicadores: 0, legendas: Vec::new(), tc: campos_tc(doc), notas: [Vec::new(), Vec::new()], rels_notas: [Vec::new(), Vec::new()], revisoes: 0, sumario_gravado: false }
     }
 
     /// A palavra da legenda `i` (figura, tabela, equação e depois os rótulos próprios do documento),
@@ -770,19 +779,31 @@ impl<'a> Gravador<'a> {
                 let (tag, marca) = if *fim { ("endnote", "endnoteRef") } else { ("footnote", "footnoteRef") };
                 // O parágrafo da nota leva o estilo de nota do Word (letra menor, sem espaço depois).
                 let ppr = if *fim { "<w:pPr><w:pStyle w:val=\"EndnoteText\"/></w:pPr>" } else { "<w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr>" };
+                // Os links e as imagens da nota entram nas relações da parte das notas.
+                let do_documento = std::mem::replace(&mut self.rels, std::mem::take(&mut self.rels_notas[k]));
                 let mut corpo = String::new();
                 for t in texto {
                     match t.marca.as_deref() {
-                        // Cada QUEBRA_DE_PARAGRAFO da nota abre um parágrafo novo.
-                        None => corpo.push_str(&corrida(t, &self.doc.estilos).replace(featherdocs_core::modelo::QUEBRA_DE_PARAGRAFO, &format!("</w:t></w:r></w:p><w:p>{ppr}<w:r><w:t xml:space=\"preserve\">"))),
-                        // A tabela fecha o parágrafo da nota e abre outro depois dela.
-                        Some(Marca::ObjetoWord { blocos, .. }) if crate::docx::tabela_da_nota(t) => {
-                            let tabela = self.blocos_da_celula(blocos);
-                            corpo.push_str(&format!("</w:p>{}<w:p>{ppr}", tabela.strip_suffix("<w:p/>").unwrap_or(&tabela)));
+                        // A tabela ou a imagem fecha o parágrafo da nota e abre outro depois dela.
+                        Some(Marca::ObjetoWord { blocos, .. }) if crate::docx::bloco_da_nota(t) => {
+                            let bloco = self.blocos_da_celula(blocos);
+                            corpo.push_str(&format!("</w:p>{}<w:p>{ppr}", bloco.strip_suffix("<w:p/>").unwrap_or(&bloco)));
                         }
-                        _ => {}
+                        Some(Marca::Nota { .. }) => {}
+                        // Cada QUEBRA_DE_PARAGRAFO da nota abre um parágrafo novo, fora do link (que não cruza parágrafos).
+                        _ => {
+                            for (i, pedaco) in t.texto.split(featherdocs_core::modelo::QUEBRA_DE_PARAGRAFO).enumerate() {
+                                if i > 0 {
+                                    let _ = write!(corpo, "</w:p><w:p>{ppr}");
+                                }
+                                if !pedaco.is_empty() {
+                                    corpo.push_str(&self.trechos(&[Trecho { texto: pedaco.to_string(), ..t.clone() }]));
+                                }
+                            }
+                        }
                     }
                 }
+                self.rels_notas[k] = std::mem::replace(&mut self.rels, do_documento);
                 let sobrescrito = "<w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>";
                 self.notas[k].push(format!("<w:{tag} w:id=\"{id}\"><w:p>{ppr}<w:r>{sobrescrito}<w:{marca}/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{corpo}</w:p></w:{tag}>"));
                 // A chamada leva a letra do trecho (o estilo de caractere da chamada, vindo do Word), sempre sobrescrita.
@@ -1367,6 +1388,17 @@ fn secao(doc: &Documento, propria: Option<(&featherdocs_core::modelo::Secao, u64
 // As partes de apoio
 // ---------------------------------------------------------------------------
 
+/// O `.rels` de uma parte (cabeçalho, notas) com as relações dela.
+fn rels_da_parte(rels: &[(String, String, String, bool)]) -> String {
+    let mut s = format!("{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+    for (id, tipo, alvo, externo) in rels {
+        let modo = if *externo { " TargetMode=\"External\"" } else { "" };
+        let _ = write!(s, "<Relationship Id=\"{id}\" Type=\"{tipo}\" Target=\"{}\"{modo}/>", esc(alvo));
+    }
+    s.push_str("</Relationships>");
+    s
+}
+
 /// A parte `nome` (`header1.xml`) do cabeçalho ou rodapé: o logo vai para as mídias, com as
 /// relações da parte; o cabeçalho leva também a marca d'água e o timbre.
 fn faixa_parte(g: &mut Gravador, raiz: &str, f: &Faixas, nome: &str) -> String {
@@ -1391,13 +1423,7 @@ fn faixa_parte(g: &mut Gravador, raiz: &str, f: &Faixas, nome: &str) -> String {
     }
     let da_parte = std::mem::replace(&mut g.rels, do_documento);
     if !da_parte.is_empty() {
-        let mut rels = format!("{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
-        for (id, tipo, alvo, externo) in da_parte {
-            let modo = if externo { " TargetMode=\"External\"" } else { "" };
-            let _ = write!(rels, "<Relationship Id=\"{id}\" Type=\"{tipo}\" Target=\"{}\"{modo}/>", esc(&alvo));
-        }
-        rels.push_str("</Relationships>");
-        g.sacola.push((format!("word/_rels/{nome}.rels"), String::new(), rels.into_bytes()));
+        g.sacola.push((format!("word/_rels/{nome}.rels"), String::new(), rels_da_parte(&da_parte).into_bytes()));
     }
     let vml = raiz == "hdr" && !x.marca.is_empty();
     faixa_xml(raiz, f, &g.doc.pagina, logo.as_deref(), (!antes.is_empty()).then_some(antes.as_str()), vml)

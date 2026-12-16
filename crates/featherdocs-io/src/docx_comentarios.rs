@@ -9,7 +9,7 @@ use featherdocs_core::modelo::{Comentario, Resposta, Trecho, ITALICO, NEGRITO, S
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
-const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\"";
+const NS: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\"";
 
 use crate::docx_gravar::esc;
 
@@ -47,8 +47,10 @@ fn iniciais_do_nome(autor: &str) -> String {
 }
 
 /// `iniciais` vazias = as do nome.
-/// `trechos` = o texto com negrito, itálico e sublinhado (o `\n` abre outro parágrafo).
-fn um(s: &mut String, id: u64, autor: &str, iniciais: &str, quando: &str, texto: &str, trechos: Option<&[Trecho]>, para: u64) {
+/// `trechos` = o texto com negrito, itálico, sublinhado e links (o `\n` abre outro parágrafo); o
+/// endereço de cada link vai para `links` (as relações de `comments.xml`).
+#[allow(clippy::too_many_arguments)]
+fn um(s: &mut String, id: u64, autor: &str, iniciais: &str, quando: &str, texto: &str, trechos: Option<&[Trecho]>, para: u64, links: &mut Vec<(String, String)>) {
     let data = data_iso(quando);
     let data = if data.is_empty() { String::new() } else { format!(" w:date=\"{data}\"") };
     let iniciais = if iniciais.is_empty() { iniciais_do_nome(autor) } else { iniciais.to_string() };
@@ -69,8 +71,20 @@ fn um(s: &mut String, id: u64, autor: &str, iniciais: &str, quando: &str, texto:
                     if k > 0 {
                         c.push_str("</w:p><w:p>");
                     }
-                    if !pedaco.is_empty() {
-                        let _ = write!(c, "<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>", esc(pedaco));
+                    if pedaco.is_empty() {
+                        continue;
+                    }
+                    let r = format!("<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>", esc(pedaco));
+                    match &t.link {
+                        Some(u) if u.starts_with('#') => {
+                            let _ = write!(c, "<w:hyperlink w:anchor=\"{}\">{r}</w:hyperlink>", esc(&u[1..]));
+                        }
+                        Some(u) => {
+                            let rid = format!("rIdC{}", links.len() + 1);
+                            let _ = write!(c, "<w:hyperlink r:id=\"{rid}\">{r}</w:hyperlink>");
+                            links.push((rid, u.clone()));
+                        }
+                        None => c.push_str(&r),
                     }
                 }
             }
@@ -84,23 +98,24 @@ fn um(s: &mut String, id: u64, autor: &str, iniciais: &str, quando: &str, texto:
     let _ = write!(s, "<w:comment w:id=\"{id}\" w:author=\"{}\"{data} w:initials=\"{}\">{ps}</w:comment>", esc(autor), esc(&iniciais));
 }
 
-/// `comments.xml` e `commentsExtended.xml`.
-pub(crate) fn gravar(comentarios: &[Comentario]) -> (String, String) {
+/// `comments.xml`, `commentsExtended.xml` e os links de `comments.xml` (`r:id` → endereço).
+pub(crate) fn gravar(comentarios: &[Comentario]) -> (String, String, Vec<(String, String)>) {
+    let mut links = Vec::new();
     let mut c = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:comments {NS}>");
     let mut x = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w15:commentsEx {NS}>");
     for com in comentarios {
-        um(&mut c, com.id, &com.autor, &com.iniciais, &com.quando, &com.texto, com.trechos_validos(), com.id);
+        um(&mut c, com.id, &com.autor, &com.iniciais, &com.quando, &com.texto, com.trechos_validos(), com.id, &mut links);
         let feito = if com.resolvido { "1" } else { "0" };
         let _ = write!(x, "<w15:commentEx w15:paraId=\"{:08X}\" w15:done=\"{feito}\"/>", com.id);
         for (k, r) in com.respostas.iter().enumerate() {
             let id = id_da_resposta(com.id, k);
-            um(&mut c, id, &r.autor, "", &r.quando, &r.texto, None, id);
+            um(&mut c, id, &r.autor, "", &r.quando, &r.texto, None, id, &mut links);
             let _ = write!(x, "<w15:commentEx w15:paraId=\"{id:08X}\" w15:paraIdParent=\"{:08X}\" w15:done=\"{feito}\"/>", com.id);
         }
     }
     c.push_str("</w:comments>");
     x.push_str("</w15:commentsEx>");
-    (c, x)
+    (c, x, links)
 }
 
 /// Um comentário lido de `comments.xml`, antes de ligar as respostas.
@@ -116,11 +131,11 @@ struct Lido {
 }
 
 impl Lido {
-    fn empurrar(&mut self, v: &str, estilo: u8) {
+    fn empurrar(&mut self, v: &str, estilo: u8, link: &Option<String>) {
         self.texto.push_str(v);
         match self.trechos.last_mut() {
-            Some(t) if t.estilo == estilo => t.texto.push_str(v),
-            _ => self.trechos.push(Trecho { estilo, ..Trecho::simples(v) }),
+            Some(t) if t.estilo == estilo && t.link == *link => t.texto.push_str(v),
+            _ => self.trechos.push(Trecho { estilo, link: link.clone(), ..Trecho::simples(v) }),
         }
     }
 }
@@ -134,8 +149,10 @@ fn ligado(e: &quick_xml::events::BytesStart) -> bool {
     !matches!(atributo(e, "w:val").as_str(), "0" | "false" | "off")
 }
 
-fn ler_comments(xml: &[u8]) -> Vec<Lido> {
+fn ler_comments(xml: &[u8], rels: &HashMap<String, String>) -> Vec<Lido> {
     let mut r = Reader::from_reader(xml);
+    // O link aberto (`w:hyperlink`): o endereço pelas relações de `comments.xml`, ou `#marcador`.
+    let mut link: Option<String> = None;
     let (mut v, mut atual, mut em_t) = (Vec::new(), None::<Lido>, false);
     // Os parágrafos do comentário aberto; o `paraId` que vale é o do último (o que o Word aponta).
     let mut paragrafos = 0;
@@ -151,7 +168,7 @@ fn ler_comments(xml: &[u8]) -> Vec<Lido> {
                 "w:p" => {
                     if let Some(c) = &mut atual {
                         if paragrafos > 0 {
-                            c.empurrar("\n", 0);
+                            c.empurrar("\n", 0, &None);
                         }
                         paragrafos += 1;
                         let para = atributo(&e, "w14:paraId");
@@ -162,6 +179,7 @@ fn ler_comments(xml: &[u8]) -> Vec<Lido> {
                 }
                 "w:t" => em_t = true,
                 "w:r" => estilo = 0,
+                "w:hyperlink" => link = rels.get(&atributo(&e, "r:id")).cloned().or_else(|| Some(atributo(&e, "w:anchor")).filter(|a| !a.is_empty()).map(|a| format!("#{a}"))),
                 "w:b" if ligado(&e) => estilo |= NEGRITO,
                 "w:i" if ligado(&e) => estilo |= ITALICO,
                 "w:u" if !matches!(atributo(&e, "w:val").as_str(), "none" | "0") => estilo |= SUBLINHADO,
@@ -169,19 +187,20 @@ fn ler_comments(xml: &[u8]) -> Vec<Lido> {
             },
             Ok(Event::Text(t)) if em_t => {
                 if let Some(c) = &mut atual {
-                    c.empurrar(&t.xml10_content(), estilo);
+                    c.empurrar(&t.xml10_content(), estilo, &link);
                 }
             }
             Ok(Event::GeneralRef(g)) if em_t => {
                 if let Some(c) = &mut atual {
-                    c.empurrar(&crate::docx::referencia(&g), estilo);
+                    c.empurrar(&crate::docx::referencia(&g), estilo, &link);
                 }
             }
             Ok(Event::End(e)) => match e.name().as_ref() {
                 "w:t" => em_t = false,
+                "w:hyperlink" => link = None,
                 "w:comment" => v.extend(atual.take().map(|mut c| {
-                    // Sem formatação nenhuma, o texto basta.
-                    if c.trechos.iter().all(|t| t.estilo == 0) {
+                    // Sem formatação nem link, o texto basta.
+                    if c.trechos.iter().all(|t| t.estilo == 0 && t.link.is_none()) {
                         c.trechos.clear();
                     }
                     c
@@ -214,8 +233,8 @@ fn ler_extended(xml: &[u8]) -> HashMap<String, (bool, String)> {
 
 /// Os comentários (com as respostas e o "resolvido") e o conjunto dos `w:id` que são respostas
 /// (as marcas deles no texto não viram comentário à parte).
-pub(crate) fn ler(comments: &[u8], extended: Option<&[u8]>) -> (Vec<Comentario>, Vec<u64>) {
-    let lidos = ler_comments(comments);
+pub(crate) fn ler(comments: &[u8], extended: Option<&[u8]>, rels: &HashMap<String, String>) -> (Vec<Comentario>, Vec<u64>) {
+    let lidos = ler_comments(comments, rels);
     let ext = extended.map(ler_extended).unwrap_or_default();
     let mut principais: Vec<Comentario> = Vec::new();
     let mut pai_de: Vec<(String, Resposta, u64)> = Vec::new();
@@ -251,8 +270,8 @@ mod testes {
             Comentario { trechos: Vec::new(), iniciais: String::new(), id: 1, autor: "Ana Lima".into(), quando: "06/10/2026".into(), texto: "Veja <isto> & aquilo\nsegundo parágrafo\u{c}".into(), resolvido: true, respostas: vec![Resposta { autor: "Bia".into(), quando: "07/10/2026".into(), texto: "Visto".into() }], ..Default::default() },
             Comentario { trechos: Vec::new(), iniciais: String::new(), id: 2, autor: "Bia".into(), quando: String::new(), texto: "Outro".into(), resolvido: false, respostas: Vec::new(), ..Default::default() },
         ];
-        let (xml, ext) = gravar(&c);
-        let (lidos, respostas) = ler(xml.as_bytes(), Some(ext.as_bytes()));
+        let (xml, ext, _) = gravar(&c);
+        let (lidos, respostas) = ler(xml.as_bytes(), Some(ext.as_bytes()), &HashMap::new());
         assert!(xml.contains("aquilo</w:t></w:r></w:p><w:p w14:paraId=\"00000001\">"), "o paraId fica no último parágrafo: {xml}");
         assert!(!xml.contains('\u{c}'), "caractere de controle não entra no XML");
         let mut c = c;

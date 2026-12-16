@@ -65,7 +65,7 @@
           "• In the classic menu (Ctrl+F1), Format also has Increase and Decrease font size and the space before and after the paragraph, and References has the Citation style (ABNT, APA, Vancouver, IEEE, Chicago).",
           "• Taking a table to a spreadsheet: with the cursor in the table, right-click → Copy table as spreadsheet (or Table in the classic menu). The whole table goes to the clipboard, one cell per column; paste it into FeatherSheet or Excel. A merged cell comes out empty in its place.",
           "• Merging cells that have text: Merge → (Insert → Edit table) moves the text of the covered cells into the first one, separated by a space, as Word does; one Ctrl+Z undoes it all. It only refuses when one of the cells has a list, a picture or several paragraphs.",
-          "• A footnote with a table, from Word: the table shows as a box in the note and comes back the same when saving as .docx. When editing the note, keep the <!-- tabela do Word… --> line in the box to keep it; deleting the line removes the table."
+          "• A footnote with a table or picture, from Word: the table or picture shows as a box in the note and comes back the same when saving as .docx, like the note's links. When editing the note, keep the <!-- Word table… --> (or <!-- Word picture… -->) line in the box to keep it; deleting the line removes the object."
         ]
       },
       "tabelas": {

@@ -354,7 +354,7 @@ impl Formulario {
                 v
             }
             Tipo::Citacao => vec![String::new(), String::new()],
-            Tipo::EditarNota(p, _) => vec![s.nota_info(&p).map(|i| i.fonte).unwrap_or_default()],
+            Tipo::EditarNota(p, _) => vec![s.nota_fonte(&p, crate::localidade::atual()).unwrap_or_default()],
             _ => vec![String::new(); tipo.rotulos().len()],
         };
         Self { tipo, campos, opcoes: Vec::new() }

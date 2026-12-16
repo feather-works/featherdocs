@@ -229,19 +229,37 @@ impl Sessao {
         }
     }
 
+    /// O texto da nota em `p` para a caixa de edição, com o marcador dos objetos do Word na língua
+    /// `idioma` da tela.
+    pub fn nota_fonte(&self, p: &Pos, idioma: &str) -> Result<String, String> {
+        let Some(Marca::Nota { texto, .. }) = self.objeto_em(p) else { return Err("Aqui não há nota.".into()) };
+        let mut fonte = serializar(&texto);
+        for t in &texto {
+            let pt = marcador_do_objeto(t, "pt");
+            if !pt.is_empty() {
+                fonte = fonte.replacen(&pt, &marcador_do_objeto(t, idioma), 1);
+            }
+        }
+        Ok(fonte)
+    }
+
     /// Troca o texto da nota em `p` (e se ela é de rodapé ou de fim).
     pub fn nota_editar(&mut self, p: &Pos, fonte: &str, fim: bool) -> Result<Mudanca, String> {
         self.nota_info(p)?;
         let Some(Marca::Nota { texto: antes, .. }) = self.objeto_em(p) else { return Err("Aqui não há nota.".into()) };
-        // O objeto do Word da nota (uma tabela vinda do .docx) não tem escrita no texto da caixa: fica
-        // enquanto o marcador dele (`<!-- tabela do Word: … -->`) ficar.
+        // O objeto do Word da nota (tabela ou imagem vinda do .docx) não tem escrita no texto da caixa:
+        // fica enquanto o marcador dele (`<!-- tabela do Word: … -->`, em qualquer das três línguas,
+        // porque a língua da tela pode ter mudado com a caixa aberta) ficar.
         // shortcut: ele volta no fim da nota; guardar a posição quando a caixa editar a nota em blocos.
         let mut fonte = fonte.to_string();
         let mut guardados = Vec::new();
         for t in antes.iter().filter(|t| matches!(t.marca.as_deref(), Some(Marca::ObjetoWord { .. }))) {
-            let marcador = crate::inline::objeto_markdown(t);
-            if let Some(i) = fonte.find(&marcador) {
-                fonte.replace_range(i..i + marcador.len(), "");
+            let achado = ["pt", "en", "es"].into_iter().find_map(|l| {
+                let m = marcador_do_objeto(t, l);
+                fonte.find(&m).map(|i| (i, m.len()))
+            });
+            if let Some((i, n)) = achado {
+                fonte.replace_range(i..i + n, "");
                 guardados.push(t.clone());
             }
         }
@@ -354,6 +372,22 @@ pub fn nota(fim: bool, texto: Vec<Trecho>) -> Trecho {
     Trecho::objeto(Marca::Nota { fim, texto })
 }
 
+/// O marcador de um objeto do Word (tabela, imagem) na caixa da nota, na língua `idioma` (pt, en, es);
+/// vazio se `t` não é objeto do Word. O de português é o comentário do Markdown exportado.
+pub fn marcador_do_objeto(t: &Trecho, idioma: &str) -> String {
+    let Some(Marca::ObjetoWord { resumo, .. }) = t.marca.as_deref() else { return String::new() };
+    let (en, es) = match resumo.as_str() {
+        "tabela" => ("table", "tabla"),
+        "imagem" => ("picture", "imagen"),
+        outro => (outro, outro),
+    };
+    match idioma.get(..2) {
+        Some("en") => format!("<!-- Word {en}: not exported -->"),
+        Some("es") => format!("<!-- {es} de Word: no exportado -->"),
+        _ => crate::inline::objeto_markdown(t),
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -426,7 +460,16 @@ mod testes {
         assert!(fonte.contains("<!-- tabela do Word"), "{fonte}");
         s.nota_editar(&p, &fonte.replacen('a', "b", 1), false).unwrap();
         let Some(Marca::Nota { texto, .. }) = s.objeto_em(&p) else { panic!() };
-        assert_eq!(texto, vec![Trecho::simples("b"), objeto]);
+        assert_eq!(texto, vec![Trecho::simples("b"), objeto.clone()]);
+        // Na tela em inglês ou espanhol o marcador sai na língua dela, e qualquer um dos três guarda a tabela.
+        let en = s.nota_fonte(&p, "en-US").unwrap();
+        assert_eq!(en, "b<!-- Word table: not exported -->");
+        s.nota_editar(&p, &en.replacen('b', "d", 1), false).unwrap();
+        let es = s.nota_fonte(&p, "es-ES").unwrap();
+        assert_eq!(es, "d<!-- tabla de Word: no exportado -->");
+        s.nota_editar(&p, &es, false).unwrap();
+        let Some(Marca::Nota { texto, .. }) = s.objeto_em(&p) else { panic!() };
+        assert_eq!(texto, vec![Trecho::simples("d"), objeto.clone()]);
         s.nota_editar(&p, "c", false).unwrap();
         let Some(Marca::Nota { texto, .. }) = s.objeto_em(&p) else { panic!() };
         assert_eq!(texto, analisar("c"), "sem o marcador, a tabela sai (o usuário apagou)");
