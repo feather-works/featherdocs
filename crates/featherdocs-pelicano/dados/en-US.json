@@ -1327,5 +1327,22 @@
  "Posicione o cursor numa célula de tabela.": "Put the cursor in a table cell.",
  "Tabela original inválida": "Invalid original table",
  "Tabela remapeada inválida": "Invalid converted table",
- "Índice da célula inválido.": "Invalid cell position."
+ "Índice da célula inválido.": "Invalid cell position.",
+ "Tabelas mais práticas, .docx mais fiel e LaTeX ainda mais completo": "Handier tables, a more faithful .docx and even more complete LaTeX",
+ "Tabelas mais práticas": "Handier tables",
+ "Mesclar junta o texto das células; Copiar tabela como planilha leva ao FeatherSheet.": "Merging joins the cells' text; Copy table as spreadsheet takes it to FeatherSheet.",
+ "Notas e comentários do Word inteiros": "Word notes and comments kept whole",
+ "Tabela, imagem e link em nota, e links em comentários, voltam iguais no .docx.": "Tables, pictures and links in notes, and links in comments, come back the same.",
+ "LaTeX ainda mais completo": "Even more complete LaTeX",
+ "Glossários, siglas, xparse, siunitx, mhchem, beamer e centenas de comandos novos.": "Glossaries, acronyms, xparse, siunitx, mhchem, beamer and hundreds of new commands.",
+ "Rótulos na língua do documento": "Labels in the document's language",
+ "Figura, Tabela e Sumário saem em inglês ou espanhol, conforme o documento.": "Figure, Table and Contents come out in English or Spanish, as the document is.",
+ "Editar um comentário mantém o negrito, o itálico e os links do que não mudou.": "Editing a comment keeps the bold, italics and links of what did not change.",
+ "Colar do Excel ou do LibreOffice uma célula com várias linhas vira uma célula só.": "Pasting from Excel or LibreOffice a cell with several lines makes a single cell.",
+ "Os avisos de erro das tabelas aparecem na língua escolhida.": "Table error messages show in the chosen language.",
+ "No menu clássico, Formatar ganhou Aumentar/Diminuir fonte e Espaço antes/depois, e Referências ganhou o Estilo de citação.": "In the classic menu, Format gained Increase/Decrease font size and Space before/after, and References gained Citation style.",
+ "Marcadores e links internos acompanham o parágrafo quando dois parágrafos se juntam.": "Bookmarks and internal links follow the paragraph when two paragraphs are joined.",
+ "Texto curto de título e legenda (\\section[curto], \\caption[curta]) vai para o sumário e as listas, e volta pelo .docx.": "Short text of headings and captions (\\section[short], \\caption[short]) goes to the contents and the lists, and comes back through .docx.",
+ "Documentos LaTeX grandes, com milhares de figuras ou parágrafos longos, abrem e exportam bem mais rápido.": "Large LaTeX documents, with thousands of figures or long paragraphs, open and export much faster.",
+ "A IA (MCP) confere os argumentos antes de mexer no documento e diz o que aceita.": "The AI (MCP) checks the arguments before touching the document and says what it accepts."
 }

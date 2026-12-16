@@ -1327,5 +1327,22 @@
  "Posicione o cursor numa célula de tabela.": "Ponga el cursor en una celda de tabla.",
  "Tabela original inválida": "Tabla original no válida",
  "Tabela remapeada inválida": "Tabla convertida no válida",
- "Índice da célula inválido.": "Posición de celda no válida."
+ "Índice da célula inválido.": "Posición de celda no válida.",
+ "Tabelas mais práticas, .docx mais fiel e LaTeX ainda mais completo": "Tablas más prácticas, .docx más fiel y LaTeX aún más completo",
+ "Tabelas mais práticas": "Tablas más prácticas",
+ "Mesclar junta o texto das células; Copiar tabela como planilha leva ao FeatherSheet.": "Combinar junta el texto de las celdas; Copiar tabla como hoja la lleva a FeatherSheet.",
+ "Notas e comentários do Word inteiros": "Notas y comentarios de Word completos",
+ "Tabela, imagem e link em nota, e links em comentários, voltam iguais no .docx.": "Tablas, imágenes y enlaces en notas, y enlaces en comentarios, vuelven igual.",
+ "LaTeX ainda mais completo": "LaTeX aún más completo",
+ "Glossários, siglas, xparse, siunitx, mhchem, beamer e centenas de comandos novos.": "Glosarios, siglas, xparse, siunitx, mhchem, beamer y cientos de comandos nuevos.",
+ "Rótulos na língua do documento": "Rótulos en el idioma del documento",
+ "Figura, Tabela e Sumário saem em inglês ou espanhol, conforme o documento.": "Figura, Tabla e Índice salen en inglés o español, según el documento.",
+ "Editar um comentário mantém o negrito, o itálico e os links do que não mudou.": "Editar un comentario mantiene la negrita, la cursiva y los enlaces de lo que no cambió.",
+ "Colar do Excel ou do LibreOffice uma célula com várias linhas vira uma célula só.": "Pegar desde Excel o LibreOffice una celda con varias líneas crea una sola celda.",
+ "Os avisos de erro das tabelas aparecem na língua escolhida.": "Los avisos de error de las tablas aparecen en el idioma elegido.",
+ "No menu clássico, Formatar ganhou Aumentar/Diminuir fonte e Espaço antes/depois, e Referências ganhou o Estilo de citação.": "En el menú clásico, Formato ganó Aumentar/Reducir tamaño y Espacio antes/después, y Referencias ganó el Estilo de cita.",
+ "Marcadores e links internos acompanham o parágrafo quando dois parágrafos se juntam.": "Los marcadores y los enlaces internos siguen al párrafo cuando dos párrafos se unen.",
+ "Texto curto de título e legenda (\\section[curto], \\caption[curta]) vai para o sumário e as listas, e volta pelo .docx.": "El texto corto de títulos y leyendas (\\section[corto], \\caption[corta]) va al índice y a las listas, y vuelve por el .docx.",
+ "Documentos LaTeX grandes, com milhares de figuras ou parágrafos longos, abrem e exportam bem mais rápido.": "Los documentos LaTeX grandes, con miles de figuras o párrafos largos, se abren y exportan mucho más rápido.",
+ "A IA (MCP) confere os argumentos antes de mexer no documento e diz o que aceita.": "La IA (MCP) revisa los argumentos antes de tocar el documento y dice qué acepta."
 }

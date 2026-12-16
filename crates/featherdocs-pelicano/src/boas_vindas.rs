@@ -20,6 +20,28 @@ pub use feather_ui::novidades::Versao;
 /// Da mais nova para a mais antiga. A primeira é a desta compilação.
 pub const VERSOES: &[Versao] = &[
     Versao {
+        numero: "0.3.0",
+        data: "16/12/2026",
+        resumo: "Tabelas mais práticas, .docx mais fiel e LaTeX ainda mais completo",
+        ilustracao: Ilustracao::Atualizacao,
+        destaques: &[
+            ("table", "Tabelas mais práticas", "Mesclar junta o texto das células; Copiar tabela como planilha leva ao FeatherSheet."),
+            ("file-export", "Notas e comentários do Word inteiros", "Tabela, imagem e link em nota, e links em comentários, voltam iguais no .docx."),
+            ("code", "LaTeX ainda mais completo", "Glossários, siglas, xparse, siunitx, mhchem, beamer e centenas de comandos novos."),
+            ("world", "Rótulos na língua do documento", "Figura, Tabela e Sumário saem em inglês ou espanhol, conforme o documento."),
+        ],
+        tambem: &[
+            "Editar um comentário mantém o negrito, o itálico e os links do que não mudou.",
+            "Colar do Excel ou do LibreOffice uma célula com várias linhas vira uma célula só.",
+            "Os avisos de erro das tabelas aparecem na língua escolhida.",
+            "No menu clássico, Formatar ganhou Aumentar/Diminuir fonte e Espaço antes/depois, e Referências ganhou o Estilo de citação.",
+            "Marcadores e links internos acompanham o parágrafo quando dois parágrafos se juntam.",
+            "Texto curto de título e legenda (\\section[curto], \\caption[curta]) vai para o sumário e as listas, e volta pelo .docx.",
+            "Documentos LaTeX grandes, com milhares de figuras ou parágrafos longos, abrem e exportam bem mais rápido.",
+            "A IA (MCP) confere os argumentos antes de mexer no documento e diz o que aceita.",
+        ],
+    },
+    Versao {
         numero: "0.2.0",
         data: "30/11/2026",
         resumo: "Trabalhos em LaTeX e documentos do LibreOffice como no original",

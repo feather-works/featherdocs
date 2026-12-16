@@ -40,8 +40,9 @@ RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 ENV PATH=/root/.cargo/bin:$PATH
 IMG
   fi
-  "$motor" run --rm --memory 8g -v "$raiz":/src:z -v feathernotes-registro:/root/.cargo/registry -e CARGO_TARGET_DIR=/src/target/debian12 -w /src \
-    feathernotes-debian12 cargo build --release -j 6 --manifest-path crates/featherdocs-pelicano/Cargo.toml
+  # Metade do processador (pedido do usuário): 8 CPUs no contêiner e 4 jobs, ou o CARGO_BUILD_JOBS de quem chama.
+  "$motor" run --rm --memory 8g --cpus=8 -v "$raiz":/src:z -v feathernotes-registro:/root/.cargo/registry -e CARGO_TARGET_DIR=/src/target/debian12 -w /src \
+    feathernotes-debian12 cargo build --release -j "${CARGO_BUILD_JOBS:-4}" --manifest-path crates/featherdocs-pelicano/Cargo.toml
   bin="$raiz/target/debian12/release/featherdocs-pelicano"
 }
 
