@@ -1156,6 +1156,7 @@ fn respostas_arrow(c: &[Comentario]) -> Result<Vec<u8>, String> {
             ("autor", Arc::new(StringArray::from(r.iter().map(|x| x.1.autor.as_str()).collect::<Vec<_>>()))),
             ("quando", Arc::new(StringArray::from(r.iter().map(|x| x.1.quando.as_str()).collect::<Vec<_>>()))),
             ("texto", Arc::new(StringArray::from(r.iter().map(|x| x.1.texto.as_str()).collect::<Vec<_>>()))),
+            ("trechos", Arc::new(StringArray::from(r.iter().map(|x| if x.1.trechos.is_empty() { String::new() } else { serde_json::to_string(&x.1.trechos).unwrap_or_default() }).collect::<Vec<_>>()))),
         ],
         HashMap::new(),
     )
@@ -1174,7 +1175,9 @@ fn ler_comentarios(c: &Lida, r: Option<&Lida>) -> Result<Vec<Comentario>, String
         let (dono, autor, quando, texto) = (r.col::<UInt64Array>("comentario")?, r.col::<StringArray>("autor")?, r.col::<StringArray>("quando")?, r.col::<StringArray>("texto")?);
         for i in 0..r.linhas() {
             if let Some(c) = v.iter_mut().find(|c| c.id == dono.value(i)) {
-                c.respostas.push(Resposta { autor: autor.value(i).into(), quando: quando.value(i).into(), texto: texto.value(i).into() });
+                // A coluna dos trechos falta nos arquivos de antes dela.
+                let trechos = r.col::<StringArray>("trechos").ok().and_then(|a| serde_json::from_str(a.value(i)).ok()).unwrap_or_default();
+                c.respostas.push(Resposta { autor: autor.value(i).into(), quando: quando.value(i).into(), texto: texto.value(i).into(), trechos });
             }
         }
     }

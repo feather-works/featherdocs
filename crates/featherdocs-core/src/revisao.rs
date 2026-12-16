@@ -467,10 +467,10 @@ impl Sessao {
         let antes = self.doc.comentarios.clone();
         let c = self.comentario_mut(id)?;
         if let Some(t) = texto.filter(|t| !t.trim().is_empty()) {
-            c.texto = t.trim().to_string();
+            c.trocar_texto(t.trim());
         }
         if let Some(t) = resposta.filter(|t| !t.trim().is_empty()) {
-            c.respostas.push(Resposta { autor: r.autor.clone(), quando: r.quando.clone(), texto: t.trim().to_string() });
+            c.respostas.push(Resposta { autor: r.autor.clone(), quando: r.quando.clone(), texto: t.trim().to_string(), trechos: Vec::new() });
         }
         if let Some(v) = resolvido.filter(|v| *v != c.resolvido) {
             c.resolvido = v;
@@ -710,6 +710,24 @@ mod testes {
         s.proteger(false);
         s.inserir_texto("x");
         assert_eq!(marcado(&texto(&s, 0)), "abcx");
+    }
+
+    #[test]
+    fn editar_comentario_guarda_o_link_e_a_letra_do_que_nao_mudou() {
+        use crate::modelo::{Comentario, NEGRITO};
+        let link = |t: &str| Trecho { link: Some("http://exemplo.org/".into()), ..Trecho::simples(t) };
+        let mut c = Comentario { texto: "veja o site agora".into(), trechos: vec![Trecho::simples("veja "), link("o site"), Trecho { estilo: NEGRITO, ..Trecho::simples(" agora") }], ..Default::default() };
+        let antes = c.clone();
+        c.trocar_texto("veja o site agora");
+        assert_eq!(c, antes, "texto igual não mexe em nada");
+        c.trocar_texto("olhe o site agora");
+        assert_eq!(c.trechos, vec![Trecho::simples("olhe "), link("o site"), Trecho { estilo: NEGRITO, ..Trecho::simples(" agora") }]);
+        // Escrever dentro do link continua no link; escrever logo depois dele, não.
+        c.trocar_texto("olhe o novo site agora");
+        assert_eq!(c.trechos_validos().unwrap().iter().filter(|t| t.link.is_some()).map(|t| t.texto.as_str()).collect::<String>(), "o novo site");
+        c.trocar_texto("olhe o novo site, agora");
+        assert_eq!(c.trechos_validos().unwrap().iter().filter(|t| t.link.is_some()).map(|t| t.texto.as_str()).collect::<String>(), "o novo site");
+        assert_eq!(c.texto, "olhe o novo site, agora");
     }
 
     #[test]

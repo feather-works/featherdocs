@@ -355,13 +355,28 @@ pub struct RevisoesDoBloco {
 }
 
 /// Uma resposta num comentário.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Resposta {
     #[serde(default)]
     pub autor: String,
     #[serde(default)]
     pub quando: String,
     pub texto: String,
+    /// O texto com formatação e links, como o do [`Comentario`]; só vale enquanto for o `texto`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trechos: Vec<Trecho>,
+}
+
+impl Resposta {
+    /// Os trechos formatados, se ainda são o texto da resposta.
+    pub fn trechos_validos(&self) -> Option<&[Trecho]> {
+        trechos_que_valem(&self.texto, &self.trechos)
+    }
+}
+
+/// `trechos`, se não estão vazios e o texto deles é `texto`.
+fn trechos_que_valem<'a>(texto: &str, trechos: &'a [Trecho]) -> Option<&'a [Trecho]> {
+    (!trechos.is_empty() && trechos.iter().map(|t| t.texto.as_str()).collect::<String>() == texto).then_some(trechos)
 }
 
 /// Um comentário na margem, ligado a um trecho do texto pelas duas marcas `Marca::Comentario`.
@@ -395,7 +410,36 @@ pub struct Comentario {
 impl Comentario {
     /// Os trechos formatados, se ainda são o texto do comentário.
     pub fn trechos_validos(&self) -> Option<&[Trecho]> {
-        (!self.trechos.is_empty() && self.trechos.iter().map(|t| t.texto.as_str()).collect::<String>() == self.texto).then_some(self.trechos.as_slice())
+        trechos_que_valem(&self.texto, &self.trechos)
+    }
+
+    /// Troca o texto (editado na tela) guardando a formatação e os links do que não mudou: o começo
+    /// e o fim iguais ao texto de antes ficam com os trechos deles; o pedaço novo leva a letra do
+    /// caractere antes dele, e o link só quando a edição foi dentro do texto do link.
+    pub fn trocar_texto(&mut self, novo: &str) {
+        if novo == self.texto {
+            return;
+        }
+        if let Some(ts) = self.trechos_validos() {
+            let (a, b): (Vec<char>, Vec<char>) = (self.texto.chars().collect(), novo.chars().collect());
+            let pre = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+            let suf = a[pre..].iter().rev().zip(b[pre..].iter().rev()).take_while(|(x, y)| x == y).count();
+            let mut v = crate::texto::fatia(ts, 0, pre);
+            let antes = pre.checked_sub(1).and_then(|i| crate::texto::fatia(ts, i, i + 1).pop());
+            let depois = (suf > 0).then(|| crate::texto::fatia(ts, a.len() - suf, a.len() - suf + 1).pop()).flatten();
+            let meio: String = b[pre..b.len() - suf].iter().collect();
+            if !meio.is_empty() {
+                let base = antes.as_ref().or(depois.as_ref());
+                let link = antes.as_ref().and_then(|x| x.link.clone()).filter(|l| depois.as_ref().is_some_and(|d| d.link.as_ref() == Some(l)));
+                v.push(Trecho { estilo: base.map_or(0, |x| x.estilo), fmt: base.map(|x| x.fmt).unwrap_or_default(), link, ..Trecho::simples(&meio) });
+            }
+            v.extend(crate::texto::fatia(ts, a.len() - suf, a.len()));
+            crate::texto::normalizar(&mut v);
+            self.trechos = v;
+        } else {
+            self.trechos.clear();
+        }
+        self.texto = novo.to_string();
     }
 }
 

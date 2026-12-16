@@ -391,7 +391,7 @@ fn sugestoes_comentarios_e_protecao_voltam_pelo_word() {
         Trecho::simples(" dorme."),
     ];
     d.acrescentar(Conteudo::Paragrafo { texto: texto.clone() });
-    d.comentarios.push(Comentario { trechos: Vec::new(), iniciais: String::new(), id: 3, autor: "Ana".into(), quando: "06/10/2026".into(), texto: "Gato ou cão?".into(), resolvido: false, respostas: vec![Resposta { autor: "Bia".into(), quando: "07/10/2026".into(), texto: "Gato.".into() }], ..Default::default() });
+    d.comentarios.push(Comentario { trechos: Vec::new(), iniciais: String::new(), id: 3, autor: "Ana".into(), quando: "06/10/2026".into(), texto: "Gato ou cão?".into(), resolvido: false, respostas: vec![Resposta { autor: "Bia".into(), quando: "07/10/2026".into(), texto: "Gato.".into(), trechos: Vec::new() }], ..Default::default() });
     let volta = ler(&gravar(&d).unwrap()).unwrap();
     assert_eq!(volta.comentarios, d.comentarios);
     assert!(volta.extras.controlar_alteracoes && volta.extras.protegido);
@@ -1129,4 +1129,57 @@ fn comentario_com_link_volta_com_o_endereco() {
     let volta = ida_e_volta(&d);
     assert_eq!(volta.comentarios[0].texto, d.comentarios[0].texto);
     assert_eq!(links(&volta), links(&d));
+}
+
+/// A resposta do comentário (`w15:paraIdParent`) guarda o link dela, no .docx e no .fdoz.
+#[test]
+fn resposta_de_comentario_volta_com_o_link() {
+    let p = |id: &str, corpo: &str| format!("<w:p w14:paraId=\"{id}\">{corpo}</w:p>");
+    let w14 = "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\"";
+    let bytes = docx(&[
+        ("word/document.xml", &format!("<w:document {W}><w:body><w:p><w:commentRangeStart w:id=\"0\"/><w:r><w:t>Texto</w:t></w:r><w:commentRangeEnd w:id=\"0\"/><w:r><w:commentReference w:id=\"0\"/></w:r></w:p></w:body></w:document>")),
+        ("word/comments.xml", &format!("<w:comments {W} {w14}><w:comment w:id=\"0\" w:author=\"Ana\">{}</w:comment><w:comment w:id=\"1\" w:author=\"Bia\">{}</w:comment></w:comments>",
+            p("00000001", "<w:r><w:t>Fonte?</w:t></w:r>"),
+            p("00000002", "<w:r><w:t xml:space=\"preserve\">está </w:t></w:r><w:hyperlink r:id=\"rId1\"><w:r><w:t>aqui</w:t></w:r></w:hyperlink>"))),
+        ("word/commentsExtended.xml", &format!("<w15:commentsEx {w14}><w15:commentEx w15:paraId=\"00000001\" w15:done=\"0\"/><w15:commentEx w15:paraId=\"00000002\" w15:paraIdParent=\"00000001\" w15:done=\"0\"/></w15:commentsEx>")),
+        ("word/_rels/comments.xml.rels", "<Relationships><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"http://exemplo.org/\" TargetMode=\"External\"/></Relationships>"),
+    ]);
+    let links = |d: &Documento| d.comentarios[0].respostas[0].trechos.iter().filter_map(|t| t.link.clone().map(|l| (t.texto.clone(), l))).collect::<Vec<_>>();
+    let d = ler(&bytes).unwrap();
+    assert_eq!(d.comentarios.len(), 1);
+    assert_eq!(d.comentarios[0].respostas[0].texto, "está aqui");
+    assert_eq!(links(&d), vec![("aqui".to_string(), "http://exemplo.org/".to_string())]);
+    let volta = ida_e_volta(&d);
+    assert_eq!(links(&volta), links(&d));
+    let fdoz = crate::fdoz::ler(&crate::fdoz::gravar(&volta).unwrap()).unwrap();
+    assert_eq!(links(&fdoz), links(&d));
+}
+
+/// A imagem solta do texto (`wp:anchor`) dentro da nota também volta, com a posição flutuante.
+#[test]
+fn imagem_ancorada_na_nota_volta() {
+    let wp = "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"";
+    let ancora = "<w:p><w:r><w:t>com figura</w:t></w:r><w:r><w:drawing><wp:anchor behindDoc=\"0\" distT=\"0\" distB=\"0\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" relativeHeight=\"1\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"914400\" cy=\"914400\"/><wp:wrapSquare wrapText=\"bothSides\"/><wp:docPr id=\"1\" name=\"x\"/><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:blipFill><a:blip r:embed=\"rId2\"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>";
+    let bytes = docx(&[
+        ("word/document.xml", &format!("<w:document {W}><w:body><w:p><w:r><w:t>Texto</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p></w:body></w:document>")),
+        ("word/footnotes.xml", &format!("<w:footnotes {W} {wp}><w:footnote w:id=\"1\">{ancora}</w:footnote></w:footnotes>")),
+        ("word/_rels/footnotes.xml.rels", "<Relationships><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/n.png\"/></Relationships>"),
+        ("word/media/n.png", "PNG"),
+    ]);
+    let da_nota = |d: &Documento| {
+        let Conteudo::Paragrafo { texto } = &d.blocos[0].conteudo else { panic!() };
+        let Some(Marca::Nota { texto, .. }) = texto.iter().find_map(|t| t.marca.as_deref()).cloned() else { panic!() };
+        let imagens: Vec<_> = texto.iter().filter_map(|t| match t.marca.as_deref() {
+            Some(Marca::ObjetoWord { blocos, .. }) => blocos.iter().find_map(|b| match &b.conteudo { Conteudo::Imagem { origem, .. } => Some((origem.clone(), b.imagem.flutuante.is_some())), _ => None }),
+            Some(Marca::Imagem { origem, .. }) => Some((origem.clone(), false)),
+            _ => None,
+        }).collect();
+        (texto_puro(&texto), imagens)
+    };
+    let d = ler(&bytes).unwrap();
+    let primeira = da_nota(&d);
+    eprintln!("ANCORA {primeira:?}");
+    assert_eq!(primeira.1.len(), 1, "a imagem ancorada da nota sumiu: {primeira:?}");
+    assert!(primeira.1[0].0.starts_with("data:image/png"));
+    assert_eq!(da_nota(&ida_e_volta(&d)), primeira);
 }

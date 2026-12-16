@@ -109,7 +109,7 @@ pub(crate) fn gravar(comentarios: &[Comentario]) -> (String, String, Vec<(String
         let _ = write!(x, "<w15:commentEx w15:paraId=\"{:08X}\" w15:done=\"{feito}\"/>", com.id);
         for (k, r) in com.respostas.iter().enumerate() {
             let id = id_da_resposta(com.id, k);
-            um(&mut c, id, &r.autor, "", &r.quando, &r.texto, None, id, &mut links);
+            um(&mut c, id, &r.autor, "", &r.quando, &r.texto, r.trechos_validos(), id, &mut links);
             let _ = write!(x, "<w15:commentEx w15:paraId=\"{id:08X}\" w15:paraIdParent=\"{:08X}\" w15:done=\"{feito}\"/>", com.id);
         }
     }
@@ -247,7 +247,7 @@ pub(crate) fn ler(comments: &[u8], extended: Option<&[u8]>, rels: &HashMap<Strin
             let iniciais = if l.iniciais == iniciais_do_nome(&l.autor) { String::new() } else { l.iniciais };
             principais.push(Comentario { trechos: l.trechos, iniciais, id: l.id, autor: l.autor, quando: l.quando, texto: l.texto, resolvido: feito, respostas: Vec::new(), ..Default::default() });
         } else {
-            pai_de.push((pai, Resposta { autor: l.autor, quando: l.quando, texto: l.texto }, l.id));
+            pai_de.push((pai, Resposta { autor: l.autor, quando: l.quando, texto: l.texto, trechos: l.trechos }, l.id));
         }
     }
     let mut respostas = Vec::new();
@@ -267,7 +267,7 @@ mod testes {
     #[test]
     fn comentarios_com_respostas_e_resolvido_vao_e_voltam() {
         let c = vec![
-            Comentario { trechos: Vec::new(), iniciais: String::new(), id: 1, autor: "Ana Lima".into(), quando: "06/10/2026".into(), texto: "Veja <isto> & aquilo\nsegundo parágrafo\u{c}".into(), resolvido: true, respostas: vec![Resposta { autor: "Bia".into(), quando: "07/10/2026".into(), texto: "Visto".into() }], ..Default::default() },
+            Comentario { trechos: Vec::new(), iniciais: String::new(), id: 1, autor: "Ana Lima".into(), quando: "06/10/2026".into(), texto: "Veja <isto> & aquilo\nsegundo parágrafo\u{c}".into(), resolvido: true, respostas: vec![Resposta { autor: "Bia".into(), quando: "07/10/2026".into(), texto: "Visto".into(), trechos: Vec::new() }], ..Default::default() },
             Comentario { trechos: Vec::new(), iniciais: String::new(), id: 2, autor: "Bia".into(), quando: String::new(), texto: "Outro".into(), resolvido: false, respostas: Vec::new(), ..Default::default() },
         ];
         let (xml, ext, _) = gravar(&c);
