@@ -331,6 +331,16 @@ pub fn rotulo_no_idioma(idioma: &str, pt: &str) -> Option<&'static str> {
     }
 }
 
+/// O título das referências na língua do documento: com capítulos (as classes `book` e `report`), o
+/// `babel` escreve "Bibliography"/"Bibliografía"; sem eles, "References"/"Referencias". `None` em português.
+pub fn rotulo_das_referencias(idioma: &str, capitulos: bool) -> Option<&'static str> {
+    match (idioma.get(..2), capitulos) {
+        (Some("en"), true) => Some("Bibliography"),
+        (Some("es"), true) => Some("Bibliografía"),
+        _ => rotulo_no_idioma(idioma, "Referências"),
+    }
+}
+
 pub fn letra(mut n: u32) -> String {
     let mut s = String::new();
     while n > 0 {
@@ -631,6 +641,11 @@ mod testes {
         assert_eq!(rotulo_no_idioma("", "Figura"), None, "português: a da interface");
         assert_eq!(rotulo_no_idioma("fr-FR", "Figura"), None);
         assert_eq!(rotulo_no_idioma("en-US", "Outra"), None);
+        assert_eq!(rotulo_das_referencias("en-US", true), Some("Bibliography"));
+        assert_eq!(rotulo_das_referencias("en-US", false), Some("References"));
+        assert_eq!(rotulo_das_referencias("es-ES", true), Some("Bibliografía"));
+        assert_eq!(rotulo_das_referencias("es-ES", false), Some("Referencias"));
+        assert_eq!(rotulo_das_referencias("", true), None);
     }
 
     use super::*;

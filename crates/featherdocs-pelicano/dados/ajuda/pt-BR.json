@@ -89,7 +89,7 @@
           "O formato do FeatherDocs é o .fdoz. Ele também abre Markdown (.md), LaTeX (.tex) e Word (.docx).",
           "• Arquivo → Salvar (Ctrl+S) e Salvar como (Ctrl+Shift+S) gravam em .fdoz. No navegador, o arquivo é baixado.",
           "• Arquivo → Exportar grava Markdown ou LaTeX.",
-          "• LaTeX em inglês ou espanhol (o babel): as legendas, o sumário, as listas e as referências cruzadas saem nessa língua (Figure, Tabla). A legenda e o título curtos (\\caption[curta]{…}, \\section[curto]{…}) vão para a lista de figuras e para o sumário.",
+          "• LaTeX em inglês ou espanhol (o babel): as legendas, o sumário, as listas e as referências cruzadas saem nessa língua (Figure, Tabla). A legenda e o título curtos (\\caption[curta]{…}, \\section[curto]{…}) vão para a lista de figuras e para o sumário. No .docx gravado, o Word recebe os mesmos rótulos e o texto curto (campos TC), e o F9 dele mantém tudo.",
           "• O título da janela mostra um ponto (•) quando há mudanças não salvas; o rodapé diz \"Salvo\" ou \"Não salvo\".",
           "• Arquivos → Imprimir (Ctrl+P) mostra à esquerda como cada folha vai sair, já com a marca d'água; à direita ficam a impressora, as cópias e as páginas. Ctrl+Shift+P exporta o PDF.",
           "• Ao reabrir um documento, o cursor volta ao parágrafo onde você parou.",

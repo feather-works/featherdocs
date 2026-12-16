@@ -102,6 +102,71 @@ fn sem_ids(d: &Documento) -> Vec<(Conteudo, Atrib)> {
     d.blocos.iter().map(|b: &Bloco| (b.conteudo.clone(), b.atrib)).collect()
 }
 
+/// O `word/document.xml` do .docx gravado.
+fn xml_do_documento(d: &Documento) -> String {
+    let bytes = gravar(d).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap().by_name("word/document.xml").unwrap(), &mut xml).unwrap();
+    xml
+}
+
+fn listas(d: &Documento) -> Vec<u8> {
+    d.blocos.iter().filter_map(|b| match b.conteudo { Conteudo::Sumario { lista, .. } => Some(lista), _ => None }).collect()
+}
+
+#[test]
+fn rotulos_da_legenda_e_das_listas_na_lingua_do_documento() {
+    for (idioma, figura, tabela, titulo) in [("en-US", "Figure", "Table", "List of Figures"), ("es-ES", "Figura", "Tabla", "Índice de figuras")] {
+        let mut d = Documento::vazio();
+        d.extras.documento.idioma = idioma.into();
+        d.acrescentar(Conteudo::Sumario { niveis: 3, sem_numeros: false, sem_pontilhado: false, lista: 1, latex: false });
+        d.acrescentar(Conteudo::Sumario { niveis: 3, sem_numeros: false, sem_pontilhado: false, lista: 2, latex: false });
+        d.acrescentar(Conteudo::Paragrafo { texto: analisar("Vista") });
+        d.blocos[2].atrib.legenda = 1;
+        d.acrescentar(Conteudo::Paragrafo { texto: analisar("Dados") });
+        d.blocos[3].atrib.legenda = 2;
+        let xml = xml_do_documento(&d);
+        for esperado in [format!("SEQ {figura} "), format!("SEQ {tabela} "), format!("\\c &quot;{figura}&quot;"), format!("\\c &quot;{tabela}&quot;"), titulo.to_string()] {
+            assert!(xml.contains(&esperado), "{idioma}: falta {esperado}");
+        }
+        let v = ida_e_volta(&d);
+        assert_eq!(v.extras.documento.idioma, idioma);
+        assert_eq!(listas(&v), [1, 2], "{idioma}");
+        let legendas: Vec<(u8, String)> = v.blocos.iter().filter(|b| b.atrib.legenda > 0).map(|b| (b.atrib.legenda, texto_puro(b.conteudo.textos()[0]))).collect();
+        assert_eq!(legendas, [(1, "Vista".to_string()), (2, "Dados".to_string())], "{idioma}");
+    }
+}
+
+#[test]
+fn sumario_e_lista_com_texto_curto_saem_dos_campos_tc() {
+    let mut d = Documento::vazio();
+    d.acrescentar(Conteudo::sumario(3));
+    d.acrescentar(Conteudo::Sumario { niveis: 3, sem_numeros: false, sem_pontilhado: false, lista: 1, latex: false });
+    d.acrescentar(Conteudo::Sumario { niveis: 3, sem_numeros: false, sem_pontilhado: false, lista: 2, latex: false });
+    d.acrescentar(Conteudo::Titulo { nivel: 1, texto: analisar("Introdução longa") });
+    d.blocos[3].curto = "Introdução".into();
+    d.acrescentar(Conteudo::Titulo { nivel: 2, texto: analisar("Sem curto") });
+    d.acrescentar(Conteudo::Paragrafo { texto: analisar("Legenda longa") });
+    d.blocos[5].atrib.legenda = 1;
+    d.blocos[5].curto = "Curta".into();
+    d.acrescentar(Conteudo::Paragrafo { texto: analisar("Outra figura") });
+    d.blocos[6].atrib.legenda = 1;
+    d.acrescentar(Conteudo::Paragrafo { texto: analisar("Tabela sem curto") });
+    d.blocos[7].atrib.legenda = 2;
+    d.acrescentar(Conteudo::Paragrafo { texto: analisar("Tópico") });
+    d.blocos[8].atrib.mais.nivel_topico = 3;
+    let xml = xml_do_documento(&d);
+    // O sumário e a lista de figuras saem dos `TC` (o F9 do Word mantém o texto curto); a de tabelas, do `SEQ`.
+    for esperado in ["TOC \\f C \\l &quot;1-3&quot; \\h \\z", "TOC \\h \\z \\f F", "TOC \\h \\z \\c &quot;Tabela&quot;", "TC \"Introdução\" \\f C \\l 1", "TC \"Sem curto\" \\f C \\l 2", "TC \"Figura 1 – Curta\" \\f F", "TC \"Figura 2 – Outra figura\" \\f F", "TC \"Tópico\" \\f C \\l 3"] {
+        assert!(xml.contains(esperado), "falta {esperado}");
+    }
+    assert!(!xml.contains("\\f T"), "nenhuma tabela tem texto curto");
+    let v = ida_e_volta(&d);
+    assert_eq!(listas(&v), [0, 1, 2]);
+    let curtos: Vec<&str> = v.blocos.iter().map(|b| b.curto.as_str()).collect();
+    assert_eq!(curtos, ["", "", "", "Introdução", "", "Curta", "", "", ""]);
+}
+
 #[test]
 fn texto_curto_volta_no_campo_tc() {
     let mut d = Documento::vazio();

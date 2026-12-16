@@ -297,6 +297,9 @@ struct Gravador<'a> {
     /// Os `w:id` dos indicadores já gravados.
     indicadores: u32,
     legendas: Vec<u32>,
+    /// O sumário (0), a lista de figuras (1) e a de tabelas (2) saem dos campos `TC`: algum título ou
+    /// legenda daquele tipo tem texto curto (com `\o`/`\c` o F9 do Word voltaria ao texto longo).
+    tc: [bool; 3],
     /// O XML de cada nota de rodapé (0) e de fim (1), na ordem: o `w:id` é a posição + 1.
     notas: [Vec<String>; 2],
     /// Quantas sugestões já foram (o `w:id` de cada `w:ins`/`w:del`).
@@ -305,7 +308,59 @@ struct Gravador<'a> {
 
 impl<'a> Gravador<'a> {
     fn novo(doc: &'a Documento) -> Self {
-        Self { doc, rels: Vec::new(), sacola: Vec::new(), controles: 0, midias: Vec::new(), nums: Vec::new(), em_uso: [None; TIPOS_DE_LISTA.len()], em_uso_word: HashMap::new(), anterior_item: false, figuras: 0, indicadores: 0, legendas: Vec::new(), notas: [Vec::new(), Vec::new()], revisoes: 0, sumario_gravado: false }
+        Self { doc, rels: Vec::new(), sacola: Vec::new(), controles: 0, midias: Vec::new(), nums: Vec::new(), em_uso: [None; TIPOS_DE_LISTA.len()], em_uso_word: HashMap::new(), anterior_item: false, figuras: 0, indicadores: 0, legendas: Vec::new(), tc: campos_tc(doc), notas: [Vec::new(), Vec::new()], revisoes: 0, sumario_gravado: false }
+    }
+
+    /// A palavra da legenda `i` (figura, tabela, equação e depois os rótulos próprios do documento),
+    /// na língua do documento: o `SEQ` e o `TOC \c` do Word são por esse nome.
+    fn rotulo(&self, i: usize) -> &'a str {
+        let idioma = self.doc.extras.documento.idioma.as_str();
+        ROTULOS_LEGENDA.get(i).map(|pt| featherdocs_core::paginacao::rotulo_no_idioma(idioma, pt).unwrap_or(pt))
+            .or_else(|| self.doc.estilos.legendas.get(i - 3).map(String::as_str)).unwrap_or(ROTULOS_LEGENDA[0])
+    }
+
+    /// O título e a instrução do campo `TOC` do sumário (lista 0) ou da lista de figuras ou de tabelas.
+    fn instrucao_do_sumario(&self, niveis: u8, sem_numeros: bool, lista: u8) -> (String, String) {
+        let idioma = self.doc.extras.documento.idioma.as_str();
+        let nome = |pt: &'static str| featherdocs_core::paginacao::rotulo_no_idioma(idioma, pt).unwrap_or(pt).to_string();
+        let niveis = niveis.clamp(1, 9);
+        let (titulo, instr) = match lista {
+            1 | 2 => {
+                let k = usize::from(lista);
+                let fonte = if self.tc[k] { format!("\\f {}", ["F", "T"][k - 1]) } else { format!("\\c \"{}\"", self.rotulo(k - 1)) };
+                (nome(["Lista de figuras", "Lista de tabelas"][k - 1]), format!("TOC \\h \\z {fonte}"))
+            }
+            _ if self.tc[0] => (nome("Sumário"), format!("TOC \\f C \\l \"1-{niveis}\" \\h \\z")),
+            _ => (nome("Sumário"), format!("TOC \\o \"1-{niveis}\" \\h \\z \\u")),
+        };
+        (titulo, if sem_numeros { format!("{instr} \\n") } else { instr })
+    }
+
+    /// O campo `TC` do bloco (a entrada dele no sumário ou na lista, com o texto curto), quando o
+    /// sumário ou a lista daquele tipo é montado por `TC`; senão, só o do texto curto que veio do Word.
+    fn campo_tc(&mut self, b: &Bloco) -> Option<String> {
+        let texto_ou_curto = |t: &[Trecho]| if b.curto.is_empty() { featherdocs_core::inline::texto_puro(t) } else { b.curto.clone() };
+        // A figura do LaTeX com a legenda embaixo também conta na numeração das figuras.
+        let imagem_numerada = matches!(&b.conteudo, Conteudo::Imagem { legenda, .. } if !b.latex.is_empty() && !legenda.is_empty());
+        if imagem_numerada {
+            if self.legendas.is_empty() {
+                self.legendas.push(0);
+            }
+            self.legendas[0] += 1;
+        }
+        let (texto, opcoes) = match &b.conteudo {
+            Conteudo::Titulo { nivel, texto } if self.tc[0] => (texto_ou_curto(texto), format!("\\f C \\l {nivel}")),
+            // O parágrafo com nível de tópico também entra no sumário (como em `texto_do_titulo`).
+            Conteudo::Paragrafo { texto } if self.tc[0] && b.atrib.legenda == 0 && (1..=6).contains(&b.atrib.mais.nivel_topico) => (texto_ou_curto(texto), format!("\\f C \\l {}", b.atrib.mais.nivel_topico)),
+            Conteudo::Paragrafo { texto } if matches!(b.atrib.legenda, 1 | 2) && self.tc[usize::from(b.atrib.legenda)] => {
+                let i = usize::from(b.atrib.legenda) - 1;
+                (format!("{} {} – {}", self.rotulo(i), self.legendas.get(i).copied().unwrap_or(0), texto_ou_curto(texto)), format!("\\f {}", ["F", "T"][i]))
+            }
+            Conteudo::Imagem { legenda, .. } if imagem_numerada && self.tc[1] => (format!("{} {} – {}", self.rotulo(0), self.legendas[0], texto_ou_curto(legenda)), "\\f F".to_string()),
+            _ if !b.curto.is_empty() => (b.curto.clone(), "\\l 1".to_string()),
+            _ => return None,
+        };
+        Some(format!("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TC \"{}\" {opcoes} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>", esc(&texto.replace('"', "\\\""))))
     }
 
     /// Uma relação do documento; `tipo` é o fim do `Type` padrão (`image`) ou o `Type` inteiro.
@@ -400,13 +455,9 @@ impl<'a> Gravador<'a> {
 
     fn bloco(&mut self, b: &Bloco) -> String {
         let s = self.bloco_sem_curto(b);
-        if b.curto.is_empty() {
-            return s;
-        }
         // O texto curto do sumário e das listas é o campo `TC` do Word, no fim do parágrafo (do título
         // ou da legenda, que na imagem é o último).
-        let nivel = if let Conteudo::Titulo { nivel, .. } = b.conteudo { nivel } else { 1 };
-        let tc = format!("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TC \"{}\" \\l {nivel} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>", esc(&b.curto.replace('"', "\\\"")));
+        let Some(tc) = self.campo_tc(b) else { return s };
         match s.rfind("</w:p>") {
             Some(i) => format!("{}{tc}{}", &s[..i], &s[i..]),
             None => s,
@@ -435,7 +486,8 @@ impl<'a> Gravador<'a> {
             Conteudo::Sumario { niveis, sem_numeros, lista, .. } => {
                 // As entradas guardadas do Word vão no primeiro sumário, como o resultado do campo.
                 let entradas = if *lista == 0 && !std::mem::replace(&mut self.sumario_gravado, true) { self.doc.extras.documento.entradas_sumario.as_slice() } else { &[] };
-                sumario_xml(*niveis, *sem_numeros, *lista, entradas)
+                let (titulo, instr) = self.instrucao_do_sumario(*niveis, *sem_numeros, *lista);
+                sumario_xml(&titulo, &instr, entradas)
             }
             Conteudo::Regua => "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr></w:p>".into(),
             Conteudo::QuebraDePagina => "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>".into(),
@@ -518,7 +570,7 @@ impl<'a> Gravador<'a> {
     fn legenda(&mut self, b: &Bloco, texto: &[Trecho]) -> String {
         let i = usize::from(b.atrib.legenda.max(1)) - 1;
         // Figura, tabela, equação e, depois delas, os rótulos próprios do documento (`Estilos::legendas`).
-        let rotulo = ROTULOS_LEGENDA.get(i).copied().or_else(|| self.doc.estilos.legendas.get(i - 3).map(String::as_str)).unwrap_or(ROTULOS_LEGENDA[0]);
+        let rotulo = self.rotulo(i);
         if self.legendas.len() <= i {
             self.legendas.resize(i + 1, 0);
         }
@@ -1153,20 +1205,28 @@ fn lista_em_campo_xml(instr: &str, titulo: &str, paragrafos: &[(String, String)]
     s
 }
 
+/// Quais listas saem dos campos `TC` (ver `Gravador::tc`): o sumário, a de figuras e a de tabelas.
+fn campos_tc(doc: &Documento) -> [bool; 3] {
+    let mut tc = [false; 3];
+    for b in doc.blocos.iter().filter(|b| !b.curto.is_empty()) {
+        match b.conteudo {
+            Conteudo::Titulo { .. } => tc[0] = true,
+            Conteudo::Paragrafo { .. } if matches!(b.atrib.legenda, 1 | 2) => tc[usize::from(b.atrib.legenda)] = true,
+            Conteudo::Imagem { .. } if !b.latex.is_empty() => tc[1] = true,
+            _ => {}
+        }
+    }
+    tc
+}
+
 /// `entradas` = o resultado guardado do campo (nível, texto, página); vazio = o aviso para atualizar.
-fn sumario_xml(niveis: u8, sem_numeros: bool, lista: u8, entradas: &[(u8, String, String)]) -> String {
-    let (titulo, instr) = match lista {
-        1 => ("Lista de figuras", format!("TOC \\h \\z \\c \"{}\"", ROTULOS_LEGENDA[0])),
-        2 => ("Lista de tabelas", format!("TOC \\h \\z \\c \"{}\"", ROTULOS_LEGENDA[1])),
-        _ => ("Sumário", format!("TOC \\o \"1-{}\" \\h \\z \\u", niveis.clamp(1, 9))),
-    };
-    let instr = if sem_numeros { format!("{instr} \\n") } else { instr };
+fn sumario_xml(titulo: &str, instr: &str, entradas: &[(u8, String, String)]) -> String {
     if !entradas.is_empty() {
         let mut s = format!("<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r>{}</w:r></w:p>", t(titulo));
         for (k, (nivel, texto, pagina)) in entradas.iter().enumerate() {
             let _ = write!(s, "<w:p><w:pPr><w:pStyle w:val=\"TOC{}\"/></w:pPr>", nivel.clamp(&1, &9));
             if k == 0 {
-                let _ = write!(s, "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>", esc(&instr));
+                let _ = write!(s, "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>", esc(instr));
             }
             let _ = write!(s, "<w:r>{}</w:r><w:r><w:tab/></w:r><w:r>{}</w:r></w:p>", t(texto), t(pagina));
         }
@@ -1176,7 +1236,7 @@ fn sumario_xml(niveis: u8, sem_numeros: bool, lista: u8, entradas: &[(u8, String
     format!(
         "<w:p><w:pPr><w:pStyle w:val=\"TOCHeading\"/></w:pPr><w:r>{}</w:r></w:p><w:p><w:fldSimple w:instr=\" {} \"><w:r>{}</w:r></w:fldSimple></w:p>",
         t(titulo),
-        esc(&instr),
+        esc(instr),
         t("Atualize o campo (F9) para montar o sumário.")
     )
 }

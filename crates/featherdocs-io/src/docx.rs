@@ -2143,12 +2143,7 @@ impl Leitor {
             }
             Some("SEQ") => {
                 let rotulo = palavras.get(1).copied().unwrap_or("").trim_matches('"').to_lowercase();
-                let tipo = ROTULOS_LEGENDA.iter().position(|r| r.to_lowercase() == rotulo).or(match rotulo.as_str() {
-                    "figure" => Some(0),
-                    "table" => Some(1),
-                    "equation" => Some(2),
-                    _ => None,
-                });
+                let tipo = tipo_de_legenda(&rotulo);
                 // O rótulo próprio (`SEQ Quadro`) entra na lista do documento: legenda 4 em diante.
                 let original = palavras.get(1).copied().unwrap_or("").trim_matches('"').to_string();
                 let proprio = (tipo.is_none() && !original.is_empty()).then(|| match self.legendas.iter().position(|r| r.to_lowercase() == rotulo) {
@@ -2254,7 +2249,7 @@ impl Leitor {
                 let instr = std::mem::take(&mut self.campo.instr);
                 // O `TC` no título ou na legenda é o texto curto dele; noutro parágrafo (a entrada solta
                 // do sumário do Word) continua campo guardado, com as opções.
-                let de_titulo_ou_legenda = self.par.as_ref().and_then(|p| p.estilo.as_deref()).is_some_and(|id| matches!(id, "Caption" | "FDLegendaImagem") || self.estilos.get(id).is_some_and(|e| e.nivel.is_some()));
+                let de_titulo_ou_legenda = self.par.as_ref().is_some_and(|p| (1..=6).contains(&p.atrib.mais.nivel_topico) || p.estilo.as_deref().is_some_and(|id| matches!(id, "Caption" | "FDLegendaImagem") || self.estilos.get(id).is_some_and(|e| e.nivel.is_some())));
                 if let Some(curto) = texto_do_tc(&instr).filter(|_| de_titulo_ou_legenda) {
                     self.com_par(|p| p.curto = curto);
                 } else if !instr.trim().is_empty() && !self.campo_objeto(&instr) {
@@ -2771,7 +2766,7 @@ impl Leitor {
         let alvo = if p.estilo.as_deref() == Some("FDLegendaImagem") { antes.checked_sub(1) } else { Some(antes) };
         self.emitir_blocos(p);
         if let Some(b) = alvo.and_then(|i| self.doc.blocos.get_mut(i)).filter(|_| !curto.is_empty()) {
-            b.curto = curto;
+            b.curto = curto_do_tc(b, curto);
         }
         if revisao != Default::default() {
             if let Some(b) = self.doc.blocos.get_mut(antes) {
@@ -2963,10 +2958,13 @@ impl Leitor {
 /// O sumário de uma instrução `TOC`: `\o "1-3"` (níveis), `\c "Figura"` (lista de figuras), `\n` (sem números).
 fn sumario_de(instr: &str) -> Conteudo {
     let niveis = instr.split("\\o").nth(1).and_then(|r| r.trim().trim_start_matches('"').split(['-', '"']).nth(1)).and_then(|n| n.trim().parse::<u8>().ok()).unwrap_or(3).clamp(1, 6);
-    let rotulo = instr.split("\\c").nth(1).map(|r| r.trim().trim_start_matches('"').split('"').next().unwrap_or("").to_lowercase());
-    let lista = match rotulo.as_deref() {
-        Some(r) if r == ROTULOS_LEGENDA[0].to_lowercase() || r == "figure" => 1,
-        Some(r) if r == ROTULOS_LEGENDA[1].to_lowercase() || r == "table" => 2,
+    // Montado pelos campos `TC` (`\\f F`, `\\f T`, `\\f C \\l "1-3"`): os níveis vêm do `\\l`.
+    let niveis = if instr.contains("\\o") { niveis } else { instr.split("\\l").nth(1).and_then(|r| r.trim().trim_start_matches('"').split(['-', '"']).nth(1)).and_then(|n| n.trim().parse::<u8>().ok()).unwrap_or(niveis).clamp(1, 6) };
+    let rotulo = instr.split("\\c").nth(1).map(|r| r.trim().trim_start_matches('"').split('"').next().unwrap_or("").to_string());
+    let lista = match (rotulo.as_deref().and_then(tipo_de_legenda), instr.split("\\f").nth(1).and_then(|r| r.split_whitespace().next())) {
+        (Some(t @ (0 | 1)), _) => t as u8 + 1,
+        (_, Some("F")) => 1,
+        (_, Some("T")) => 2,
         _ => 0,
     };
     let sem_numeros = instr.split_whitespace().any(|p| p == "\\n");
@@ -2992,4 +2990,27 @@ fn texto_do_tc(instr: &str) -> Option<String> {
         }
     }
     Some(texto)
+}
+
+/// A legenda pelo nome do `SEQ` ou do `TOC \\c` ("Figura", "Figure", "Tabla"…): 0 figura, 1 tabela, 2 equação.
+fn tipo_de_legenda(rotulo: &str) -> Option<usize> {
+    use featherdocs_core::paginacao::rotulo_no_idioma;
+    let r = rotulo.to_lowercase();
+    ROTULOS_LEGENDA.iter().position(|pt| [Some(*pt), rotulo_no_idioma("en", pt), rotulo_no_idioma("es", pt)].into_iter().flatten().any(|x| x.to_lowercase() == r))
+}
+
+/// O texto curto do `TC` do bloco: sem o "Figura 1 – " que o `TC` da lista leva na frente, e vazio
+/// quando é o próprio texto (o `TC` que só repete o título para o sumário montado por `TC`).
+fn curto_do_tc(b: &featherdocs_core::modelo::Bloco, tc: String) -> String {
+    use featherdocs_core::inline::texto_puro;
+    let (texto, legenda) = match &b.conteudo {
+        Conteudo::Imagem { legenda, .. } => (texto_puro(legenda), true),
+        c => (c.textos().first().map(|t| texto_puro(t)).unwrap_or_default(), b.atrib.legenda > 0),
+    };
+    let numerado = |a: &str| a.rsplit_once(' ').is_some_and(|(_, n)| n.parse::<u32>().is_ok());
+    let curto = match tc.split_once(" – ") {
+        Some((a, resto)) if legenda && numerado(a) => resto.to_string(),
+        _ => tc,
+    };
+    if curto == texto.trim() { String::new() } else { curto }
 }

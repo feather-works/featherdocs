@@ -910,6 +910,7 @@ impl App {
         // Os rótulos que o motor escreve no documento: na língua dele quando é inglês ou espanhol (o
         // `babel` do LaTeX), senão na da interface (só repagina se mudarem).
         let idioma = self.sessao.documento().extras.documento.idioma.clone();
+        let capitulos = self.sessao.documento().estilos.numeracao == featherdocs_core::modelo::Numeracao::Capitulo;
         let r = |pt: &'static str| rotulo_do_documento(&idioma, pt);
         let so_do_documento = |pt: &str| featherdocs_core::paginacao::rotulo_no_idioma(&idioma, pt).unwrap_or_default().to_string();
         let contexto = featherdocs_core::objetos::ContextoExterno {
@@ -917,7 +918,7 @@ impl App {
             arquivo: self.caminho.as_ref().and_then(|c| c.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned()),
             // Estes ficam em português fora do inglês e do espanhol do documento, como antes.
             notas: so_do_documento("Notas"),
-            referencias: so_do_documento("Referências"),
+            referencias: featherdocs_core::paginacao::rotulo_das_referencias(&idioma, capitulos).unwrap_or_default().to_string(),
             indice: so_do_documento("Índice"),
             ..Default::default()
         };

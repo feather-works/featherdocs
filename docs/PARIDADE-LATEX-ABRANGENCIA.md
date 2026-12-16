@@ -77,7 +77,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\part{…}` | Divisão de nível acima de capítulo | faz - vira título de divisão centrado e sem número | `latex.rs:1443` (DIVISOES não tem part) |
 | `\chapter{…}`, `\section{…}`, `\subsection{…}`, `\subsubsection{…}`, `\paragraph{…}`, `\subparagraph{…}` | Divisões | faz | `latex.rs:1443` (DIVISOES), `latex.rs:1797` (divisao) |
 | `\section*{…}` (sem número) | Título sem numeração | faz | `latex.rs:226` (numerar_como_o_fonte) |
-| `\section[curto]{longo}` | Título com versão curta para sumário | faz - no texto vale o longo; o curto vai para o sumário (`Bloco::curto`, que volta no .fdoz, no .docx como campo `TC` e na exportação para LaTeX) (conferido 16/12) | `latex.rs` (divisao) |
+| `\section[curto]{longo}` | Título com versão curta para sumário | faz - no texto vale o longo; o curto vai para o sumário (`Bloco::curto`, que volta no .fdoz, no .docx como campo `TC`, com o sumário e a lista do Word montados por `TC` (`\f`/`\l`) para o F9 manter o curto, e na exportação para LaTeX) (conferido 16/12) | `latex.rs` (divisao) |
 | `\appendix` | Apêndices com letras | faz - os títulos seguintes ficam marcados como apêndice (numeração por letra) | `latex/avisos.rs:182` (comando_conhecido) |
 | `\frontmatter`, `\mainmatter`, `\backmatter` | Divisão do livro | ignora em silêncio - sem aviso; a numeração romana do `\frontmatter` não é aplicada | `latex/avisos.rs:182` |
 | `\tableofcontents` | Sumário | faz | `latex.rs:1639` (bloco) |
@@ -370,7 +370,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 
 | Comando/ambiente | O que faz no LaTeX | Estado | Onde no código |
 |---|---|---|---|
-| `\usepackage[brazil]{babel}` | Idioma | faz - com `english` ou `spanish` os rótulos saem na língua do documento: legendas e listas (Figure/Tabla), sumário (Contents/Índice general), capítulo, referências, `\autoref`/`\cref`/`\autopageref`, Listing/Listado, Proof, Abstract; o documento guarda a língua e a exportação para LaTeX a devolve no `babel` (conferido 16/12) | `latex.rs` (idioma_do_preambulo, palavra), `core/paginacao.rs` (rotulo_no_idioma) |
+| `\usepackage[brazil]{babel}` | Idioma | faz - com `english` ou `spanish` os rótulos saem na língua do documento: legendas e listas (Figure/Tabla), sumário (Contents/Índice general), capítulo, referências, `\autoref`/`\cref`/`\autopageref`, Listing/Listado, Proof, Abstract; com `book`/`report` em inglês o título das referências é "Bibliography" ("Bibliografía" em espanhol); o documento guarda a língua, a exportação para LaTeX a devolve no `babel` e o .docx grava `SEQ`/`TOC \c` com "Figure"/"Tabla" (conferido 16/12) | `latex.rs` (idioma_do_preambulo, palavra), `core/paginacao.rs` (rotulo_no_idioma) |
 | `\selectlanguage{idioma}` | Troca de idioma | faz - o idioma do trecho muda | `latex.rs:1187` |
 | `\foreignlanguage{idioma}{texto}` | Trecho em outro idioma | faz - o texto sai no idioma; o nome do idioma não vaza | `latex.rs:1187` |
 | `\hyphenation{…}` | Hifenização | ignora em silêncio | `latex/avisos.rs:180` |

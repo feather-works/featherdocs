@@ -89,7 +89,7 @@
           "FeatherDocs' own format is .fdoz. It also opens Markdown (.md), LaTeX (.tex) and Word (.docx).",
           "• File → Save (Ctrl+S) and Save as (Ctrl+Shift+S) write .fdoz. In the browser, the file is downloaded.",
           "• File → Export writes Markdown or LaTeX.",
-          "• LaTeX in English or Spanish (babel): captions, the table of contents, the lists and cross-references come out in that language (Figure, Tabla). The short caption and title (\\caption[short]{…}, \\section[short]{…}) go to the list of figures and to the table of contents.",
+          "• LaTeX in English or Spanish (babel): captions, the table of contents, the lists and cross-references come out in that language (Figure, Tabla). The short caption and title (\\caption[short]{…}, \\section[short]{…}) go to the list of figures and to the table of contents. In the saved .docx, Word gets the same labels and the short text (TC fields), and its F9 keeps them.",
           "• The window title shows a dot (•) when there are unsaved changes; the footer says \"Saved\" or \"Not saved\".",
           "• Files → Print (Ctrl+P) shows on the left how each sheet will come out, watermark included; the printer, copies and pages are on the right. Ctrl+Shift+P exports the PDF.",
           "• When you reopen a document, the cursor goes back to the paragraph where you stopped.",
