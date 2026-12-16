@@ -338,13 +338,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     // Para contar títulos, rótulos e capítulos: sem o código de exemplo (o `\\section` dentro de `verbatim`).
     let estrutura = sem_literais(&corpo_expandido);
     // As fontes antes do texto: o `\citeauthor`/`\citeyear` escrevem o autor e o ano delas.
-    ler_fontes(&mut doc, &limpo, preambulo);
-    if let Some(a) = arquivos {
-        projeto::fontes_de_fora(&mut doc, &limpo, a, coletor);
-    }
-    if doc.bibliografia.fontes.is_empty() {
-        doc.bibliografia.fontes = reserva.to_vec();
-    }
+    fontes_do_documento(&mut doc, &limpo, preambulo, arquivos, coletor, reserva);
     let fontes = autor_e_ano_das_fontes(&doc);
     let classe = Classe::do_preambulo(preambulo);
     configurar_pagina(&mut doc, preambulo);
@@ -385,6 +379,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         estilo_url: preambulo.rfind("\\urlstyle").and_then(|i| grupo(&preambulo[i + 9..])).map_or(String::new(), |(g, _)| g.trim().to_string()),
         listings_utf8: ["literate", "inputencoding", "listingsutf8", "fontspec"].iter().any(|c| preambulo.contains(c)),
         ponto_decimal: ponto_decimal(preambulo),
+        idioma: idioma_do_preambulo(preambulo).map_or(String::new(), |f| f.nome().to_string()),
         tabulacao: preambulo.find("tabsize=").and_then(|p| preambulo[p + 8..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).filter(|t| *t > 0).unwrap_or(8),
         // As macros do texto (`\title{\hmwkClass}`) abertas: o `\maketitle` compõe depois da expansão do corpo.
         titulo_fonte: fonte_do_argumento(preambulo, "\\title").or_else(|| fonte_do_argumento(corpo, "\\title")).map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
@@ -681,7 +676,14 @@ fn bibliografia_manual(corpo: &str, preambulo: &str) -> String {
     }
     itens.push_str(resto);
     let p = preambulo.to_lowercase();
-    let titulo = if ["brazil", "portug"].iter().any(|l| p.contains(l)) { "Referências" } else if p.contains("{book}") || p.contains("{report}") { "Bibliography" } else { "References" };
+    let livro = p.contains("{book}") || p.contains("{report}");
+    let titulo = match (["brazil", "portug"].iter().any(|l| p.contains(l)), p.contains("spanish"), livro) {
+        (true, ..) => "Referências",
+        (_, true, true) => "Bibliografía",
+        (_, true, false) => "Referencias",
+        (.., true) => "Bibliography",
+        _ => "References",
+    };
     let lista = format!("\\section*{{{titulo}}}\\begin{{enumerate}}[label={{[\\arabic*]}}]{}\\end{{enumerate}}", itens.replace("\\newblock", " "));
     let mut saida = format!("{}{lista}{}", &corpo[..ini], &corpo[fim + "\\end{thebibliography}".len()..]);
     // `\\cite{a,b}` com todas as chaves na lista: [1, 2].
@@ -1454,6 +1456,18 @@ fn separar(src: &str) -> (&str, &str) {
 /// O argumento `{…}` do primeiro `comando` encontrado, já como texto puro.
 fn argumento_de(src: &str, comando: &str, cores: &HashMap<String, u32>) -> Option<String> {
     Some(texto_puro(&inline(fonte_do_argumento(src, comando)?, cores)).trim().to_string())
+}
+
+/// As fontes da bibliografia: as do `.tex` (`filecontents`, `thebibliography`), as do `.bib` do projeto
+/// e, sem nenhuma, as que o documento já tinha (`reserva`).
+fn fontes_do_documento(doc: &mut Documento, limpo: &str, preambulo: &str, arquivos: Option<projeto::Arquivos>, coletor: &avisos::Coletor, reserva: &[featherdocs_core::modelo::Fonte]) {
+    ler_fontes(doc, limpo, preambulo);
+    if let Some(a) = arquivos {
+        projeto::fontes_de_fora(doc, limpo, a, coletor);
+    }
+    if doc.bibliografia.fontes.is_empty() {
+        doc.bibliografia.fontes = reserva.to_vec();
+    }
 }
 
 /// A capa (`titlepage`) sai sem cabeçalho e sem rodapé.
@@ -4314,9 +4328,16 @@ impl Inline<'_> {
                     } else {
                         tipo.clone()
                     };
-                    if tipo == "equação" { format!("{tipo} ({n})") } else if tipo.is_empty() { n.clone() } else { format!("{tipo} {n}") }
+                    // Na língua do `babel` ("Figure 1", "sección 2").
+                    let nome_do_tipo = palavra(&self.ctx.idioma, tipo);
+                    if tipo == "equação" { format!("{nome_do_tipo} ({n})") } else if tipo.is_empty() { n.clone() } else { format!("{nome_do_tipo} {n}") }
                 }).collect();
-                let mut texto = partes.join(" e ");
+                let e = match self.ctx.idioma.get(..2) {
+                    Some("en") => " and ",
+                    Some("es") => " y ",
+                    _ => " e ",
+                };
+                let mut texto = partes.join(e);
                 if nome.starts_with(char::is_uppercase) {
                     texto = maiuscula_inicial(&texto);
                 }
@@ -4329,7 +4350,7 @@ impl Inline<'_> {
             // preenche ao abrir (a página só existe depois de paginar).
             "pageref" | "autopageref" if self.ctx.nomes_rotulos.contains_key(arg.trim()) => {
                 if nome == "autopageref" {
-                    self.texto_colapsado("página ");
+                    self.texto_colapsado(&format!("{} ", palavra(&self.ctx.idioma, "página")));
                 }
                 self.com_link(&format!("#rotulopagina:{}", arg.trim()), "?");
             }
@@ -4694,6 +4715,9 @@ struct Ctx {
     tabulacao: usize,
     /// O `\sisetup{output-decimal-marker={.}}`: o `siunitx` escreve o número com ponto (sem ele, vírgula).
     ponto_decimal: bool,
+    /// A língua do `babel`/`polyglossia` ("en-US", "es-ES"; vazio = português): as palavras que o
+    /// LaTeX escreve sozinho ("Figure", "Listado") vão nela.
+    idioma: String,
 }
 
 /// O quanto a entrelinha estica pelo `setspace` (`\onehalfspacing`, `\doublespacing`, `\setstretch{x}`)
@@ -4885,7 +4909,7 @@ fn titulos_em_bloco(doc: &mut Documento, preambulo: &str, capitulo: bool) {
 
 /// O rótulo do `\titleformat` em texto, com o `\the…` da divisão ainda por trocar pelo número.
 fn rotulo_da_divisao(rotulo: &str, preambulo: &str) -> String {
-    let nome = if preambulo.contains("brazil") || preambulo.contains("portugu") { "Capítulo" } else { "Chapter" };
+    let nome = if ["brazil", "portugu", "spanish"].iter().any(|l| preambulo.contains(l)) { "Capítulo" } else { "Chapter" };
     let mut r = rotulo.replace("\\chaptertitlename", nome).replace("\\chaptername", nome).replace("\\ ", " ").replace('~', " ");
     while let Some(i) = r.find("\\MakeUppercase") {
         let fim = grupo(&r[i + 14..]).map_or(i + 14, |(_, k)| i + 14 + k);
@@ -5244,12 +5268,7 @@ fn nomes_dos_rotulos(corpo: &str) -> HashMap<String, String> {
 /// Os trechos no idioma do documento não repetem a marca. O português do Brasil é o vazio.
 fn idioma_do_documento(doc: &mut Documento, preambulo: &str) {
     use featherdocs_core::modelo::Familia;
-    let do_babel = preambulo.match_indices("\\usepackage[").filter_map(|(i, _)| {
-        let (opcoes, k) = opcional(&preambulo[i + 11..])?;
-        (grupo(&preambulo[i + 11 + k..])?.0.trim() == "babel").then(|| opcoes.split(',').filter_map(idioma_do_babel).last()).flatten()
-    }).last();
-    let do_polyglossia = fonte_do_argumento(preambulo, "\\setmainlanguage").and_then(idioma_do_babel);
-    let mut idioma = do_polyglossia.or(do_babel).map_or(Familia::default(), Familia::de);
+    let mut idioma = idioma_do_preambulo(preambulo).unwrap_or_default();
     let textos = || doc.blocos.iter().flat_map(|b| b.conteudo.textos()).flatten().filter(|t| !t.texto.trim().is_empty());
     let mut usados = textos().map(|t| t.fmt.mais.idioma);
     if let Some(primeiro) = usados.next().filter(|p| !p.vazia()) {
@@ -5266,6 +5285,17 @@ fn idioma_do_documento(doc: &mut Documento, preambulo: &str) {
     doc.extras.documento.idioma = if idioma.vazia() || idioma.nome() == "pt-BR" { String::new() } else { idioma.nome().to_string() };
 }
 
+/// A língua principal do `babel` (a última opção) ou do `\setmainlanguage` do `polyglossia`; `None` sem
+/// nenhum dos dois.
+fn idioma_do_preambulo(preambulo: &str) -> Option<featherdocs_core::modelo::Familia> {
+    let do_babel = preambulo.match_indices("\\usepackage[").filter_map(|(i, _)| {
+        let (opcoes, k) = opcional(&preambulo[i + 11..])?;
+        (grupo(&preambulo[i + 11 + k..])?.0.trim() == "babel").then(|| opcoes.split(',').filter_map(idioma_do_babel).last()).flatten()
+    }).last();
+    let do_polyglossia = fonte_do_argumento(preambulo, "\\setmainlanguage").and_then(idioma_do_babel);
+    do_polyglossia.or(do_babel).map(featherdocs_core::modelo::Familia::de)
+}
+
 /// O nome do `babel` (`english`, `brazil`) como etiqueta de idioma (`en-US`, `pt-BR`).
 fn idioma_do_babel(nome: &str) -> Option<&'static str> {
     Some(match nome.trim() {
@@ -5279,6 +5309,18 @@ fn idioma_do_babel(nome: &str) -> Option<&'static str> {
         "italian" => "it-IT",
         _ => return None,
     })
+}
+
+/// A palavra que o LaTeX escreve sozinho ("figura", "Seção", "Listagem") na língua do `babel` do
+/// documento, com a mesma caixa na primeira letra; em português (ou noutra língua) fica como está.
+fn palavra(idioma: &str, pt: &str) -> String {
+    let Some(t) = featherdocs_core::paginacao::rotulo_no_idioma(idioma, &maiuscula_inicial(pt)) else { return pt.to_string() };
+    if pt.starts_with(char::is_lowercase) {
+        let mut c = t.chars();
+        c.next().map_or(String::new(), |p| p.to_lowercase().chain(c).collect())
+    } else {
+        t.to_string()
+    }
 }
 
 /// "seção 3" → "Seção 3".
@@ -5487,7 +5529,7 @@ impl<'a> Analisador<'a> {
 
     fn push_bloco(&mut self, c: Conteudo) {
         let atrib = self.atrib_para(&c);
-        self.saida.push(Bloco { id: 0, conteudo: c, atrib, mesclagens: Vec::new(), latex: String::new(), tabela: Default::default(), secao: None, revisao: None, imagem: Default::default() });
+        self.saida.push(Bloco { id: 0, conteudo: c, atrib, mesclagens: Vec::new(), latex: String::new(), tabela: Default::default(), secao: None, revisao: None, imagem: Default::default(), curto: String::new() });
     }
 
     /// Os atributos que o contexto dá ao bloco: fundo, alinhamento, entrelinha, espaços
@@ -5978,7 +6020,9 @@ impl<'a> Analisador<'a> {
 
     fn divisao(&mut self, n: usize, nivel: u8) -> bool {
         let mut p = n;
-        if let Some((_, k)) = opcional(&self.resto()[p..]) {
+        let mut curto = String::new();
+        if let Some((o, k)) = opcional(&self.resto()[p..]) {
+            curto = self.texto_curto(o);
             p += k;
         }
         let Some((g, k)) = grupo(&self.resto()[p..]) else { return false };
@@ -5988,8 +6032,16 @@ impl<'a> Analisador<'a> {
         ctx.classe.escala = 1.0;
         let texto = inline_em(g, &ctx, &mut Estado::default());
         self.push_bloco(Conteudo::Titulo { nivel, texto });
+        if let Some(b) = self.saida.last_mut() {
+            b.curto = curto;
+        }
         self.i += p + k;
         true
+    }
+
+    /// O texto curto do `\section[curto]`/`\caption[curta]`, para o sumário e as listas (sem formato).
+    fn texto_curto(&self, o: &str) -> String {
+        texto_puro(&inline_em(o, &self.ctx, &mut self.ctx.estado.clone())).trim().to_string()
     }
 
     fn equacao_de(&mut self, abre: &str, fecha: &str) -> bool {
@@ -6022,7 +6074,9 @@ impl<'a> Analisador<'a> {
             tipo = if t.trim() == "figure" { 1 } else { 2 };
             p += k;
         }
-        if let Some((_, k)) = opcional(&self.resto()[p..]) {
+        let mut curta = String::new();
+        if let Some((o, k)) = opcional(&self.resto()[p..]) {
+            curta = self.texto_curto(o);
             p += k;
         }
         let sem_numero = self.resto()[..n].ends_with('*');
@@ -6053,7 +6107,7 @@ impl<'a> Analisador<'a> {
         if self.ctx.em_quadro {
             let n = self.ctx.quadros.get() + 1;
             self.ctx.quadros.set(n);
-            texto.insert(0, Trecho { texto: format!("Quadro {n} – "), estilo: texto.first().map_or(0, |t| t.estilo), ..Trecho::default() });
+            texto.insert(0, Trecho { texto: format!("{} {n} – ", palavra(&self.ctx.idioma, "Quadro")), estilo: texto.first().map_or(0, |t| t.estilo), ..Trecho::default() });
             self.push_bloco(Conteudo::Paragrafo { texto });
             if let Some(b) = self.saida.last_mut() {
                 b.atrib.alinhamento = Alinhamento::Centro;
@@ -6061,6 +6115,9 @@ impl<'a> Analisador<'a> {
             return true;
         }
         self.push_legenda(texto, tipo);
+        if let Some(b) = self.saida.last_mut() {
+            b.curto = curta;
+        }
         true
     }
 
@@ -6523,7 +6580,7 @@ impl Analisador<'_> {
         ctx.estado.tamanho = ctx.classe.tamanho_de("small").unwrap_or(0.0);
         let ctx_pequeno = ctx.clone();
         ctx.estado.estilo |= NEGRITO;
-        let titulo = inline_em("Resumo", &ctx, &mut ctx.estado.clone());
+        let titulo = inline_em(&palavra(&ctx.idioma, "Resumo"), &ctx, &mut ctx.estado.clone());
         self.push_bloco(Conteudo::Paragrafo { texto: titulo });
         if let Some(b) = self.saida.last_mut() {
             b.atrib.alinhamento = Alinhamento::Centro;
@@ -6718,7 +6775,7 @@ impl Analisador<'_> {
                 let n = self.ctx.listagens.get() + 1;
                 self.ctx.listagens.set(n);
                 let separador = if self.ctx.separador_legenda.is_empty() { " –" } else { self.ctx.separador_legenda };
-                let mut texto = vec![Trecho { texto: format!("Listagem {n}{separador} "), estilo: self.ctx.classe.familia | if self.ctx.legenda_negrito { NEGRITO } else { 0 }, ..Trecho::default() }];
+                let mut texto = vec![Trecho { texto: format!("{} {n}{separador} ", palavra(&self.ctx.idioma, "Listagem")), estilo: self.ctx.classe.familia | if self.ctx.legenda_negrito { NEGRITO } else { 0 }, ..Trecho::default() }];
                 texto.extend(self.inline_aqui(&legenda));
                 self.push_bloco(Conteudo::Paragrafo { texto });
                 if let Some(b) = self.saida.last_mut() {
@@ -6790,8 +6847,10 @@ impl Analisador<'_> {
             };
             grupo(r).map(|(g, _)| g.trim().to_string())
         });
-        // `\caption[curta]{longa}`: a curta é a da lista de figuras; aqui vale a longa.
-        let mut legenda = corpo.find("\\caption").map(|p| &corpo[p + "\\caption".len()..]).and_then(|r| grupo(opcional(r).map_or(r, |(_, k)| &r[k..]))).map(|(g, _)| inline_em(g, &self.ctx, &mut self.ctx.estado.clone())).unwrap_or_default();
+        // `\caption[curta]{longa}`: a curta vai para a lista de figuras; aqui vale a longa.
+        let depois_do_caption = corpo.find("\\caption").map(|p| &corpo[p + "\\caption".len()..]);
+        let curta = depois_do_caption.and_then(opcional).map_or(String::new(), |(o, _)| self.texto_curto(o));
+        let mut legenda = depois_do_caption.and_then(|r| grupo(opcional(r).map_or(r, |(_, k)| &r[k..]))).map(|(g, _)| inline_em(g, &self.ctx, &mut self.ctx.estado.clone())).unwrap_or_default();
         let Some(origem) = origem else { return };
         if self.ctx.legenda_negrito {
             legenda.iter_mut().for_each(|t| t.estilo |= NEGRITO);
@@ -6800,12 +6859,16 @@ impl Analisador<'_> {
         let em_cima = matches!((corpo.find("\\caption"), corpo.find("\\includegraphics")), (Some(c), Some(i)) if c < i);
         if em_cima && !legenda.is_empty() {
             self.push_legenda(std::mem::take(&mut legenda), 1);
+            if let Some(b) = self.saida.last_mut() {
+                b.curto.clone_from(&curta);
+            }
         }
         let numerada = !legenda.is_empty();
         self.push_bloco(Conteudo::Imagem { origem, legenda, largura, altura });
         // A legenda embaixo (o padrão do LaTeX) também é numerada: "Figura 1: …", com o separador da classe.
         if let Some(b) = self.saida.last_mut().filter(|_| numerada) {
             b.latex = self.ctx.separador_legenda.to_string();
+            b.curto = curta;
         }
         let mut r = corpo;
         while let Some(p) = r.find("\\label") {
@@ -7514,6 +7577,27 @@ mod testes {
         };
         assert_eq!(texto(""), "1,5\u{a0}m e \\text{2,5}");
         assert_eq!(texto("\\sisetup{group-digits=false, output-decimal-marker = {.}}"), "1.5\u{a0}m e \\text{2.5}");
+    }
+
+    #[test]
+    fn rotulos_na_lingua_do_babel() {
+        let corpo = "\\begin{document}\\section{Intro}\\label{s}\\begin{figure}\\caption{Vista}\\label{f}\\end{figure}\\begin{lstlisting}[caption={Codigo}]\nx\n\\end{lstlisting}Ver \\autoref{f}, \\cref{s,f} e \\autoref{s}.\\begin{proof}Ok.\\end{proof}\\end{document}";
+        let ler_em = |lingua: &str| {
+            let d = ler(&format!("\\documentclass{{article}}\\usepackage[{lingua}]{{babel}}\\usepackage{{hyperref,cleveref,listings,amsthm}}{corpo}"));
+            let textos: Vec<String> = d.blocos.iter().map(|b| b.conteudo.textos().iter().flat_map(|t| t.iter().map(|x| x.texto.clone())).collect()).collect();
+            (d.extras.documento.idioma.clone(), textos)
+        };
+        let (idioma, textos) = ler_em("english");
+        assert_eq!(idioma, "en-US");
+        assert!(textos.iter().any(|t| t == "Ver Figure 1, section 1 and figure 1 e Section 1."), "{textos:?}");
+        assert!(textos.iter().any(|t| t.starts_with("Listing 1:")), "{textos:?}");
+        assert!(textos.iter().any(|t| t.starts_with("Proof.")), "{textos:?}");
+        let (idioma, textos) = ler_em("spanish");
+        assert_eq!(idioma, "es-ES");
+        assert!(textos.iter().any(|t| t == "Ver Figura 1, sección 1 y figura 1 e Sección 1."), "{textos:?}");
+        assert!(textos.iter().any(|t| t.starts_with("Listado 1:")), "{textos:?}");
+        let (_, textos) = ler_em("brazil");
+        assert!(textos.iter().any(|t| t == "Ver Figura 1, seção 1 e figura 1 e Seção 1."), "{textos:?}");
     }
 
     #[test]
@@ -8774,6 +8858,22 @@ Texto.
         let oi = l.documento.blocos.iter().find(|b| texto(&b.conteudo) == "Oi").expect("nota");
         assert_eq!(oi.atrib.alinhamento, Alinhamento::Centro);
         assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+    }
+
+    #[test]
+    fn titulo_e_legenda_curtos_vao_para_o_sumario_e_as_listas() {
+        let d = ler("\\documentclass{article}\\begin{document}\\section[Curto]{Um t\\'itulo bem longo}\\begin{figure}\\includegraphics{a.png}\\caption[Fig. \\emph{curta}]{Longa}\\end{figure}\\begin{figure}\\caption[Em cima]{Longa}\\includegraphics{b.png}\\end{figure}\\begin{table}\\caption[Tab]{Tabela longa}\\begin{tabular}{l}a\\\\\\end{tabular}\\end{table}\\subsection{Sem curto}\\end{document}");
+        let curtos: Vec<&str> = d.blocos.iter().map(|b| b.curto.as_str()).filter(|c| !c.is_empty()).collect();
+        assert_eq!(curtos, ["Curto", "Fig. curta", "Em cima", "Tab"]);
+        assert_eq!(texto_puro(d.blocos[0].conteudo.textos()[0]), "Um título bem longo", "no texto vale o longo");
+        // E volta pela exportação para LaTeX, com a língua do documento.
+        let mut d = d;
+        d.extras.documento.idioma = "en-US".into();
+        let tex = crate::exportar::latex(&d);
+        assert!(tex.contains("\\usepackage[english]{babel}"), "{tex}");
+        let volta = ler(&tex);
+        let curtos: Vec<&str> = volta.blocos.iter().map(|b| b.curto.as_str()).filter(|c| !c.is_empty()).collect();
+        assert_eq!(curtos, ["Curto", "Fig. curta", "Em cima", "Tab"], "{tex}");
     }
 
     #[test]

@@ -485,9 +485,15 @@ fn item_tex(b: &Bloco, texto: &[Trecho]) -> String {
     }
 }
 
+/// O `[curto]` do `\section[curto]{…}`/`\caption[curta]{…}`: o texto do sumário e das listas.
+fn curto_tex(b: &Bloco) -> String {
+    if b.curto.is_empty() { String::new() } else { format!("[{{{}}}]", texto_tex(&[Trecho::simples(&b.curto)])) }
+}
+
 /// O LaTeX de um bloco sozinho (a "impressão digital" que o modo dividido compara).
 pub fn bloco_tex(b: &Bloco, numeracao: Numeracao) -> String {
     let c = &b.conteudo;
+    let curto = curto_tex(b);
     let mut s = match c {
         Conteudo::Titulo { nivel, texto } => {
             let desloc = usize::from(numeracao != Numeracao::Capitulo);
@@ -495,11 +501,13 @@ pub fn bloco_tex(b: &Bloco, numeracao: Numeracao) -> String {
             // Sem numeração (no documento ou só neste título), a divisão leva estrela.
             let estrela = if numeracao == Numeracao::Nenhuma || b.atrib.sem_numero { "*" } else { "" };
             let apendice = if b.atrib.apendice { "\\appendix\n" } else { "" };
-            format!("{apendice}\\{cmd}{estrela}{{{}}}", texto_tex(texto))
+            // A divisão com estrela não entra no sumário (e o LaTeX não aceita `\section*[…]`).
+            let curto = estrela.is_empty().then_some(curto.as_str()).unwrap_or_default();
+            format!("{apendice}\\{cmd}{estrela}{curto}{{{}}}", texto_tex(texto))
         }
         // A legenda numerada solta (a da ABNT, em cima da imagem; a da tabela).
         Conteudo::Paragrafo { texto } if matches!(b.atrib.legenda, 1 | 2) => {
-            format!("\\captionof{{{}}}{{{}}}", if b.atrib.legenda == 1 { "figure" } else { "table" }, texto_tex(texto))
+            format!("\\captionof{{{}}}{curto}{{{}}}", if b.atrib.legenda == 1 { "figure" } else { "table" }, texto_tex(texto))
         }
         Conteudo::Paragrafo { texto } => texto_tex(texto),
         // O item que começa noutro número (o `w:start` do Word, o `5.` do Markdown): o contador do nível antes.
@@ -541,7 +549,7 @@ pub fn bloco_tex(b: &Bloco, numeracao: Numeracao) -> String {
             let legenda = match (legenda.is_empty(), subfigura) {
                 (true, _) => String::new(),
                 (false, true) => format!("\\caption*{{{}}}\n", texto_tex(legenda)),
-                (false, false) => format!("\\caption{{{}}}\n", texto_tex(legenda)),
+                (false, false) => format!("\\caption{curto}{{{}}}\n", texto_tex(legenda)),
             };
             let desenho = match crate::latex::fonte_tikz(origem) {
                 // As `\definecolor` dele vão para o preâmbulo.
@@ -893,7 +901,14 @@ pub fn latex_com_mapa(doc: &Documento) -> Mapa {
     // As fontes vão dentro do próprio .tex (o `filecontents` grava o .bib ao compilar).
     let mut s = if usa.citacoes { format!("\\begin{{filecontents*}}[overwrite]{{\\jobname.bib}}\n{}\\end{{filecontents*}}\n", crate::bib::gravar(&doc.bibliografia.fontes)) } else { String::new() };
     s.push_str(&format!("\\documentclass[11pt]{{{classe}}}\n"));
-    s.push_str("\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n\\usepackage[brazilian]{babel}\n\\usepackage{amsmath}\n\\usepackage{amssymb}\n\\usepackage{graphicx}\n\\usepackage[hypcap=false]{caption}\n\\usepackage{hyperref}\n\\hypersetup{pdfborder={0 0 0}}\n\\usepackage[normalem]{ulem}\n\\usepackage[dvipsnames, table]{xcolor}\n");
+    // A língua do documento (os rótulos "Figure", "Tabla" do LaTeX saem nela); sem ela, português.
+    let lingua = match doc.extras.documento.idioma.get(..2) {
+        Some("en") => "english",
+        Some("es") => "spanish",
+        _ => "brazilian",
+    };
+    s.push_str(&format!("\\usepackage[utf8]{{inputenc}}\n\\usepackage[T1]{{fontenc}}\n\\usepackage[{lingua}]{{babel}}\n"));
+    s.push_str("\\usepackage{amsmath}\n\\usepackage{amssymb}\n\\usepackage{graphicx}\n\\usepackage[hypcap=false]{caption}\n\\usepackage{hyperref}\n\\hypersetup{pdfborder={0 0 0}}\n\\usepackage[normalem]{ulem}\n\\usepackage[dvipsnames, table]{xcolor}\n");
     s.push_str(&geometria(&doc.pagina));
     let padrao = alinhamento_padrao(doc);
     s.push_str(&preambulo_da_pagina(doc, padrao));

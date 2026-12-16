@@ -297,6 +297,40 @@ pub fn numeros<S: AsRef<str>>(blocos: &[Bloco], numeracao: Numeracao, capitulo: 
 }
 
 /// 1 → A, 26 → Z, 27 → AA, como o `\Alph` do LaTeX estendido.
+/// As palavras que o documento escreve sozinho (legendas, listas, sumário, referências cruzadas), na
+/// língua do documento como o `babel` as escreve (`english`; `spanish` com `es-tabla`): `pt` é a
+/// palavra em português com maiúscula. `None` em português, noutra língua ou numa palavra que não está aqui.
+pub fn rotulo_no_idioma(idioma: &str, pt: &str) -> Option<&'static str> {
+    const ROTULOS: [(&str, &str, &str); 18] = [
+        ("Figura", "Figure", "Figura"),
+        ("Tabela", "Table", "Tabla"),
+        ("Equação", "Equation", "Ecuación"),
+        ("Capítulo", "Chapter", "Capítulo"),
+        ("Seção", "Section", "Sección"),
+        ("Subseção", "Subsection", "Subsección"),
+        ("Subsubseção", "Subsubsection", "Subsubsección"),
+        ("Listagem", "Listing", "Listado"),
+        ("Quadro", "Chart", "Cuadro"),
+        ("Página", "Page", "Página"),
+        ("Sumário", "Contents", "Índice general"),
+        ("Lista de figuras", "List of Figures", "Índice de figuras"),
+        ("Lista de tabelas", "List of Tables", "Índice de tablas"),
+        ("Referências", "References", "Referencias"),
+        ("Notas", "Notes", "Notas"),
+        ("Índice", "Index", "Índice alfabético"),
+        ("Resumo", "Abstract", "Resumen"),
+        ("Demonstração", "Proof", "Demostración"),
+    ];
+    let (_, en, es) = ROTULOS.iter().find(|r| r.0 == pt)?;
+    if idioma.starts_with("en") {
+        Some(en)
+    } else if idioma.starts_with("es") {
+        Some(es)
+    } else {
+        None
+    }
+}
+
 pub fn letra(mut n: u32) -> String {
     let mut s = String::new();
     while n > 0 {
@@ -589,6 +623,16 @@ pub fn paginar_em_colunas(layouts: &[Arc<LayoutBloco>], marcadores: &[Option<Str
 
 #[cfg(test)]
 mod testes {
+    #[test]
+    fn rotulos_na_lingua_do_documento() {
+        assert_eq!(rotulo_no_idioma("en-US", "Figura"), Some("Figure"));
+        assert_eq!(rotulo_no_idioma("es-ES", "Tabela"), Some("Tabla"));
+        assert_eq!(rotulo_no_idioma("es-MX", "Sumário"), Some("Índice general"));
+        assert_eq!(rotulo_no_idioma("", "Figura"), None, "português: a da interface");
+        assert_eq!(rotulo_no_idioma("fr-FR", "Figura"), None);
+        assert_eq!(rotulo_no_idioma("en-US", "Outra"), None);
+    }
+
     use super::*;
     use crate::layout::Linha;
     use crate::modelo::Trecho;
@@ -632,6 +676,7 @@ mod testes {
             tabela: Default::default(),
             secao: None,
             imagem: Default::default(),
+            curto: String::new(),
         };
         let n = numeros_dos_titulos(&[img(":"), img("")], Numeracao::Nenhuma, "");
         assert_eq!(n, vec![Some("Figura 1:".to_string()), None]);

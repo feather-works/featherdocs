@@ -907,16 +907,24 @@ impl App {
         // A sessão é trocada a cada arquivo aberto: a preferência volta para a nova aqui.
         self.sessao.definir_autocorrecao(self.config.autocorrecao);
         // O que vem de fora do documento: a data de hoje (campo `data`, o `\today`) e o nome do arquivo.
+        // Os rótulos que o motor escreve no documento: na língua dele quando é inglês ou espanhol (o
+        // `babel` do LaTeX), senão na da interface (só repagina se mudarem).
+        let idioma = self.sessao.documento().extras.documento.idioma.clone();
+        let r = |pt: &'static str| rotulo_do_documento(&idioma, pt);
+        let so_do_documento = |pt: &str| featherdocs_core::paginacao::rotulo_no_idioma(&idioma, pt).unwrap_or_default().to_string();
         let contexto = featherdocs_core::objetos::ContextoExterno {
             hoje: hoje_por_extenso(),
             arquivo: self.caminho.as_ref().and_then(|c| c.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned()),
+            // Estes ficam em português fora do inglês e do espanhol do documento, como antes.
+            notas: so_do_documento("Notas"),
+            referencias: so_do_documento("Referências"),
+            indice: so_do_documento("Índice"),
             ..Default::default()
         };
         self.sessao.contexto_definir(&contexto);
-        // Os rótulos que o motor escreve no documento, na língua da interface (só repagina se mudarem).
-        self.sessao.rotulo_do_sumario_definir(tr("Sumário"));
-        self.sessao.rotulo_do_capitulo_definir(tr("Capítulo"));
-        self.sessao.rotulos_de_legenda_definir([tr("Figura"), tr("Tabela"), tr("Equação")].map(str::to_string), [tr("Lista de figuras"), tr("Lista de tabelas")].map(str::to_string));
+        self.sessao.rotulo_do_sumario_definir(&r("Sumário"));
+        self.sessao.rotulo_do_capitulo_definir(&r("Capítulo"));
+        self.sessao.rotulos_de_legenda_definir([r("Figura"), r("Tabela"), r("Equação")], [r("Lista de figuras"), r("Lista de tabelas")]);
         let total = self.sessao.total_de_paginas();
         self.visao = self.sessao.visao(0, total.saturating_sub(1));
         self.pagina_ativa = self
@@ -6383,6 +6391,11 @@ pub enum Visto {
 
 /// A data de hoje por extenso no idioma da interface ("18 de outubro de 2026").
 /// shortcut: conta o dia em UTC (sem fuso); perto da meia-noite pode mostrar o dia vizinho.
+/// A palavra que o motor escreve no documento: na língua dele (inglês, espanhol), senão na da interface.
+fn rotulo_do_documento(idioma: &str, pt: &'static str) -> String {
+    featherdocs_core::paginacao::rotulo_no_idioma(idioma, pt).unwrap_or_else(|| tr(pt)).to_string()
+}
+
 fn hoje_por_extenso() -> String {
     let (ano, mes, dia) = hoje();
     let i = (mes - 1) as usize;

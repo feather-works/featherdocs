@@ -226,7 +226,7 @@ impl Analisador<'_> {
         let familia = self.ctx.classe.familia;
         let (titulo, corpo) = match opcional(corpo) {
             Some((o, k)) => (self.inline_aqui(o), &corpo[k..]),
-            None => (vec![Trecho { texto: "Demonstração".into(), estilo: familia, ..Trecho::default() }], corpo),
+            None => (vec![Trecho { texto: super::palavra(&self.ctx.idioma, "Demonstração"), estilo: familia, ..Trecho::default() }], corpo),
         };
         let mut cabeca: Vec<Trecho> = titulo.into_iter().map(|t| Trecho { estilo: t.estilo | ITALICO, ..t }).collect();
         cabeca.push(Trecho { texto: ". ".into(), estilo: familia | ITALICO, ..Trecho::default() });
@@ -314,7 +314,7 @@ impl Analisador<'_> {
                 ctx.estado.estilo |= NEGRITO;
             }
             let texto = super::inline_em(&t, &ctx, &mut ctx.estado.clone());
-            let mut b = Bloco { id: 0, atrib: self.atrib_para(&Conteudo::Paragrafo { texto: Vec::new() }), conteudo: Conteudo::Paragrafo { texto }, mesclagens: Vec::new(), latex: String::new(), tabela: Default::default(), secao: None, revisao: None, imagem: Default::default() };
+            let mut b = Bloco { id: 0, atrib: self.atrib_para(&Conteudo::Paragrafo { texto: Vec::new() }), conteudo: Conteudo::Paragrafo { texto }, mesclagens: Vec::new(), latex: String::new(), tabela: Default::default(), secao: None, revisao: None, imagem: Default::default(), curto: String::new() };
             b.atrib.fundo = fundo_titulo;
             blocos.push(b);
         }

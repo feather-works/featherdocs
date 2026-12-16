@@ -103,6 +103,23 @@ fn sem_ids(d: &Documento) -> Vec<(Conteudo, Atrib)> {
 }
 
 #[test]
+fn texto_curto_volta_no_campo_tc() {
+    let mut d = Documento::vazio();
+    d.acrescentar(Conteudo::Titulo { nivel: 2, texto: analisar("Um título longo") });
+    d.blocos[0].curto = "Curto \"entre aspas\"".into();
+    d.acrescentar(Conteudo::Paragrafo { texto: analisar("Legenda longa") });
+    d.blocos[1].atrib.legenda = 1;
+    d.blocos[1].curto = "Curta".into();
+    let png = crate::base64::para_data_url("image/png", &[0x89, b'P', b'N', b'G']);
+    d.acrescentar(Conteudo::Imagem { origem: png, legenda: analisar("Da imagem"), largura: 10.0, altura: 10.0 });
+    d.blocos[2].curto = "Img".into();
+    let v = ida_e_volta(&d);
+    let curtos: Vec<&str> = v.blocos.iter().map(|b| b.curto.as_str()).collect();
+    assert_eq!(curtos, ["Curto \"entre aspas\"", "Curta", "Img"]);
+    assert_eq!(sem_ids(&v)[0].0, d.blocos[0].conteudo, "o campo não entra no texto");
+}
+
+#[test]
 fn volta_igual_texto_e_formatacao() {
     use featherdocs_core::modelo::Fmt;
     let mut d = Documento::vazio();

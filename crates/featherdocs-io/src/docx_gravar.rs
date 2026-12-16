@@ -399,6 +399,21 @@ impl<'a> Gravador<'a> {
     }
 
     fn bloco(&mut self, b: &Bloco) -> String {
+        let s = self.bloco_sem_curto(b);
+        if b.curto.is_empty() {
+            return s;
+        }
+        // O texto curto do sumário e das listas é o campo `TC` do Word, no fim do parágrafo (do título
+        // ou da legenda, que na imagem é o último).
+        let nivel = if let Conteudo::Titulo { nivel, .. } = b.conteudo { nivel } else { 1 };
+        let tc = format!("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TC \"{}\" \\l {nivel} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>", esc(&b.curto.replace('"', "\\\"")));
+        match s.rfind("</w:p>") {
+            Some(i) => format!("{}{tc}{}", &s[..i], &s[i..]),
+            None => s,
+        }
+    }
+
+    fn bloco_sem_curto(&mut self, b: &Bloco) -> String {
         // Como no motor (`paginacao::marcadores`), o parágrafo recuado no meio da lista não a interrompe.
         let item = matches!(b.conteudo, Conteudo::Item { .. });
         let recuado = !item && b.atrib.recuo_esq >= 18.0;

@@ -372,6 +372,32 @@ mod testes {
     }
 
     #[test]
+    fn texto_curto_vai_para_a_lista_e_o_sumario() {
+        let mut s = Sessao::default();
+        s.inserir_imagem("a.png", 100.0, 50.0).unwrap();
+        s.ir_para_bloco(s.documento().blocos[0].id);
+        s.legenda_inserir("figura").unwrap();
+        s.inserir_texto("Planta baixa do pavimento térreo");
+        let mut doc = s.documento().clone();
+        let legenda = doc.blocos.iter().position(|b| b.atrib.legenda == 1).unwrap();
+        doc.blocos[legenda].curto = "Planta".into();
+        doc.blocos.insert(0, crate::modelo::Bloco { curto: "Curto".into(), ..crate::modelo::Bloco::novo(900, Conteudo::Titulo { nivel: 1, texto: crate::inline::analisar("Título longo") }) });
+        doc.blocos.insert(0, crate::modelo::Bloco::novo(901, Conteudo::sumario(3)));
+        doc.blocos.insert(0, crate::modelo::Bloco::novo(902, Conteudo::Sumario { niveis: 3, sem_numeros: false, sem_pontilhado: false, lista: 1, latex: false }));
+        let s = Sessao::com_documento(doc);
+        let textos = |i: usize| -> Vec<String> { s.layouts[i].linhas.iter().flat_map(|x| x.pedacos.iter().map(|p| p.texto.clone())).collect() };
+        assert!(textos(0).iter().any(|x| x == "Figura 1 – Planta"), "{:?}", textos(0));
+        assert!(textos(1).iter().any(|x| x.contains("Curto")), "{:?}", textos(1));
+        assert!(!textos(1).iter().any(|x| x.contains("longo")), "{:?}", textos(1));
+        // A figura do LaTeX (legenda dentro da imagem) também entra na lista, com o texto curto.
+        let mut doc = s.documento().clone();
+        doc.blocos.push(crate::modelo::Bloco { latex: ":".into(), curto: "Logo".into(), ..crate::modelo::Bloco::novo(903, Conteudo::Imagem { origem: "b.png".into(), legenda: crate::inline::analisar("Logo grande"), largura: 10.0, altura: 10.0 }) });
+        let s = Sessao::com_documento(doc);
+        let textos: Vec<String> = s.layouts[0].linhas.iter().flat_map(|x| x.pedacos.iter().map(|p| p.texto.clone())).collect();
+        assert!(textos.iter().any(|x| x.contains("Logo")) && !textos.iter().any(|x| x.contains("grande")), "{textos:?}");
+    }
+
+    #[test]
     fn origem_de_imagem_atualiza_sem_perder_id_e_com_undo() {
         let mut s = Sessao::default();
         s.inserir_imagem("data:image/svg+xml;base64,AAAA", 100.0, 80.0).unwrap();

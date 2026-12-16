@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::alvo::{eh_atomico, primeiro_alvo};
 use crate::cursor::{Cursor, Pos};
-use crate::edicao::{tabela_de_texto, tabela_em_texto, trechos_de};
+use crate::edicao::{tabela_de_texto, tabela_em_texto};
 use crate::inline::texto_puro;
 use crate::layout::{lista_gerada, sumario, texto_do_titulo, EntradaSumario, Entorno, LayoutBloco};
 use crate::modelo::{Atrib, Bloco, Comentario, ConfigPagina, Conteudo, Documento, Estilo, Estilos};
@@ -432,6 +432,7 @@ impl Sessao {
             .enumerate()
             .filter_map(|(i, b)| {
                 texto_do_titulo(b).map(|(nivel, texto)| {
+                    let texto = if b.curto.is_empty() { texto } else { b.curto.clone() };
                     let texto = match self.numeros.get(i).and_then(Option::as_deref) {
                         Some(n) => format!("{n}  {texto}"),
                         None => texto,
@@ -448,9 +449,14 @@ impl Sessao {
             .blocos
             .iter()
             .enumerate()
-            .filter(|(_, b)| b.atrib.legenda == lista && matches!(b.conteudo, Conteudo::Paragrafo { .. }))
-            .map(|(i, b)| {
-                let texto = trechos_de(&b.conteudo).map(|t| texto_puro(t)).unwrap_or_default();
+            // A figura do LaTeX com a legenda embaixo é uma imagem com a legenda dentro (numerada pelo `latex`).
+            .filter_map(|(i, b)| match &b.conteudo {
+                Conteudo::Paragrafo { texto } if b.atrib.legenda == lista => Some((i, b, texto)),
+                Conteudo::Imagem { legenda, .. } if lista == 1 && !b.latex.is_empty() && !legenda.is_empty() => Some((i, b, legenda)),
+                _ => None,
+            })
+            .map(|(i, b, texto)| {
+                let texto = if b.curto.is_empty() { texto_puro(texto) } else { b.curto.clone() };
                 let numero = self.numeros.get(i).cloned().flatten().unwrap_or_default();
                 // A legenda do LaTeX entra como no `\listoffigures`: só o número numa coluna ("1  Título").
                 if !b.latex.is_empty() {

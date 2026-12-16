@@ -1473,6 +1473,8 @@ struct Par {
     engolido: bool,
     /// As sugestões do parágrafo (`w:pPrChange`, a marca de parágrafo inserida ou apagada).
     revisao: featherdocs_core::modelo::RevisoesDoBloco,
+    /// O texto do campo `TC` (a entrada curta do sumário ou da lista): `Bloco::curto`.
+    curto: String,
 }
 
 /// Uma imagem do parágrafo: `posicao` = em linha, no trecho de índice tal (a flutuante não tem).
@@ -2250,7 +2252,12 @@ impl Leitor {
                 self.campo.engolir = false;
                 // Campo sem resultado (o `XE` do índice): a instrução só termina aqui.
                 let instr = std::mem::take(&mut self.campo.instr);
-                if !instr.trim().is_empty() && !self.campo_objeto(&instr) {
+                // O `TC` no título ou na legenda é o texto curto dele; noutro parágrafo (a entrada solta
+                // do sumário do Word) continua campo guardado, com as opções.
+                let de_titulo_ou_legenda = self.par.as_ref().and_then(|p| p.estilo.as_deref()).is_some_and(|id| matches!(id, "Caption" | "FDLegendaImagem") || self.estilos.get(id).is_some_and(|e| e.nivel.is_some()));
+                if let Some(curto) = texto_do_tc(&instr).filter(|_| de_titulo_ou_legenda) {
+                    self.com_par(|p| p.curto = curto);
+                } else if !instr.trim().is_empty() && !self.campo_objeto(&instr) {
                     // O campo sem resultado guardado também volta (com o resultado vazio).
                     self.campo_guardado(&instr);
                     self.fim_do_campo_guardado();
@@ -2759,7 +2766,13 @@ impl Leitor {
     fn emitir(&mut self, mut p: Par) {
         let antes = self.doc.blocos.len();
         let revisao = std::mem::take(&mut p.revisao);
+        let curto = std::mem::take(&mut p.curto);
+        // A legenda da imagem não faz bloco: entra na imagem de cima, e o `TC` dela também.
+        let alvo = if p.estilo.as_deref() == Some("FDLegendaImagem") { antes.checked_sub(1) } else { Some(antes) };
         self.emitir_blocos(p);
+        if let Some(b) = alvo.and_then(|i| self.doc.blocos.get_mut(i)).filter(|_| !curto.is_empty()) {
+            b.curto = curto;
+        }
         if revisao != Default::default() {
             if let Some(b) = self.doc.blocos.get_mut(antes) {
                 b.revisao = Some(Box::new(revisao));
@@ -2965,3 +2978,18 @@ pub(crate) mod sacola;
 
 #[cfg(test)]
 mod testes;
+
+/// O texto do campo `TC "entrada" \\l 2` (a entrada do sumário ou da lista que o Word guarda no parágrafo).
+fn texto_do_tc(instr: &str) -> Option<String> {
+    let resto = instr.trim().strip_prefix("TC ")?.trim_start().strip_prefix('"')?;
+    let mut texto = String::new();
+    let mut c = resto.chars();
+    while let Some(x) = c.next() {
+        match x {
+            '\\' => texto.extend(c.next()),
+            '"' => return Some(texto),
+            _ => texto.push(x),
+        }
+    }
+    Some(texto)
+}

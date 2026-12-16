@@ -54,7 +54,7 @@ What the typesetter already handles:
 - tables with `booktabs`, `\multicolumn`, `\multirow`, `\rowcolors` and `longtable`;
 - `tcolorbox`, `xcolor`, simple TikZ drawings (nodes, arrows, rectangles, circles);
 - sections, lists, numbered captions, table of contents, bibliography (ABNT, APA, IEEE…), notes;
-- common classes and packages (`article`, `exam`, `geometry`, `helvet`, `babel`).
+- common classes and packages (`article`, `exam`, `geometry`, `helvet`, `babel`); with `babel` in English or Spanish, captions, lists and the table of contents use that language, and short captions and titles (`\caption[short]{…}`) go to the lists and the table of contents.
 
 **Not working yet, or only partly** (this is an early version):
 

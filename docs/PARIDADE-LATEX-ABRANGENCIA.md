@@ -77,7 +77,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\part{…}` | Divisão de nível acima de capítulo | faz - vira título de divisão centrado e sem número | `latex.rs:1443` (DIVISOES não tem part) |
 | `\chapter{…}`, `\section{…}`, `\subsection{…}`, `\subsubsection{…}`, `\paragraph{…}`, `\subparagraph{…}` | Divisões | faz | `latex.rs:1443` (DIVISOES), `latex.rs:1797` (divisao) |
 | `\section*{…}` (sem número) | Título sem numeração | faz | `latex.rs:226` (numerar_como_o_fonte) |
-| `\section[curto]{longo}` | Título com versão curta para sumário | faz em parte - usa o título longo; a versão curta é descartada | `latex.rs:1797` (divisao, opcional pulado) |
+| `\section[curto]{longo}` | Título com versão curta para sumário | faz - no texto vale o longo; o curto vai para o sumário (`Bloco::curto`, que volta no .fdoz, no .docx como campo `TC` e na exportação para LaTeX) (conferido 16/12) | `latex.rs` (divisao) |
 | `\appendix` | Apêndices com letras | faz - os títulos seguintes ficam marcados como apêndice (numeração por letra) | `latex/avisos.rs:182` (comando_conhecido) |
 | `\frontmatter`, `\mainmatter`, `\backmatter` | Divisão do livro | ignora em silêncio - sem aviso; a numeração romana do `\frontmatter` não é aplicada | `latex/avisos.rs:182` |
 | `\tableofcontents` | Sumário | faz | `latex.rs:1639` (bloco) |
@@ -85,7 +85,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\listof…` (outras listas, ex.: algorithm) | Outras listas | avisa - `\listofalgorithms` e outras listas sem modelo avisam; `\listoffigures`/`\listoftables` funcionam | sem tratamento |
 | `\label{rótulo}` | Marca um ponto para referência | faz | `latex.rs:1497` (rotular), `latex.rs:1392` (numeros_dos_rotulos) |
 | `\ref{rótulo}` | Número do objeto marcado | faz - link interno com o número; com `\chapter`, a seção sai "1.1" | `latex.rs:1177`, `latex.rs:1187`, `latex.rs:1392` |
-| `\autoref{rótulo}` | Referência com nome | faz - sai o tipo e o número ("Seção 1.1", "Figura 1"), com link | `latex.rs:1177` |
+| `\autoref{rótulo}` | Referência com nome | faz - sai o tipo e o número ("Seção 1.1", "Figura 1"), com link; com `babel` em inglês ou espanhol, na língua dele ("Figure 1", "Sección 1") | `latex.rs:1177` |
 | `\eqref{rótulo}` | Número de equação entre parênteses | faz | `latex.rs:1178` |
 | `\pageref{rótulo}` | Número da página | faz - vira referência de página que a sessão preenche ao paginar; `\pageref{LastPage}` vira o campo de total de páginas | `latex.rs:1187`, `latex.rs:429` |
 | `\footnote{…}` | Nota de rodapé | faz | `latex.rs:1188` |
@@ -133,7 +133,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\begin{table}` com imagem dentro | Figura | faz (vira figura) | `latex.rs:2055` |
 | Posições `[h]`, `[!htpb]`, `[H]`, `[t]` | Onde o flutuante vai | ignora em silêncio - o bloco fica onde está no texto (comentário no código) | `latex.rs:2016` (ambiente, pula `[…]`) |
 | `\caption{…}` dentro de figura ou tabela | Legenda numerada ("Figura 1 – …") | faz | `latex.rs:2123` (legenda na figura), `latex.rs:1833` (legenda_solta), `latex.rs:1855` (push_legenda) |
-| `\caption[curta]{longa}` | Legenda com versão curta para lista | faz em parte - usa a longa; a curta é descartada | `latex.rs:1833` (legenda_solta, opcional pulado) |
+| `\caption[curta]{longa}` | Legenda com versão curta para lista | faz - a longa fica na legenda e a curta vai para a lista de figuras ou de tabelas (conferido 16/12) | `latex.rs` (legenda_solta, figura) |
 | `\captionof{figure}{…}`, `\captionof{table}{…}` | Legenda fora de flutuante | faz | `latex.rs:1833` |
 | `\caption` antes da imagem (ordem da ABNT) | Legenda acima da figura | faz | `latex.rs:2110` (figura, `em_cima`) |
 | `\label` dentro de figura ou tabela | Rótulo do flutuante | faz | `latex.rs:2137` (figura) |
@@ -188,7 +188,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\captionof` | Legenda solta | faz (ver seção 2) | `latex.rs:1833` |
 | `\caption*{…}` (sem número) | Legenda sem número | faz - sai centrada, sem número e sem o `*`, e não conta na numeração das figuras e tabelas | sem tratamento |
 | `\captionsetup` no corpo | Ajustes de legenda | ignora em silêncio no caso `font=bf`; avisa nos outros (SemEfeito) | `latex.rs:1450` (SEM_EFEITO) |
-| `\listoffigures` com legenda curta | Lista de figuras | faz em parte - usa a legenda longa | `latex.rs:1833` |
+| `\listoffigures` com legenda curta | Lista de figuras | faz - usa a curta; a figura com a legenda embaixo da imagem também entra na lista (conferido 16/12) | `core/sessao.rs` (entradas_da_lista) |
 
 ---
 
@@ -370,7 +370,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 
 | Comando/ambiente | O que faz no LaTeX | Estado | Onde no código |
 |---|---|---|---|
-| `\usepackage[brazil]{babel}` | Idioma | faz em parte - aceito; os rótulos ("Figura", "Seção") ficam em português mesmo com `english` | `latex/avisos.rs:200` |
+| `\usepackage[brazil]{babel}` | Idioma | faz - com `english` ou `spanish` os rótulos saem na língua do documento: legendas e listas (Figure/Tabla), sumário (Contents/Índice general), capítulo, referências, `\autoref`/`\cref`/`\autopageref`, Listing/Listado, Proof, Abstract; o documento guarda a língua e a exportação para LaTeX a devolve no `babel` (conferido 16/12) | `latex.rs` (idioma_do_preambulo, palavra), `core/paginacao.rs` (rotulo_no_idioma) |
 | `\selectlanguage{idioma}` | Troca de idioma | faz - o idioma do trecho muda | `latex.rs:1187` |
 | `\foreignlanguage{idioma}{texto}` | Trecho em outro idioma | faz - o texto sai no idioma; o nome do idioma não vaza | `latex.rs:1187` |
 | `\hyphenation{…}` | Hifenização | ignora em silêncio | `latex/avisos.rs:180` |
@@ -551,7 +551,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\titulo`, `\autor`, `\local`, `\data`, `\instituicao`, `\orientador`, `\coorientador`, `\preambulo`, `\tipotrabalho`, `\data` | Dados da capa | faz - os dados entram na capa e na folha de rosto | `latex.rs:77` (ler_texto) |
 | `\imprimircapa`, `\imprimirfolhaderosto`, `\imprimirfolhadeaprovacao` | Capa e folhas | faz em parte - `\imprimircapa` e `\imprimirfolhaderosto` montam as páginas; `\imprimirfolhadeaprovacao` avisa | `latex.rs:1187` |
 | `\begin{resumo}…\end{resumo}` (e `\imprimirresumo`) | Resumo em português | faz - sai o título "Resumo" centrado e o texto | `latex/pacotes.rs:22` |
-| `\begin{abstract}…\end{abstract}` | Resumo em inglês | faz - sai o título "Resumo" centrado e o texto | `latex.rs:2051` |
+| `\begin{abstract}…\end{abstract}` | Resumo em inglês | faz - sai o título "Resumo" ("Abstract", "Resumen" com `babel`) centrado e o texto | `latex.rs:2051` |
 | `\imprimirsumario`, `\imprimirlistadefiguras`, `\imprimirlistadetabelas`, `\imprimirindice`, `\imprimirbibliografia` | Listas e índices da ABNT | avisa - sem tratamento (o `\tableofcontents` e o `\printbibliography` funcionam) | `latex.rs:1187` |
 | `\apendice`, `\anexo`, `\begin{apendice}`, `\begin{anexo}` | Apêndice e anexo | faz em parte - `apendicesenv`/`anexosenv` e `\apendices`/`\anexos` dão "APÊNDICE A –"; `\apendice` e `\anexo` (singular) avisam | `latex/pacotes.rs:22` |
 | `\abntexchapterfont`, `\abntexsectionfont` | Fonte dos títulos | ignora em silêncio (no preâmbulo) | sem tratamento |
@@ -589,13 +589,13 @@ Contagem por estado depois da conferência de 15/12/2026 (linhas de tabela das s
 
 | Estado | Linhas | Parcela |
 |---|---|---|
-| faz | 232 | 64% |
-| faz em parte | 70 | 19% |
+| faz | 236 | 65% |
+| faz em parte | 66 | 18% |
 | ignora em silêncio | 37 | 10% |
 | avisa | 25 | 7% |
 | não faz | 1 | 0% |
 
-Total de 365 linhas (atualizado em 15/12/2026, depois das correções de tabela, legenda e imagem). Em outubro eram 119 `faz` (33%) e 18 `não faz`.
+Total de 365 linhas (atualizado em 16/12/2026, depois dos rótulos do `babel` e das legendas e títulos curtos). Em outubro eram 119 `faz` (33%) e 18 `não faz`.
 
 O que ainda deixa o documento errado (conferido com trecho mínimo):
 
@@ -607,15 +607,13 @@ O que ainda deixa o documento errado (conferido com trecho mínimo):
 1. **Cor de célula e de linha (`\cellcolor`, `\rowcolor`, `\columncolor`) e `\arrayrulecolor`.** Avisam e não pintam. O `\rowcolors` já funciona.
 2. **Rotação de imagem (`angle=`).** O modelo não tem rotação.
 3. **Réguas parciais (`\cline`, `\cmidrule`).** Não vazam mais; a régua parcial não é desenhada.
-4. **Legenda e título curtos (`\caption[curta]{…}`, `\section[curto]{…}`).** A lista de figuras e o sumário usam o texto longo.
-5. **abntex2: `\imprimirfolhadeaprovacao`, `\apendice`/`\anexo` no singular e `\imprimir…` das listas.** Capa, folha de rosto, resumo, `apendicesenv`/`anexosenv` e `\citeauthoronline` já funcionam.
-6. **Citações menos comuns (`\citetitle`, `\citeurl`, `\fullcite`, `\cites`) e `\crefrange`, `\labelcref`, `\cpageref`, `\subref`.** Avisam e a chave vaza.
-7. **`\setlength{\parindent}` no corpo e `\renewcommand{\baselinestretch}`.** Sem efeito e sem aviso (no preâmbulo o `\parindent` e o `setspace` funcionam).
-8. **Rótulos em outra língua.** Com `babel` em inglês o `\autoref` ainda escreve "Figura" e "Seção".
-9. **`enumerate[start=5]`.** A lista começa em 1.
-10. **`\textasciitilde`, `\textasciicircum`, `\qed` fora de `proof`, `\blockquote`.** Avisam e somem.
-11. **`\definecolor` com cmyk, Hsb e `\colorlet`.** A cor não é registrada (avisa).
-12. **PDF e EPS como imagem.** Precisa de renderização fora do leitor.
+4. **abntex2: `\imprimirfolhadeaprovacao`, `\apendice`/`\anexo` no singular e `\imprimir…` das listas.** Capa, folha de rosto, resumo, `apendicesenv`/`anexosenv` e `\citeauthoronline` já funcionam.
+5. **Citações menos comuns (`\citetitle`, `\citeurl`, `\fullcite`, `\cites`) e `\crefrange`, `\labelcref`, `\cpageref`, `\subref`.** Avisam e a chave vaza.
+6. **`\setlength{\parindent}` no corpo e `\renewcommand{\baselinestretch}`.** Sem efeito e sem aviso (no preâmbulo o `\parindent` e o `setspace` funcionam).
+7. **`enumerate[start=5]`.** A lista começa em 1.
+8. **`\textasciitilde`, `\textasciicircum`, `\qed` fora de `proof`, `\blockquote`.** Avisam e somem.
+9. **`\definecolor` com cmyk, Hsb e `\colorlet`.** A cor não é registrada (avisa).
+10. **PDF e EPS como imagem.** Precisa de renderização fora do leitor.
 
 ---
 
@@ -651,7 +649,7 @@ Arquivo: `crates/featherdocs-io/src/exportar.rs`. Resposta curta por área.
 | Cabeçalho e rodapé (fancyhdr) | sim | `exportar.rs:409-413` |
 | Espaçamentos e recuos (`\setlength`: leftskip, rightskip, parindent, baselineskip, `\vspace`) | sim | `exportar.rs:354-388` |
 | `\onehalfspacing` e entrelinha de 1,5 | não | grava `\setlength{\baselineskip}` em vez disso (`exportar.rs:367`) |
-| Fontes e pacotes de fonte (times etc.) | não | sempre `T1`/`utf8`/`babel brazil` (`exportar.rs:595`) |
+| Fontes e pacotes de fonte (times etc.) | não | sempre `T1`/`utf8`; o `babel` na língua do documento (brazilian, english, spanish) |
 | Macros (`\newcommand`) | não | não grava definições |
 | `\input`/`\include` | não | o `.tex` sai como arquivo único |
 | abntex2 | não | sai como `article` ou `report` com geometria |

@@ -271,6 +271,8 @@ struct ColunasDeBloco {
     lista_sumario: Vec<u8>,
     mesclagens: Vec<String>,
     latex: Vec<String>,
+    /// O texto curto para o sumário e as listas (`Bloco::curto`).
+    curto: Vec<String>,
     /// As propriedades de tabela do Word (`PropsTabela`) em JSON; nulo = nenhuma.
     tabela: Vec<Option<String>>,
     /// A seção que termina na quebra (`Secao`) em JSON; nulo = a do documento.
@@ -423,6 +425,7 @@ impl ColunasDeBloco {
             .map(|m| format!("{},{},{}", m.linha, m.coluna, m.colunas))
             .collect::<Vec<_>>().join(";"));
         self.latex.push(b.latex.clone());
+        self.curto.push(b.curto.clone());
         self.tabela.push(em_json(&b.tabela));
         self.secao.push(b.secao.as_ref().map(|s| serde_json::to_string(s).unwrap_or_default()));
         self.revisao.push(b.revisao.as_ref().map(|s| serde_json::to_string(s).unwrap_or_default()));
@@ -450,6 +453,7 @@ fn blocos_arrow(blocos: &[Bloco], imagens: &mut Vec<(String, Vec<u8>)>) -> Resul
         ("lista_sumario", Arc::new(UInt8Array::from(c.lista_sumario))),
         ("mesclagens", Arc::new(StringArray::from(c.mesclagens))),
         ("latex", Arc::new(StringArray::from(c.latex))),
+        ("curto", Arc::new(StringArray::from(c.curto))),
         ("tabela", Arc::new(StringArray::from(c.tabela))),
         ("secao", Arc::new(StringArray::from(c.secao))),
         ("revisao", Arc::new(StringArray::from(c.revisao))),
@@ -1029,7 +1033,8 @@ fn ler_blocos(t: &Lida) -> Result<Vec<Bloco>, String> {
             }
             // Opcional também: .fdoz antigos não têm.
             let latex = t.col::<StringArray>("latex").ok().map_or(String::new(), |v| v.value(i).to_string());
-            Ok(Bloco { id: id.value(i), conteudo, atrib: ler_atrib(t, i)?, mesclagens, latex, tabela: de_json(t, "tabela", i), secao: de_json(t, "secao", i), revisao: de_json(t, "revisao", i), imagem: de_json(t, "imagem", i) })
+            let curto = t.col::<StringArray>("curto").ok().map_or(String::new(), |v| v.value(i).to_string());
+            Ok(Bloco { id: id.value(i), conteudo, atrib: ler_atrib(t, i)?, mesclagens, latex, tabela: de_json(t, "tabela", i), secao: de_json(t, "secao", i), revisao: de_json(t, "revisao", i), imagem: de_json(t, "imagem", i), curto })
         })
         .collect()
 }

@@ -9,6 +9,8 @@ fn ida_e_volta() {
     d.acrescentar(Conteudo::Titulo { nivel: 1, texto: analisar("Oi **você**") });
     d.acrescentar(Conteudo::sumario(2));
     d.acrescentar(Conteudo::Tabela { cabecalho: true, linhas: vec![vec![analisar("a"), analisar("b")]] });
+    // O texto curto do sumário (`\section[curto]`) volta.
+    d.blocos[0].curto = "Oi".into();
     let volta = ler(&gravar(&d).unwrap()).unwrap();
     assert_eq!(volta, d);
 }

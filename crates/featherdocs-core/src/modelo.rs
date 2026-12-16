@@ -1115,6 +1115,10 @@ pub struct Bloco {
     /// Texto alternativo, recorte, rotação e posição da imagem (vazio fora de imagem).
     #[serde(default, skip_serializing_if = "PropsImagem::eh_padrao")]
     pub imagem: PropsImagem,
+    /// O texto curto do título ou da legenda para o sumário e as listas de figuras e de tabelas (o
+    /// `\section[curto]{…}`/`\caption[curta]{…}` do LaTeX, o campo `TC` do Word); vazio = o texto todo.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub curto: String,
 }
 
 /// O que uma imagem do Word tem além da origem e do tamanho.
@@ -1209,7 +1213,7 @@ pub struct Secao {
 impl Bloco {
     /// Um bloco com os atributos de parágrafo padrão.
     pub fn novo(id: u64, conteudo: Conteudo) -> Self {
-        Self { id, conteudo, atrib: Atrib::default(), mesclagens: Vec::new(), latex: String::new(), tabela: PropsTabela::default(), secao: None, revisao: None, imagem: PropsImagem::default() }
+        Self { id, conteudo, atrib: Atrib::default(), mesclagens: Vec::new(), latex: String::new(), tabela: PropsTabela::default(), secao: None, revisao: None, imagem: PropsImagem::default(), curto: String::new() }
     }
 }
 
