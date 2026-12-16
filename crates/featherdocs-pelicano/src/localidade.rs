@@ -97,6 +97,19 @@ pub fn trf(modelo: &str, valores: &[&dyn std::fmt::Display]) -> String {
     saida
 }
 
+/// Uma mensagem de erro do motor de tabelas (core e `featherdocs-tabelas`), que vem em português: o
+/// texto inteiro, ou o começo antes de ": " traduzido e o detalhe técnico depois dele mantido.
+pub fn tr_erro(erro: &str) -> String {
+    erro_traduzido(erro, tr)
+}
+
+fn erro_traduzido<'a>(erro: &'a str, t: impl Fn(&'a str) -> &'a str) -> String {
+    match erro.split_once(": ") {
+        Some((inicio, detalhe)) if t(erro) == erro => format!("{}: {detalhe}", t(inicio)),
+        _ => t(erro).to_string(),
+    }
+}
+
 /// Uma lista fixa de opções traduzida (as listas suspensas pedem `&'static [&'static str]`).
 /// Cada lista é traduzida uma vez por idioma; a posição de cada opção não muda.
 pub fn lista(pt: &'static [&'static str]) -> &'static [&'static str] {
@@ -191,6 +204,46 @@ mod testes {
         let textos = featherdocs_core::modelos::lista().iter().flat_map(|m| [m.nome, m.descricao]).chain(["Nome", "Pasta", "Modificado"]);
         let faltam: Vec<_> = textos.filter(|t| !dicionario(1).contains_key(*t) || !dicionario(2).contains_key(*t)).collect();
         assert!(faltam.is_empty(), "{faltam:?}");
+    }
+
+    /// Toda mensagem de erro literal do motor de tabelas (que [`tr_erro`] mostra) tem tradução: o texto
+    /// de `Err("…")`, `ok_or("…")` e `String::from("…")`, e o começo antes de ": {" de `format!`.
+    #[test]
+    fn erros_das_tabelas_tem_traducao() {
+        let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut faltam = Vec::new();
+        let mut vistos = 0;
+        for f in ["featherdocs-tabelas/src/edicao.rs", "featherdocs-core/src/tabela.rs"] {
+            let codigo = std::fs::read_to_string(raiz.join(f)).unwrap();
+            for abre in ["Err(\"", "ok_or(\"", "String::from(\"", "format!(\""] {
+                for (i, _) in codigo.match_indices(abre) {
+                    let resto = &codigo[i + abre.len()..];
+                    let texto = &resto[..resto.find('"').unwrap()];
+                    // `format!` só com o detalhe técnico no fim; os outros (nome de bordas, TSV) não são erro de tela.
+                    let texto = match texto.split_once(": {") {
+                        Some((inicio, _)) => inicio,
+                        None if abre.starts_with("format") || texto.ends_with('\\') => continue,
+                        None => texto,
+                    };
+                    vistos += 1;
+                    if dicionario(1).get(texto).is_none() || dicionario(2).get(texto).is_none() {
+                        faltam.push(format!("{f}: {texto:?}"));
+                    }
+                }
+            }
+        }
+        assert!(vistos >= 30, "a busca das mensagens quebrou: só {vistos}");
+        assert!(faltam.is_empty(), "erros sem tradução:\n{}", faltam.join("\n"));
+    }
+
+    #[test]
+    fn tr_erro_traduz_o_comeco_e_mantem_o_detalhe() {
+        // Sem `definir`: o idioma é global e os outros testes rodam em paralelo.
+        let en = |e| erro_traduzido(e, |s| tr_em("en-US", s));
+        assert_eq!(en("Célula inválida: ForaDosLimites"), "Invalid cell: ForaDosLimites");
+        assert_eq!(en("Não é possível mesclar: outra célula contém texto ou objetos."), "Cannot merge: another cell has text or objects.");
+        assert_eq!(en("Texto sem tradução: x"), "Texto sem tradução: x");
+        assert_eq!(erro_traduzido("Célula inválida: X", |s| tr_em("pt-BR", s)), "Célula inválida: X");
     }
 
     #[test]

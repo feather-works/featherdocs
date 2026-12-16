@@ -768,11 +768,21 @@ impl<'a> Gravador<'a> {
                 let k = usize::from(*fim);
                 let id = self.notas[k].len() + 1;
                 let (tag, marca) = if *fim { ("endnote", "endnoteRef") } else { ("footnote", "footnoteRef") };
-                // Cada QUEBRA_DE_PARAGRAFO da nota abre um parágrafo novo.
-                let corpo: String = texto.iter().filter(|t| t.marca.is_none()).map(|t| corrida(t, &self.doc.estilos)).collect();
                 // O parágrafo da nota leva o estilo de nota do Word (letra menor, sem espaço depois).
                 let ppr = if *fim { "<w:pPr><w:pStyle w:val=\"EndnoteText\"/></w:pPr>" } else { "<w:pPr><w:pStyle w:val=\"FootnoteText\"/></w:pPr>" };
-                let corpo = corpo.replace(featherdocs_core::modelo::QUEBRA_DE_PARAGRAFO, &format!("</w:t></w:r></w:p><w:p>{ppr}<w:r><w:t xml:space=\"preserve\">"));
+                let mut corpo = String::new();
+                for t in texto {
+                    match t.marca.as_deref() {
+                        // Cada QUEBRA_DE_PARAGRAFO da nota abre um parágrafo novo.
+                        None => corpo.push_str(&corrida(t, &self.doc.estilos).replace(featherdocs_core::modelo::QUEBRA_DE_PARAGRAFO, &format!("</w:t></w:r></w:p><w:p>{ppr}<w:r><w:t xml:space=\"preserve\">"))),
+                        // A tabela fecha o parágrafo da nota e abre outro depois dela.
+                        Some(Marca::ObjetoWord { blocos, .. }) if crate::docx::tabela_da_nota(t) => {
+                            let tabela = self.blocos_da_celula(blocos);
+                            corpo.push_str(&format!("</w:p>{}<w:p>{ppr}", tabela.strip_suffix("<w:p/>").unwrap_or(&tabela)));
+                        }
+                        _ => {}
+                    }
+                }
                 let sobrescrito = "<w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>";
                 self.notas[k].push(format!("<w:{tag} w:id=\"{id}\"><w:p>{ppr}<w:r>{sobrescrito}<w:{marca}/></w:r><w:r><w:t xml:space=\"preserve\"> </w:t></w:r>{corpo}</w:p></w:{tag}>"));
                 // A chamada leva a letra do trecho (o estilo de caractere da chamada, vindo do Word), sempre sobrescrita.

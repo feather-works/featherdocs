@@ -287,6 +287,11 @@ fn ler_notas(xml: &[u8], estilos: EstilosDocx, fim: bool) -> HashMap<(bool, Stri
     l.notas.into_iter().map(|(id, t)| ((fim, id), t)).collect()
 }
 
+/// O objeto que guarda uma tabela dentro de uma nota (sem XML do Word: ela se grava pelos blocos).
+pub(crate) fn tabela_da_nota(t: &Trecho) -> bool {
+    matches!(t.marca.as_deref(), Some(Marca::ObjetoWord { xml, blocos, .. }) if xml.is_empty() && !blocos.is_empty())
+}
+
 /// Põe o texto de cada nota na chamada dela (que guardou o `w:id` no rótulo durante a leitura).
 fn ligar_notas(doc: &mut Documento, notas: &HashMap<(bool, String), Vec<Trecho>>) {
     featherdocs_core::modelo::cada_bloco_mut(&mut doc.blocos, &mut |b| {
@@ -1696,9 +1701,15 @@ impl Leitor {
         let Some((id, antes)) = self.nota.take() else { return };
         let mut texto: Vec<Trecho> = Vec::new();
         for b in self.doc.blocos.drain(antes.min(self.doc.blocos.len())..) {
+            // A tabela da nota fica inteira num objeto; o parágrafo de depois já é outro.
+            if matches!(b.conteudo, Conteudo::Tabela { .. }) {
+                texto.push(Trecho::objeto(Marca::ObjetoWord { xml: String::new(), partes: Vec::new(), resumo: "tabela".into(), blocos: vec![b] }));
+                continue;
+            }
             for t in b.conteudo.textos() {
                 // O parágrafo seguinte da nota começa depois de um QUEBRA_DE_PARAGRAFO no fim do texto de antes.
                 match texto.last_mut() {
+                    Some(u) if tabela_da_nota(u) => {}
                     Some(u) if u.marca.is_none() => u.texto.push(featherdocs_core::modelo::QUEBRA_DE_PARAGRAFO),
                     Some(_) => texto.push(Trecho::simples(&featherdocs_core::modelo::QUEBRA_DE_PARAGRAFO.to_string())),
                     None => {}

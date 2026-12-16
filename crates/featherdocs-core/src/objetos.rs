@@ -232,7 +232,23 @@ impl Sessao {
     /// Troca o texto da nota em `p` (e se ela é de rodapé ou de fim).
     pub fn nota_editar(&mut self, p: &Pos, fonte: &str, fim: bool) -> Result<Mudanca, String> {
         self.nota_info(p)?;
-        self.objeto_trocar(p, Marca::Nota { fim, texto: analisar(fonte) })
+        let Some(Marca::Nota { texto: antes, .. }) = self.objeto_em(p) else { return Err("Aqui não há nota.".into()) };
+        // O objeto do Word da nota (uma tabela vinda do .docx) não tem escrita no texto da caixa: fica
+        // enquanto o marcador dele (`<!-- tabela do Word: … -->`) ficar.
+        // shortcut: ele volta no fim da nota; guardar a posição quando a caixa editar a nota em blocos.
+        let mut fonte = fonte.to_string();
+        let mut guardados = Vec::new();
+        for t in antes.iter().filter(|t| matches!(t.marca.as_deref(), Some(Marca::ObjetoWord { .. }))) {
+            let marcador = crate::inline::objeto_markdown(t);
+            if let Some(i) = fonte.find(&marcador) {
+                fonte.replace_range(i..i + marcador.len(), "");
+                guardados.push(t.clone());
+            }
+        }
+        // Sem o marcador, a linha dele não deixa espaço sobrando no fim da nota.
+        let mut texto = analisar(if guardados.is_empty() { &fonte } else { fonte.trim_end() });
+        texto.extend(guardados);
+        self.objeto_trocar(p, Marca::Nota { fim, texto })
     }
 
     /// Troca o objeto em `p` por outro (um passo de desfazer).
@@ -394,6 +410,26 @@ mod testes {
         assert_eq!(s.paginas.last().unwrap().notas_fim.len(), 2);
         assert_eq!(s.nota_info(&p).unwrap().numero, "i");
         assert!(s.nota_editar(&Pos { desl: 0, ..p }, "x", false).is_err());
+    }
+
+    #[test]
+    fn editar_nota_guarda_a_tabela_do_word_enquanto_o_marcador_fica() {
+        let mut s = sessao(&["texto"]);
+        ir(&mut s, 0, 5);
+        s.nota_inserir(false, "a").unwrap();
+        let id = s.documento().blocos[0].id;
+        let p = Pos { bloco: id, celula: None, desl: 5 };
+        let tabela = crate::modelo::Bloco::novo(99, Conteudo::Tabela { cabecalho: false, linhas: vec![vec![analisar("n1")]] });
+        let objeto = Trecho::objeto(Marca::ObjetoWord { xml: String::new(), partes: Vec::new(), resumo: "tabela".into(), blocos: vec![tabela] });
+        s.objeto_trocar(&p, Marca::Nota { fim: false, texto: vec![Trecho::simples("a"), objeto.clone()] }).unwrap();
+        let fonte = s.nota_info(&p).unwrap().fonte;
+        assert!(fonte.contains("<!-- tabela do Word"), "{fonte}");
+        s.nota_editar(&p, &fonte.replacen('a', "b", 1), false).unwrap();
+        let Some(Marca::Nota { texto, .. }) = s.objeto_em(&p) else { panic!() };
+        assert_eq!(texto, vec![Trecho::simples("b"), objeto]);
+        s.nota_editar(&p, "c", false).unwrap();
+        let Some(Marca::Nota { texto, .. }) = s.objeto_em(&p) else { panic!() };
+        assert_eq!(texto, analisar("c"), "sem o marcador, a tabela sai (o usuário apagou)");
     }
 
     #[test]

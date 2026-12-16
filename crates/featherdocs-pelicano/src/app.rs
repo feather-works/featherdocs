@@ -1539,7 +1539,7 @@ impl App {
                     let (l, c) = if acao.starts_with("coluna") { (0, colunas - 1) } else { (linhas - 1, 0) };
                     self.sessao.ir_para_celula(id, l as u32, c as u32);
                     if let Err(e) = featherdocs_tabelas::docs_editar_estrutura(&mut self.sessao, acao) {
-                        self.status = e;
+                        self.status = crate::localidade::tr_erro(&e);
                     }
                 }
                 self.foco_documento = true;
@@ -2763,17 +2763,17 @@ impl App {
                 if let Err(erro) = featherdocs_tabelas::docs_editar_estrutura(
                     &mut self.sessao, acao,
                 ) {
-                    self.status = erro;
+                    self.status = crate::localidade::tr_erro(&erro);
                 }
             }
             Comando::TabelaMesclar => {
                 if let Err(erro) = featherdocs_tabelas::docs_mesclar_celulas(&mut self.sessao) {
-                    self.status = erro;
+                    self.status = crate::localidade::tr_erro(&erro);
                 }
             }
             Comando::TabelaDesmesclar => {
                 if let Err(erro) = featherdocs_tabelas::docs_desmesclar_celulas(&mut self.sessao) {
-                    self.status = erro;
+                    self.status = crate::localidade::tr_erro(&erro);
                 }
             }
             // Cabeçalho e exclusão continuam no Docs: são atributos do documento
@@ -2806,12 +2806,12 @@ impl App {
             }
             Comando::TabelaExcluir => {
                 if let Err(erro) = self.sessao.tabela_excluir("tabela") {
-                    self.status = erro;
+                    self.status = crate::localidade::tr_erro(&erro);
                 }
             }
             Comando::TabelaBordas(qual) => {
                 if let Err(erro) = self.sessao.tabela_bordas_definir(qual) {
-                    self.status = erro;
+                    self.status = crate::localidade::tr_erro(&erro);
                 }
             }
             Comando::TabelaAlinhar(i) => {

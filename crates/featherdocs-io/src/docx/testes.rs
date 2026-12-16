@@ -1038,3 +1038,46 @@ fn colunas_de_uma_secao_do_meio_nao_valem_para_o_documento() {
     let toda = ler(&corpo(r#"<w:p><w:r><w:t>jornal</w:t></w:r></w:p><w:sectPr><w:cols w:num="3" w:space="360"/></w:sectPr>"#)).unwrap();
     assert_eq!(toda.extras.documento.colunas, 3);
 }
+
+/// Tabela dentro de tabela, seção em colunas, nota com tabela e imagem ancorada: os textos, as tabelas,
+/// as âncoras e as colunas do .docx continuam lá depois de abrir e salvar (duas vezes).
+#[test]
+fn variacoes_do_word_e_do_libreoffice_nao_perdem_nada_ao_salvar() {
+    fn textos(bytes: &[u8]) -> String {
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut todos = Vec::new();
+        for parte in ["word/document.xml", "word/footnotes.xml"] {
+            let mut xml = String::new();
+            if let Ok(mut f) = z.by_name(parte) { std::io::Read::read_to_string(&mut f, &mut xml).unwrap(); }
+            for p in xml.split("<w:t").skip(1) {
+                let p = &p[p.find('>').unwrap() + 1..];
+                let t = &p[..p.find("</w:t>").unwrap_or(0)];
+                if !t.is_empty() { todos.push(t.to_string()); }
+            }
+            let n = |s: &str| xml.matches(s).count();
+            todos.push(format!("[{parte}: tbl={} anchor={} inline={} cols={}]", n("<w:tbl>"), n("<wp:anchor"), n("<wp:inline"), xml.contains("w:num=\"2\"")));
+        }
+        todos.join("|")
+    }
+    let celula = |t: &str| format!("<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>");
+    let interna = format!("<w:tbl><w:tr>{}{}</w:tr></w:tbl>", celula("i1"), celula("i2"));
+    let casos: Vec<(&str, Vec<u8>)> = vec![
+        ("tabela_em_tabela", corpo(&format!("<w:tbl><w:tr><w:tc>{interna}<w:p><w:r><w:t>fora</w:t></w:r></w:p></w:tc>{}</w:tr></w:tbl>", celula("B")))),
+        ("colunas", corpo("<w:p><w:r><w:t>antes</w:t></w:r></w:p><w:p><w:pPr><w:sectPr><w:cols w:num=\"2\" w:space=\"708\"/></w:sectPr></w:pPr><w:r><w:t>em duas</w:t></w:r></w:p><w:p><w:r><w:t>depois</w:t></w:r></w:p><w:sectPr><w:cols w:num=\"2\"/></w:sectPr>")),
+        ("nota_com_tabela", docx(&[
+            ("word/document.xml", &format!("<w:document {W}><w:body><w:p><w:r><w:t>Texto</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p></w:body></w:document>")),
+            ("word/footnotes.xml", &format!("<w:footnotes {W}><w:footnote w:id=\"1\"><w:p><w:r><w:t>nota</w:t></w:r></w:p><w:tbl><w:tr>{}{}</w:tr></w:tbl></w:footnote></w:footnotes>", celula("n1"), celula("n2"))),
+        ])),
+        ("imagem_ancorada", corpo("<w:p><w:r><w:t>com figura</w:t></w:r><w:r><w:drawing><wp:anchor xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" behindDoc=\"0\" distT=\"0\" distB=\"0\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" relativeHeight=\"1\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"914400\" cy=\"914400\"/><wp:wrapSquare wrapText=\"bothSides\"/><wp:docPr id=\"1\" name=\"Imagem 1\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:blipFill><a:blip r:embed=\"rId8\"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>")),
+    ];
+    for (nome, bytes) in casos {
+        let d = ler(&bytes).unwrap();
+        let volta = gravar(&d).unwrap();
+        let d2 = ler(&volta).unwrap();
+        let volta2 = gravar(&d2).unwrap();
+        // A nota gravada começa com um espaço depois do número; o resto tem de ser igual.
+        let sem_espaco = |b: &[u8]| textos(b).replace("| |", "|");
+        assert_eq!(sem_espaco(&volta), textos(&bytes), "{nome}: perdeu algo ao salvar");
+        assert_eq!(sem_espaco(&volta2), textos(&bytes), "{nome}: perdeu algo na segunda volta");
+    }
+}
