@@ -4703,6 +4703,14 @@ fn estica_do(s: &str) -> f32 {
 }
 
 /// A largura do `\includegraphics[width=…]` em pontos (0 = a natural); `0.8\linewidth` é fração da largura do texto.
+/// A largura e a altura (`height=`, 0 sem ela) do `\includegraphics[…]`. Com só a altura, a largura
+/// sai da proporção do arquivo (`projeto::embutir_imagens`).
+/// shortcut: o `keepaspectratio` com as duas medidas estica em vez de caber na caixa; fazer quando aparecer.
+fn tamanho_da_imagem(opcoes: &str, ctx: &Ctx) -> (f32, f32) {
+    let altura = opcoes_chave_valor(opcoes).iter().find(|(k, _)| k == "height").and_then(|(_, v)| comprimento(v, ctx)).unwrap_or(0.0);
+    (largura_da_imagem(opcoes, ctx), altura.max(0.0))
+}
+
 fn largura_da_imagem(opcoes: &str, ctx: &Ctx) -> f32 {
     let o = opcoes_chave_valor(opcoes);
     let Some((_, v)) = o.iter().find(|(k, _)| k == "width") else {
@@ -5100,6 +5108,8 @@ fn numeros_dos_rotulos(corpo: &str, teoremas: &HashMap<String, pacotes::Teorema>
                 }
                 _ => {}
             }
+        } else if nome == "caption" && corpo[i..i + n].ends_with('*') {
+            // `\caption*`: legenda sem número, não conta.
         } else if nome == "caption" && flutuante == "figura" {
             // A segunda legenda da mesma figura (uma em cada `minipage`) é outra figura, como no LaTeX.
             if !em_sub {
@@ -5940,13 +5950,13 @@ impl<'a> Analisador<'a> {
 
     fn imagem_solta(&mut self, n: usize) -> bool {
         let mut p = n;
-        let mut largura = 0.0;
+        let (mut largura, mut altura) = (0.0, 0.0);
         if let Some((o, k)) = opcional(&self.resto()[p..]) {
-            largura = largura_da_imagem(o, &self.ctx);
+            (largura, altura) = tamanho_da_imagem(o, &self.ctx);
             p += k;
         }
         let Some((g, k)) = grupo(&self.resto()[p..]) else { return false };
-        self.push_bloco(Conteudo::Imagem { origem: g.trim().to_string(), legenda: Vec::new(), largura, altura: 0.0 });
+        self.push_bloco(Conteudo::Imagem { origem: g.trim().to_string(), legenda: Vec::new(), largura, altura });
         self.i += p + k;
         true
     }
@@ -5955,7 +5965,7 @@ impl<'a> Analisador<'a> {
     fn legenda_solta(&mut self, n: usize) -> bool {
         let mut p = n;
         let mut tipo = if self.ctx.em_figura { 1 } else { 2 };
-        if self.resto()[..n].ends_with("captionof") {
+        if self.resto()[..n].trim_end_matches('*').ends_with("captionof") {
             let Some((t, k)) = grupo(&self.resto()[p..]) else { return false };
             tipo = if t.trim() == "figure" { 1 } else { 2 };
             p += k;
@@ -5963,9 +5973,18 @@ impl<'a> Analisador<'a> {
         if let Some((_, k)) = opcional(&self.resto()[p..]) {
             p += k;
         }
+        let sem_numero = self.resto()[..n].ends_with('*');
         let Some((g, k)) = grupo(&self.resto()[p..]) else { return false };
         let mut texto = self.inline_aqui(g);
         self.i += p + k;
+        // `\caption*{Fonte: …}`: o texto da legenda, centrado, sem número e fora da lista de figuras.
+        if sem_numero {
+            self.push_bloco(Conteudo::Paragrafo { texto });
+            if let Some(b) = self.saida.last_mut() {
+                b.atrib.alinhamento = Alinhamento::Centro;
+            }
+            return true;
+        }
         // A legenda da subfigura: "(a) …", sem número próprio, embaixo da imagem dela.
         if let Some(letra) = self.ctx.subfigura {
             texto.insert(0, Trecho { texto: format!("({letra}) "), estilo: self.ctx.classe.familia, ..Trecho::default() });
@@ -6695,7 +6714,8 @@ impl Analisador<'_> {
 
     fn figura(&mut self, corpo: &str) {
         // Mais de uma imagem, subfiguras ou um desenho: os blocos de dentro, com o `\caption` de figura.
-        if corpo.matches("\\includegraphics").count() != 1 || corpo.contains("\\begin{subfigure}") {
+        // O `\caption*` (sem número) também: a legenda dele é o `legenda_solta`.
+        if corpo.matches("\\includegraphics").count() != 1 || corpo.contains("\\begin{subfigure}") || corpo.contains("\\caption*") {
             let mut ctx = self.ctx.clone();
             ctx.em_figura = true;
             ctx.proxima_subfigura = std::rc::Rc::default();
@@ -6705,12 +6725,12 @@ impl Analisador<'_> {
             self.saida.extend(Analisador::novo(corpo, ctx).executar());
             return;
         }
-        let mut largura = 0.0;
+        let (mut largura, mut altura) = (0.0, 0.0);
         let origem = corpo.find("\\includegraphics").and_then(|p| {
             let r = &corpo[p + "\\includegraphics".len()..];
             let r = match opcional(r) {
                 Some((o, k)) => {
-                    largura = largura_da_imagem(o, &self.ctx);
+                    (largura, altura) = tamanho_da_imagem(o, &self.ctx);
                     &r[k..]
                 }
                 None => r,
@@ -6729,7 +6749,7 @@ impl Analisador<'_> {
             self.push_legenda(std::mem::take(&mut legenda), 1);
         }
         let numerada = !legenda.is_empty();
-        self.push_bloco(Conteudo::Imagem { origem, legenda, largura, altura: 0.0 });
+        self.push_bloco(Conteudo::Imagem { origem, legenda, largura, altura });
         // A legenda embaixo (o padrão do LaTeX) também é numerada: "Figura 1: …", com o separador da classe.
         if let Some(b) = self.saida.last_mut().filter(|_| numerada) {
             b.latex = self.ctx.separador_legenda.to_string();
@@ -6786,7 +6806,8 @@ impl Analisador<'_> {
     }
 
     fn tabular(&mut self, corpo: &str) {
-        let corpo = &expandir_tipos_de_coluna(corpo, &self.ctx.tipos_de_coluna);
+        // `\tabularnewline` é o `\\` da tabela (o que fica certo dentro de `p{…}` com `\raggedright`).
+        let corpo = &expandir_tipos_de_coluna(&corpo.replace("\\tabularnewline", "\\\\"), &self.ctx.tipos_de_coluna);
         let sem_repetir = tabelas::sem_cabecalho_repetido(corpo);
         let mut corpo: &str = &sem_repetir;
         while let Some((_, k)) = opcional(corpo) {
@@ -6817,7 +6838,7 @@ impl Analisador<'_> {
         }
         let tem_regua = ["\\hline", "\\toprule", "\\midrule", "\\bottomrule", "\\cline"].iter().any(|r| corpo.contains(r)) || colunas.contains('|');
         let cabecalho = corpo.contains("\\midrule") || corpo.matches("\\hline").count() >= 2 && corpo.find("\\hline").is_some_and(|p| p < 3);
-        let (linhas, mesclagens, fios) = tabelas::linhas_de_tabela(corpo, colunas, &self.ctx);
+        let (linhas, mesclagens, fios, verticais) = tabelas::linhas_de_tabela(corpo, colunas, &self.ctx);
         if linhas.len() == 1 && !tem_regua && linhas[0].len() > 1 && mesclagens.is_empty() {
             // Uma linha só, sem réguas: é arrumação de texto (nome à esquerda, data à direita), não tabela.
             let texto = linha_como_texto(&linhas[0], colunas.trim_end_matches(['@', '{', '}']).ends_with('r'));
@@ -6826,6 +6847,9 @@ impl Analisador<'_> {
             self.push_bloco(Conteudo::Tabela { cabecalho, linhas });
             if let Some(b) = self.saida.last_mut() {
                 b.mesclagens = mesclagens;
+                for (l, c, n) in verticais {
+                    b.tabela.celula_mut(l, c).linhas = n;
+                }
                 b.latex = format!("{}\n{}", tabelas::regua_sem_em_volta(colunas.trim()), fios.join(";"));
             }
         }
@@ -7339,6 +7363,64 @@ mod testes {
         }).collect();
         assert_eq!(paginas, ["", "3"], "o \\citealp e o \\citealt viram citação");
         assert!(texto_puro(t).ends_with(" e (2022)."), "{}", texto_puro(t));
+    }
+
+    #[test]
+    fn tabela_com_tabularnewline_ou_arrayrulecolor_continua_tabela() {
+        let d = ler("\\documentclass{article}\\usepackage{colortbl}\\begin{document}\\begin{tabular}{ll}a&b\\tabularnewline c&d\\tabularnewline\\end{tabular}\n\n\\arrayrulecolor{red}\\begin{tabular}{|l|l|}\\hline e&f\\\\ g&h\\\\\\hline\\end{tabular}\\end{document}");
+        assert_eq!(tipos(&d), ["tabela", "tabela"]);
+        let celulas = |i: usize| d.blocos[i].conteudo.textos().into_iter().map(|t| texto_puro(t)).collect::<Vec<_>>();
+        assert_eq!(celulas(0), ["a", "b", "c", "d"]);
+        assert_eq!(celulas(1), ["e", "f", "g", "h"]);
+    }
+
+    #[test]
+    fn caption_com_estrela_fica_sem_numero_e_nao_conta() {
+        let d = ler("\\documentclass{article}\\begin{document}\\begin{figure}\\centering\\includegraphics{a.png}\\caption*{Fonte: o autor.}\\end{figure}\n\\begin{table}\\caption*{Sem número}\\begin{tabular}{l}x\\\\y\\\\\\end{tabular}\\end{table}\n\\begin{figure}\\includegraphics{b.png}\\caption{Mapa}\\label{f}\\end{figure}\nVer \\ref{f}.\\end{document}");
+        let paragrafos: Vec<(String, u8, Alinhamento)> = d.blocos.iter().filter_map(|b| match &b.conteudo {
+            Conteudo::Paragrafo { texto } => Some((texto_puro(texto), b.atrib.legenda, b.atrib.alinhamento)),
+            _ => None,
+        }).collect();
+        assert_eq!(paragrafos[0], ("Fonte: o autor.".to_string(), 0, Alinhamento::Centro), "sem o `*` e sem número");
+        assert_eq!(paragrafos[1], ("Sem número".to_string(), 0, Alinhamento::Centro));
+        assert_eq!(paragrafos.last().unwrap().0, "Ver 1.", "a figura do `\\caption*` não conta");
+    }
+
+    #[test]
+    fn multirow_mescla_na_vertical() {
+        let d = ler("\\documentclass{article}\\usepackage{multirow}\\begin{document}\\begin{tabular}{lll}\\hline\\multirow{2}{*}{A} & 1 & \\multirow{9}{*}{C}\\\\ & & \\\\ & \\multirow{-2}{*}{Z} & \\\\\\hline\\end{tabular}\\end{document}");
+        let b = &d.blocos[0];
+        let Conteudo::Tabela { linhas, .. } = &b.conteudo else { panic!("{:?}", tipos(&d)) };
+        let altura = |l: usize, c: usize| b.tabela.celula(l, c).map_or(1, |p| p.linhas);
+        assert_eq!(altura(0, 0), 2);
+        // Cortado no fim da tabela.
+        assert_eq!(altura(0, 2), 3);
+        // `{-2}` sobe: a mescla começa na linha de cima e o texto vai para ela.
+        assert_eq!(altura(1, 1), 2);
+        assert_eq!(texto_puro(&linhas[1][1]), "Z");
+        assert!(linhas[2][1].is_empty());
+        // A célula de texto embaixo não fica encoberta: a mescla para antes dela.
+        let d = ler("\\documentclass{article}\\begin{document}\\begin{tabular}{ll}\\hline\\multirow{3}{*}{A} & 1\\\\ & 2\\\\ B & 3\\\\ \\multirow{-2}{*}{C} & 4\\\\\\hline\\end{tabular}\\end{document}");
+        let b = &d.blocos[0];
+        let Conteudo::Tabela { linhas, .. } = &b.conteudo else { panic!() };
+        assert_eq!(b.tabela.celula(0, 0).map(|p| p.linhas), Some(2));
+        assert_eq!(texto_puro(&linhas[2][0]), "B");
+        assert_eq!(texto_puro(&linhas[3][0]), "C", "a de cima tem texto: sem mescla, o C fica");
+        assert!(!b.tabela.celula(2, 0).is_some_and(|p| p.linhas >= 2));
+    }
+
+    #[test]
+    fn height_da_imagem_da_a_altura_e_a_largura_sai_da_proporcao() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend(200u32.to_be_bytes());
+        png.extend(100u32.to_be_bytes());
+        let arquivos = |n: &str| (n == "a.png").then(|| png.clone());
+        let l = ler_projeto("\\documentclass{article}\\usepackage{graphicx}\\begin{document}\\includegraphics[height=2cm]{a.png}\\end{document}", &arquivos);
+        let Conteudo::Imagem { largura, altura, .. } = &l.documento.blocos[0].conteudo else { panic!() };
+        assert!((altura - 56.69).abs() < 0.1 && (largura - 113.39).abs() < 0.1, "{largura} × {altura}");
+        // Sem o arquivo não há proporção: tamanho natural.
+        let Conteudo::Imagem { altura, .. } = &ler("\\documentclass{article}\\begin{document}\\includegraphics[height=2cm]{a.png}\\end{document}").blocos[0].conteudo else { panic!() };
+        assert_eq!(*altura, 0.0);
     }
 
     #[test]

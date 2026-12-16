@@ -153,9 +153,9 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `[width=3cm]`, `[width=8pt]`, `[width=12mm]` | Largura absoluta | faz | `latex.rs:1342` (largura_da_imagem), `latex.rs:245` (dimensao) |
 | `[width=0.5\linewidth]`, `\textwidth`, `\columnwidth`, `\hsize` | Largura relativa | faz | `latex.rs:1342` |
 | `[width=0.8\textwidth]` | Largura padrão do FeatherDocs | faz | `latex.rs:1342` (trata como natural) |
-| `[height=…]` | Altura | ignora em silêncio - a altura não é gravada (sai pela proporção da imagem) | `latex.rs:1342`; `latex/projeto.rs:181` (comentário) |
-| `[scale=…]` | Escala | ignora em silêncio - a largura não muda | `latex.rs:1342` (só `width` é lido) |
-| `[angle=…]` | Rotação | ignora em silêncio - a imagem não gira (o `width` junto é lido) | `latex.rs:1342` |
+| `[height=…]` | Altura | faz - vira a altura; com o arquivo, a largura sai da proporção (sem o arquivo, tamanho natural) | `latex.rs:1342`; `latex/projeto.rs:181` (comentário) |
+| `[scale=…]` | Escala | faz - a fração do tamanho natural do arquivo (sem o arquivo, tamanho natural) | `latex.rs:1342` (só `width` é lido) |
+| `[angle=…]` | Rotação | ignora em silêncio - a imagem não gira (o `width` junto é lido); o modelo não tem rotação | `latex.rs:1342` |
 | `[trim=…]`, `[clip]`, `[keepaspectratio]`, `[page=…]` | Recorte e opções | ignora em silêncio | `latex.rs:1342` |
 | PNG e JPEG (tamanho natural pelo cabeçalho) | Tamanho natural | faz | `latex/projeto.rs:212` (pixels), `latex/projeto.rs:262` (tipo) |
 | GIF e WEBP | Imagem | faz em parte - entram como data URL; o tamanho natural não é lido (pixels só aceita PNG e JPEG) (inferido) | `latex/projeto.rs:212` |
@@ -186,7 +186,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\captionsetup{font=bf}` | Legenda em negrito | faz | `latex.rs:77` (ler_texto, `legenda_negrito`) |
 | `\captionsetup{…}` com outras opções (labelsep, justification, position, labelfont, font=it) | Ajustes de legenda | avisa - só `font=bf` é lido; o resto vai para SemEfeito | `latex.rs:77` (ler_texto, aviso SemEfeito), `latex.rs:1450` |
 | `\captionof` | Legenda solta | faz (ver seção 2) | `latex.rs:1833` |
-| `\caption*{…}` (sem número) | Legenda sem número | faz em parte - na tabela sai a legenda sem número; na figura o `*` vaza no começo da legenda | sem tratamento |
+| `\caption*{…}` (sem número) | Legenda sem número | faz - sai centrada, sem número e sem o `*`, e não conta na numeração das figuras e tabelas | sem tratamento |
 | `\captionsetup` no corpo | Ajustes de legenda | ignora em silêncio no caso `font=bf`; avisa nos outros (SemEfeito) | `latex.rs:1450` (SEM_EFEITO) |
 | `\listoffigures` com legenda curta | Lista de figuras | faz em parte - usa a legenda longa | `latex.rs:1833` |
 
@@ -205,7 +205,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `@{…}`, `>{…}`, `<{…}`, `p{larg}`, `m{larg}`, `b{larg}`, `X` (tabularx) | Tipos e larguras de coluna | ignora em silêncio - a especificação não é lida, só o `r` final e as réguas | `latex.rs:2164` |
 | `\begin{tabularx}{larg}{…}` | Tabela de largura fixa | faz em parte - a largura é pulada; as colunas `X` não são distribuídas | `latex.rs:2032` (ambiente, pula `{larg}`), `latex.rs:2052` |
 | `\multicolumn{n}{align}{texto}` | Célula que ocupa n colunas | faz - vira mesclagem horizontal da célula | `latex.rs:1187` (fallback de barra), `latex/tabelas.rs:1` (módulo só com documentação) |
-| `\multirow{n}{larg}{texto}` | Célula que ocupa n linhas | faz em parte - o texto sai na primeira célula, sem `3*`; a mesclagem vertical não é feita | `latex.rs:1187` (fallback) |
+| `\multirow{n}{larg}{texto}` | Célula que ocupa n linhas | faz - vira mesclagem vertical da célula (cortada no fim da tabela e antes de uma célula com texto, que não some); `\multirow{-n}` sobe e o texto vai para a célula de cima | `latex.rs:1187` (fallback) |
 | `\cmidrule{i-j}`, `\addlinespace`, `\specialrule` (booktabs) | Réguas parciais e espaçamento | faz em parte - não vazam; as réguas parciais e o espaço extra não são desenhados | `latex.rs:1187` (fallback) |
 | `\toprule`, `\midrule`, `\bottomrule` (booktabs) | Réguas do booktabs | faz em parte - some; `\midrule` conta como cabeçalho; sem réguas no modelo | `latex.rs:2249` (linhas_de_tabela), `latex.rs:2178` |
 | `\\[2pt]` (com medida) | Espaço entre linhas | faz - a medida não vaza na célula | `latex.rs:2253` |
@@ -218,7 +218,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\caption` dentro de longtable | Legenda de tabela longa | faz - vira legenda centrada antes da tabela | `latex.rs:1833` (só no nível de bloco) |
 | `\caption` dentro de `table` (com tabular) | Legenda numerada | faz | `latex.rs:2056` (table executa os filhos), `latex.rs:1833` |
 | `\begin{array}` fora de fórmula | Matriz no texto | avisa - ambiente desconhecido; a especificação de colunas vaza (`lla&b`) | `latex/pacotes.rs:22` |
-| `\tabularnewline` | Quebra de linha | não faz - avisa e a tabela inteira vira um parágrafo | `latex.rs:1187` |
+| `\tabularnewline` | Quebra de linha | faz - vale como `\\` | `latex.rs:1187` |
 
 ---
 
@@ -228,13 +228,13 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 |---|---|---|---|
 | booktabs: `\toprule`, `\midrule`, `\bottomrule` | Réguas de tabela | faz em parte - ver seção 6 | `latex.rs:2249` |
 | booktabs: `\cmidrule`, `\addlinespace`, `\specialrule`, `\heavyrulewidth` | Réguas e espaços | faz em parte - ver seção 6 (não vazam; réguas parciais não desenhadas) | `latex.rs:1187` |
-| multirow: `\multirow` | Célula em várias linhas | faz em parte - ver seção 6 | `latex/tabelas.rs:1` (só documentação) |
+| multirow: `\multirow` | Célula em várias linhas | faz - ver seção 6 | `latex/tabelas.rs:1` (só documentação) |
 | `\multicolumn` | Célula em várias colunas | faz - ver seção 6 | `latex/tabelas.rs:1` (só documentação) |
 | `\cline` | Régua parcial | faz em parte - ver seção 6 | `latex.rs:2179` |
 | colortbl: `\rowcolors{i}{cor1}{cor2}` | Faixas alternadas | faz - vira o fundo listrado da tabela | `latex.rs:1187` (fallback) |
 | colortbl: `\cellcolor{cor}` | Cor da célula | avisa (SemEfeito) - a cor não é aplicada; o nome da cor não vaza | `latex.rs:1187` (fallback) |
 | colortbl: `\rowcolor{cor}`, `\columncolor{cor}` | Cor da linha ou coluna | avisa (SemEfeito) - a cor não é aplicada; o nome da cor não vaza | `latex.rs:1187` (fallback) |
-| `\arrayrulecolor{cor}` | Cor das réguas | não faz - avisa (SemEfeito) e a tabela que vem logo depois vira um parágrafo | `latex.rs:1450` (SEM_EFEITO) |
+| `\arrayrulecolor{cor}` | Cor das réguas | avisa (SemEfeito) - a cor das réguas não é aplicada; a tabela fica tabela. Atenção: tabela de uma linha só e sem régua vira texto de propósito (é arrumação, nome à esquerda e data à direita) | `latex.rs:1450` (SEM_EFEITO) |
 | `array` no texto (fora de equação) | Matriz | avisa - ambiente desconhecido; ver seção 6 | `latex/pacotes.rs:22` |
 | `array` dentro de equação | Matriz em fórmula | faz (repassa ao feather-math; matemática não auditada) | `latex.rs:2048` |
 
@@ -589,29 +589,26 @@ Contagem por estado depois da conferência de 15/12/2026 (linhas de tabela das s
 
 | Estado | Linhas | Parcela |
 |---|---|---|
-| faz | 206 | 56% |
-| faz em parte | 89 | 24% |
-| ignora em silêncio | 41 | 11% |
-| avisa | 26 | 7% |
-| não faz | 3 | 1% |
+| faz | 212 | 58% |
+| faz em parte | 86 | 24% |
+| ignora em silêncio | 39 | 11% |
+| avisa | 27 | 7% |
+| não faz | 1 | 0% |
 
-Total de 365 linhas. Em outubro eram 119 `faz` (33%) e 18 `não faz`.
+Total de 365 linhas (atualizado em 15/12/2026, depois das correções de tabela, legenda e imagem). Em outubro eram 119 `faz` (33%) e 18 `não faz`.
 
 O que ainda deixa o documento errado (conferido com trecho mínimo):
 
-- **`\arrayrulecolor{cor}` logo antes da tabela**: a tabela inteira vira um parágrafo (as células juntas).
-- **`\tabularnewline`**: avisa e a tabela inteira vira um parágrafo.
 - **`\begin{array}` fora de fórmula**: a especificação de colunas vaza como texto.
-- **`\caption*{…}` dentro de `figure`**: o `*` vaza no começo da legenda (na `table` funciona).
 - **`\restylefloat{figure}`, `\fancypagestyle{nome}`, `\fancyheadoffset{medida}`, `\inputminted`, `\babelprovide`**: avisam e o argumento vaza como texto.
 - **`\colorbox` e `\fcolorbox` no meio do parágrafo**: o trecho vira um parágrafo próprio com fundo.
 
 ### O que falta, do mais usado em relatórios e TCCs para o menos
 
-1. **Cor de célula e de linha (`\cellcolor`, `\rowcolor`, `\columncolor`) e `\arrayrulecolor`.** Avisam e não pintam; o `\arrayrulecolor` ainda desmancha a tabela seguinte. O `\rowcolors` já funciona.
-2. **Mesclagem vertical (`\multirow`).** O texto sai certo, mas a célula não é mesclada (a horizontal, `\multicolumn`, já é).
+1. **Cor de célula e de linha (`\cellcolor`, `\rowcolor`, `\columncolor`) e `\arrayrulecolor`.** Avisam e não pintam. O `\rowcolors` já funciona.
+2. **Rotação de imagem (`angle=`).** O modelo não tem rotação.
 3. **Réguas parciais (`\cline`, `\cmidrule`).** Não vazam mais; a régua parcial não é desenhada.
-4. **Imagem com `height`, `scale` e `angle`.** Só o `width` é lido.
+4. **`keepaspectratio` com largura e altura.** A imagem estica em vez de caber na caixa.
 5. **abntex2: `\imprimirfolhadeaprovacao`, `\apendice`/`\anexo` no singular e `\imprimir…` das listas.** Capa, folha de rosto, resumo, `apendicesenv`/`anexosenv` e `\citeauthoronline` já funcionam.
 6. **Citações menos comuns (`\citetitle`, `\citeurl`, `\fullcite`, `\cites`) e `\crefrange`, `\labelcref`, `\cpageref`, `\subref`.** Avisam e a chave vaza.
 7. **`\setlength{\parindent}` no corpo e `\renewcommand{\baselinestretch}`.** Sem efeito e sem aviso (no preâmbulo o `\parindent` e o `setspace` funcionam).

@@ -516,7 +516,10 @@ pub(super) fn embutir_imagens(doc: &mut Documento, arquivos: Arquivos, coletor: 
                 }
                 // Sem a altura no código, ela sai da proporção da imagem (senão a página a deforma).
                 if let (Some((w, h)), Conteudo::Imagem { largura, altura, .. }) = (pixels(&bytes), &mut b.conteudo) {
-                    if *largura <= 0.0 {
+                    if *largura <= 0.0 && *altura > 0.0 && h > 0 {
+                        // Só o `height=`: a largura vem da proporção.
+                        *largura = *altura * w as f32 / h as f32;
+                    } else if *largura <= 0.0 {
                         // O tamanho natural do pdfLaTeX: a resolução gravada no PNG, ou um pixel por ponto.
                         // Largura negativa é o `scale=` do `\includegraphics`.
                         let escala = if *largura < 0.0 { -*largura } else { 1.0 };
@@ -569,8 +572,12 @@ pub(super) fn embutir_imagens(doc: &mut Documento, arquivos: Arquivos, coletor: 
 /// cabeçalho sem arquivo sai (seria um retângulo cinza).
 pub(super) fn sem_escala(doc: &mut Documento) {
     for b in &mut doc.blocos {
-        if let Conteudo::Imagem { largura, .. } = &mut b.conteudo {
+        if let Conteudo::Imagem { largura, altura, .. } = &mut b.conteudo {
             *largura = largura.max(0.0);
+            // Sem o arquivo não há proporção: o `height=` sozinho também fica para o tamanho natural.
+            if *largura == 0.0 {
+                *altura = 0.0;
+            }
         }
     }
     let x = &mut doc.extras;

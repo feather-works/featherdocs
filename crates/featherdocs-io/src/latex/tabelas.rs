@@ -36,13 +36,12 @@ fn sem_comando(s: &mut String, nome: &str, args: usize) -> bool {
     achou
 }
 
-/// O texto de uma célula e quantas colunas ela ocupa: `\multicolumn{2}{c|}{texto}` ocupa 2;
-/// `\multirow{2}{*}{texto}` fica com o texto na primeira linha.
-/// shortcut: o FeatherDocs só mescla na horizontal; a célula do `\multirow` não desce.
-fn celula(src: &str) -> (&str, usize) {
+/// O texto de uma célula, quantas colunas e quantas linhas ela ocupa: `\multicolumn{2}{c|}{texto}`
+/// ocupa 2 colunas; `\multirow{2}{*}{texto}`, 2 linhas para baixo (`{-2}`: para cima, o texto embaixo).
+fn celula(src: &str) -> (&str, usize, i32) {
     let t = src.trim();
     if !t.starts_with('\\') {
-        return (src, 1);
+        return (src, 1, 1);
     }
     let (nome, n) = comando(t);
     let mut r = &t[n..];
@@ -53,24 +52,26 @@ fn celula(src: &str) -> (&str, usize) {
     };
     match nome {
         "multicolumn" => {
-            let Some((cols, a)) = grupo(r) else { return (src, 1) };
+            let Some((cols, a)) = grupo(r) else { return (src, 1, 1) };
             r = &r[a..];
-            let Some((_, b)) = grupo(r) else { return (src, 1) };
-            let Some((texto, _)) = grupo(&r[b..]) else { return (src, 1) };
-            let (dentro, _) = celula(texto);
-            (dentro, cols.trim().parse().unwrap_or(1).max(1))
+            let Some((_, b)) = grupo(r) else { return (src, 1, 1) };
+            let Some((texto, _)) = grupo(&r[b..]) else { return (src, 1, 1) };
+            // `\multicolumn{2}{c}{\multirow{2}{*}{x}}`: o bloco de 2×2.
+            let (dentro, _, linhas) = celula(texto);
+            (dentro, cols.trim().parse().unwrap_or(1).max(1), linhas)
         }
         "multirow" => {
             pular(&mut r);
-            let Some((_, a)) = grupo(r) else { return (src, 1) };
+            let Some((linhas, a)) = grupo(r) else { return (src, 1, 1) };
             r = &r[a..];
             pular(&mut r);
-            let Some((_, b)) = grupo(r) else { return (src, 1) };
+            let Some((_, b)) = grupo(r) else { return (src, 1, 1) };
             r = &r[b..];
             pular(&mut r);
-            grupo(r).map_or((src, 1), |(texto, _)| (texto, 1))
+            let linhas = linhas.trim().parse::<i32>().ok().filter(|n| *n != 0).unwrap_or(1);
+            grupo(r).map_or((src, 1, 1), |(texto, _)| (texto, 1, linhas))
         }
-        _ => (src, 1),
+        _ => (src, 1, 1),
     }
 }
 
@@ -107,9 +108,10 @@ fn fios_de(pedaco: &str) -> Vec<String> {
     fios
 }
 
-/// Linhas (`\\`) e células (`&`) de um `tabular`, sem as réguas, as mesclagens do `\multicolumn` e os
-/// fios de cada divisa entre linhas (uma a mais que as linhas).
-pub(super) fn linhas_de_tabela(corpo: &str, colunas: &str, ctx: &Ctx) -> (Vec<Vec<Celula>>, Vec<MesclagemTabela>, Vec<String>) {
+/// Linhas (`\\`) e células (`&`) de um `tabular`, sem as réguas, as mesclagens do `\multicolumn`, os
+/// fios de cada divisa entre linhas (uma a mais que as linhas) e as mescladas do `\multirow`
+/// (linha de cima, coluna, quantas linhas).
+pub(super) fn linhas_de_tabela(corpo: &str, colunas: &str, ctx: &Ctx) -> (Vec<Vec<Celula>>, Vec<MesclagemTabela>, Vec<String>, Vec<(usize, usize, usize)>) {
     let em_volta = em_volta_das_colunas(colunas);
     let mut fios: Vec<Vec<String>> = vec![Vec::new()];
     let mut limpo = corpo.to_string();
@@ -126,7 +128,8 @@ pub(super) fn linhas_de_tabela(corpo: &str, colunas: &str, ctx: &Ctx) -> (Vec<Ve
         }
     }
     let mut mesclagens = Vec::new();
-    let mut linhas = Vec::new();
+    let mut verticais = Vec::new();
+    let mut linhas: Vec<Vec<Celula>> = Vec::new();
     // Os fios vêm do código ainda com as réguas, pedaço a pedaço (os mesmos pedaços que o texto limpo).
     let crus = linhas_cruas(corpo);
     for (k, l) in linhas_cruas(&limpo).into_iter().enumerate() {
@@ -141,9 +144,12 @@ pub(super) fn linhas_de_tabela(corpo: &str, colunas: &str, ctx: &Ctx) -> (Vec<Ve
         }
         let mut celulas = Vec::new();
         for c in dividir_celulas(l) {
-            let (texto, colunas) = celula(&c);
+            let (texto, colunas, altura) = celula(&c);
             if colunas > 1 {
                 mesclagens.push(MesclagemTabela { linha: linhas.len(), coluna: celulas.len(), colunas });
+            }
+            if altura != 1 {
+                verticais.push((linhas.len(), celulas.len(), altura));
             }
             // A célula mesclada tem a régua dela (a do `\multicolumn`); as outras, o `>{…}`/`<{…}` da coluna.
             let texto = match em_volta.get(celulas.len()).filter(|_| colunas == 1) {
@@ -156,7 +162,23 @@ pub(super) fn linhas_de_tabela(corpo: &str, colunas: &str, ctx: &Ctx) -> (Vec<Ve
         linhas.push(celulas);
         fios.push(Vec::new());
     }
-    (linhas, mesclagens, fios.iter().map(|f| f.join(",")).collect())
+    let verticais = verticais.into_iter().filter_map(|(l, c, n)| mescla_vertical(&mut linhas, l, c, n)).collect();
+    (linhas, mesclagens, fios.iter().map(|f| f.join(",")).collect(), verticais)
+}
+
+/// A mescla do `\multirow{n}` na linha `l`, coluna `c`: (linha de cima, coluna, linhas), cortada no fim
+/// da tabela. Com `n` negativo ela sobe, e o texto vai para a célula de cima (a que o modelo mostra).
+/// Ela só cobre células vazias: a de texto encoberta sumiria da tela.
+fn mescla_vertical(linhas: &mut [Vec<Celula>], l: usize, c: usize, n: i32) -> Option<(usize, usize, usize)> {
+    let vazia = |linhas: &[Vec<Celula>], k: usize| linhas[k].get(c).is_some_and(Vec::is_empty);
+    if n < 0 {
+        // Sobe enquanto as de cima estão vazias; a última delas recebe o texto.
+        let topo = (l.saturating_sub(n.unsigned_abs() as usize - 1)..l).rev().take_while(|&k| vazia(linhas, k)).last()?;
+        linhas[topo][c] = std::mem::take(&mut linhas[l][c]);
+        return Some((topo, c, l - topo + 1));
+    }
+    let altura = 1 + (l + 1..linhas.len()).take(n as usize - 1).take_while(|&k| vazia(linhas, k)).count();
+    (altura >= 2).then_some((l, c, altura))
 }
 
 /// O `>{…}` e o `<{…}` (`array`) de cada coluna da régua: `>{\\bfseries}l<{ kg}` = ("\\bfseries", " kg").
@@ -268,8 +290,10 @@ mod testes {
     #[test]
     fn celulas_mescladas() {
         assert_eq!(regua_sem_em_volta(">{\\bfseries}l<{ kg}|p{2cm}"), "l|p{2cm}");
-        assert_eq!(celula("\\multicolumn{2}{c|}{\\textbf{Geração}}"), ("\\textbf{Geração}", 2));
-        assert_eq!(celula(" \\multirow{2}{*}{Cenário} "), ("Cenário", 1));
+        assert_eq!(celula("\\multicolumn{2}{c|}{\\textbf{Geração}}"), ("\\textbf{Geração}", 2, 1));
+        assert_eq!(celula(" \\multirow{2}{*}{Cenário} "), ("Cenário", 1, 2));
+        assert_eq!(celula("\\multirow{-3}{*}{X}"), ("X", 1, -3));
+        assert_eq!(celula("\\multicolumn{2}{c}{\\multirow{2}{*}{x}}"), ("x", 2, 2));
         let mut s = "a & b \\\\ \\cline{2-3} c".to_string();
         assert!(sem_comando(&mut s, "cline", 1));
         assert_eq!(s, "a & b \\\\  c");
