@@ -63,7 +63,7 @@ impl Sessao {
             EstiloDeCitacao::Abnt => 0.0,
         };
         let atrib = Atrib { recuo_esq: recuo, primeira: -recuo, entrelinha: 1.0, ..Atrib::default() };
-        let fontes: Vec<Fonte> = b.fontes.iter().filter(|f| palavra.is_none_or(|p| f.palavras.split(',').any(|x| x.trim() == p))).cloned().collect();
+        let fontes: Vec<Fonte> = b.fontes.iter().filter(|f| palavra.map_or(true, |p| f.palavras.split(',').any(|x| x.trim() == p))).cloned().collect();
         // A NBR 6023 separa as referências por uma linha em branco (o `\bibitemsep` do biblatex-abnt),
         // que não vai antes da primeira.
         let abnt = b.estilo == EstiloDeCitacao::Abnt;

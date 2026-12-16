@@ -63,7 +63,8 @@
           "• Alt+Shift+↑ e Alt+Shift+↓ sobem e descem o parágrafo do cursor (ou os parágrafos selecionados).",
           "• Pôr uma lista em ordem alfabética: selecione os parágrafos ou itens e clique em Ordenar de A a Z (Página inicial → Parágrafo); no menu clássico, Formatar → Ordenar parágrafos também tem de Z a A. Maiúsculas e acentos não contam, “item 2” vem antes de “item 10” e as linhas vazias vão para o fim. Um Ctrl+Z desfaz. Lista com subitens se ordena um nível por vez, e com o modo Sugerir ligado não se ordena.",
           "• No menu clássico (Ctrl+F1), Formatar também tem Aumentar e Diminuir fonte e o Espaço antes e depois do parágrafo, e Referências tem o Estilo de citação (ABNT, APA, Vancouver, IEEE, Chicago).",
-          "• Levar uma tabela para a planilha: com o cursor na tabela, clique com o botão direito → Copiar tabela como planilha (ou no menu clássico, Tabela). A tabela inteira vai para a área de transferência, uma célula por coluna; cole no FeatherSheet ou no Excel. A célula mesclada sai vazia no lugar dela."
+          "• Levar uma tabela para a planilha: com o cursor na tabela, clique com o botão direito → Copiar tabela como planilha (ou no menu clássico, Tabela). A tabela inteira vai para a área de transferência, uma célula por coluna; cole no FeatherSheet ou no Excel. A célula mesclada sai vazia no lugar dela.",
+          "• Mesclar células com texto: Mesclar → (Inserir → Editar tabela) junta o texto das células cobertas na primeira, separado por um espaço, como no Word; um Ctrl+Z desfaz tudo. Só recusa se uma das células tiver lista, imagem ou vários parágrafos."
         ]
       },
       "tabelas": {

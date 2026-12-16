@@ -176,8 +176,8 @@ pub fn docs_editar_celula(
 
 
 /// Mescla as células de uma seleção horizontal; com o cursor sem seleção,
-/// mescla a célula atual com a seguinte à direita. Não apaga conteúdos:
-/// o motor Tables recusa qualquer célula coberta que contenha valor.
+/// mescla a célula atual com a seguinte à direita. Não apaga conteúdos: o texto
+/// das células cobertas vai para a primeira, como no Word (um só Ctrl+Z desfaz).
 pub fn docs_mesclar_celulas(sessao: &mut Sessao) -> Result<Mudanca, String> {
     let (id, linha, coluna, origem) = contexto(sessao)?;
     let cursor = sessao.cursor();
@@ -213,12 +213,18 @@ pub fn docs_mesclar_celulas(sessao: &mut Sessao) -> Result<Mudanca, String> {
             linha: m.linha, coluna: m.coluna, linhas: 1, colunas: m.colunas,
         }).map_err(|e| format!("Mesclagem existente inválida: {e:?}"))?;
     }
+    // O motor recusa célula coberta com valor: o texto dela vai para a primeira no core.
+    for c in inicio + 1..=fim {
+        tabela.atualizar_valor(linha, c, feather_tables::Valor::Vazio)
+            .map_err(|e| format!("Célula inválida: {e:?}"))?;
+    }
     tabela.mesclar(Regiao {
         linha, coluna: inicio, linhas: 1, colunas: fim - inicio + 1,
-    }).map_err(|e| format!("Não é possível mesclar células preenchidas ou sobrepostas: {e:?}"))?;
-    mesclagens.push(MesclagemTabela { linha, coluna: inicio, colunas: fim - inicio + 1 });
+    }).map_err(|e| format!("Não é possível mesclar células sobrepostas: {e:?}"))?;
+    let nova = MesclagemTabela { linha, coluna: inicio, colunas: fim - inicio + 1 };
+    mesclagens.push(nova);
     mesclagens.sort_by_key(|m| (m.linha, m.coluna));
-    sessao.tabela_mesclagens_definir(id, mesclagens, (linha, inicio))
+    sessao.tabela_mesclar_juntando(id, mesclagens, nova)
 }
 
 /// Desmescla a região em que está o cursor, conservando os trechos intactos.

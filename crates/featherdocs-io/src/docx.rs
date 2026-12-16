@@ -2074,7 +2074,7 @@ impl Leitor {
             ("w:tblPr", "w:tblStyle") => t.props.estilo = atributo(e, "w:val").unwrap_or_default(),
             ("w:tblPr", "w:tblLook") => t.props.aparencia = e.attributes_raw().trim().to_string(),
             ("w:tblPr", "w:tblLayout") => t.props.fixa = atributo(e, "w:type").as_deref() == Some("fixed"),
-            ("w:tblPr", "w:tblInd") if atributo(e, "w:type").as_deref().is_none_or(|t| t == "dxa") => t.props.recuo = pt("w:w").unwrap_or(0.0),
+            ("w:tblPr", "w:tblInd") if atributo(e, "w:type").as_deref().map_or(true, |t| t == "dxa") => t.props.recuo = pt("w:w").unwrap_or(0.0),
             ("w:tblCellMar", "w:left" | "w:start" | "w:right" | "w:end") => {
                 let m = t.props.margem_celulas.get_or_insert([4.0; 2]);
                 m[usize::from(matches!(nome, "w:right" | "w:end"))] = pt("w:w").unwrap_or(0.0);
@@ -2956,7 +2956,7 @@ impl Leitor {
         // O LibreOffice liga todo título à numeração de tópicos com formato "none": isso não é título numerado.
         let mostra_numero = |s: &EstiloDocx| {
             let nivel = s.num_id.as_deref().and_then(|n| self.numeracao.nums.get(n)).and_then(|(abs, _)| self.numeracao.niveis(abs).get(usize::from(s.ilvl)).cloned());
-            nivel.is_none_or(|n| nivel_mostra_numero(&n))
+            nivel.map_or(true, |n| nivel_mostra_numero(&n))
         };
         let titulos_numerados = self.estilos.mapa.values().any(|s| s.numerado && nivel_do_nome(&s.nome).is_some() && mostra_numero(s));
         self.doc.estilos.numeracao = if titulos_numerados { self.numeracao.titulos.unwrap_or(Numeracao::Decimal) } else { Numeracao::Nenhuma };

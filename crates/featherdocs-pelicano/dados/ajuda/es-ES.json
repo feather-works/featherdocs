@@ -63,7 +63,8 @@
           "• Alt+Shift+↑ y Alt+Shift+↓ suben y bajan el párrafo del cursor (o los párrafos seleccionados).",
           "• Poner una lista en orden alfabético: seleccione los párrafos o elementos y haga clic en Ordenar de la A a la Z (Inicio → Párrafo); en el menú clásico, Formato → Ordenar párrafos también tiene de la Z a la A. Las mayúsculas y los acentos no cuentan, “item 2” va antes de “item 10” y las líneas vacías van al final. Un Ctrl+Z lo deshace. Una lista con subelementos se ordena un nivel por vez, y con el modo Sugerir activado no se ordena.",
           "• En el menú clásico (Ctrl+F1), Formato también tiene Aumentar y Reducir tamaño y el espacio antes y después del párrafo, y Referencias tiene el Estilo de cita (ABNT, APA, Vancouver, IEEE, Chicago).",
-          "• Llevar una tabla a la hoja de cálculo: con el cursor en la tabla, clic derecho → Copiar tabla como hoja de cálculo (o Tabla en el menú clásico). La tabla entera va al portapapeles, una celda por columna; péguela en FeatherSheet o en Excel. La celda combinada sale vacía en su lugar."
+          "• Llevar una tabla a la hoja de cálculo: con el cursor en la tabla, clic derecho → Copiar tabla como hoja de cálculo (o Tabla en el menú clásico). La tabla entera va al portapapeles, una celda por columna; péguela en FeatherSheet o en Excel. La celda combinada sale vacía en su lugar.",
+          "• Combinar celdas con texto: Combinar → (Insertar → Editar tabla) junta el texto de las celdas cubiertas en la primera, separado por un espacio, como en Word; un Ctrl+Z lo deshace todo. Solo se niega si una de las celdas tiene una lista, una imagen o varios párrafos."
         ]
       },
       "tabelas": {

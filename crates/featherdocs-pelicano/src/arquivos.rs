@@ -10,9 +10,10 @@ pub fn ler(p: &Path) -> Result<Documento, String> {
         .and_then(|e| e.to_str())
         .and_then(Formato::da_extensao)
         .ok_or_else(|| tr("Formato não suportado. Use .fdoz, .docx, .md, .tex ou .zip (projeto LaTeX).").to_string())?;
-    let bytes = featherdocs_io::arquivo::ler(p).map_err(|e| match e.kind() {
-        std::io::ErrorKind::FileTooLarge => trf("O arquivo {} ultrapassa o limite seguro de 256 MiB.", &[&p.display()]),
-        _ => trf("Não consegui abrir {}: {}", &[&p.display(), &e]),
+    let bytes = featherdocs_io::arquivo::ler(p).map_err(|e| if featherdocs_io::arquivo::grande_demais(&e) {
+        trf("O arquivo {} ultrapassa o limite seguro de 256 MiB.", &[&p.display()])
+    } else {
+        trf("Não consegui abrir {}: {}", &[&p.display(), &e])
     })?;
     // O .tex pega ao lado dele o que usa: \input, o .bib e as imagens.
     abrir_na_pasta(formato, &bytes, p.parent())

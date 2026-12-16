@@ -91,8 +91,11 @@ uma célula da tabela para habilitá-los.
 - A alternância de **Cabeçalho** e **Excluir tabela** usam o motor
   Docs, pois o cabeçalho semântico e a substituição do bloco são
   operações específicas do documento.
-- Mesclar não descarta conteúdo de células preenchidas. Se a operação
-  for inválida, o editor apresenta um erro e mantém a tabela original.
+- Mesclar não descarta conteúdo de células preenchidas: desde 16/12/2026
+  o texto das células cobertas vai para a primeira, separado por espaço
+  (como no Word), no mesmo passo de desfazer. Célula com blocos (lista,
+  imagem, vários parágrafos) ainda recusa. Se a operação for inválida,
+  o editor apresenta um erro e mantém a tabela original.
 - Quatro linhas de controles foram distribuídas em grupos mais baixos
   para não ficarem cortadas pela altura fixa da Ribbon.
 

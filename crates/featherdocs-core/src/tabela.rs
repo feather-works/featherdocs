@@ -2,7 +2,7 @@
 //! linha de cabeçalho. Cada operação é um passo de desfazer.
 
 use crate::cursor::{Cursor, Pos};
-use crate::modelo::{Bloco, Conteudo, MesclagemTabela};
+use crate::modelo::{Bloco, Conteudo, MesclagemTabela, Trecho};
 use crate::sessao::{Mudanca, Sessao, Splice};
 
 /// As células de um pedaço de planilha copiado (FeatherSheet, Excel, LibreOffice: colunas
@@ -219,8 +219,56 @@ impl Sessao {
         mesclagens: Vec<MesclagemTabela>,
         celula: (usize, usize),
     ) -> Result<Mudanca, String> {
+        self.mesclagens_com(id, mesclagens, celula, None)
+    }
+
+    /// Como [`Sessao::tabela_mesclagens_definir`], mas o texto das células que `nova` cobre vai
+    /// antes para a primeira, separado por um espaço (o que o Word faz ao mesclar células
+    /// preenchidas), no mesmo passo de desfazer. `nova` precisa estar em `mesclagens` e caber na linha.
+    pub fn tabela_mesclar_juntando(
+        &mut self,
+        id: u64,
+        mesclagens: Vec<MesclagemTabela>,
+        nova: MesclagemTabela,
+    ) -> Result<Mudanca, String> {
+        self.mesclagens_com(id, mesclagens, (nova.linha, nova.coluna), Some(nova))
+    }
+
+    fn mesclagens_com(
+        &mut self,
+        id: u64,
+        mesclagens: Vec<MesclagemTabela>,
+        celula: (usize, usize),
+        juntar: Option<MesclagemTabela>,
+    ) -> Result<Mudanca, String> {
         let indice = self.idx(id).ok_or("A tabela não existe.")?;
-        let original = &self.doc.blocos[indice];
+        let mut original = self.doc.blocos[indice].clone();
+        if let (Some(m), Conteudo::Tabela { linhas, .. }) = (juntar, &mut original.conteudo) {
+            let fora = || String::from("A região de mesclagem está fora da tabela.");
+            let linha = linhas.get_mut(m.linha).ok_or_else(fora)?;
+            let fim = m.coluna.saturating_add(m.colunas);
+            if !mesclagens.contains(&m) || m.colunas < 2 || fim > linha.len() {
+                return Err(fora());
+            }
+            // Juntar o texto invalidaria os blocos (lista, imagem, vários parágrafos) da célula.
+            let com_blocos = (m.coluna..fim)
+                .any(|c| original.tabela.celula(m.linha, c).is_some_and(|p| p.blocos_valem(&linha[c])));
+            if com_blocos && linha[m.coluna + 1..fim].iter().any(|c| !c.is_empty()) {
+                return Err("Não é possível mesclar: uma das células tem lista, imagem ou vários parágrafos.".into());
+            }
+            for c in m.coluna + 1..fim {
+                let mut movido = std::mem::take(&mut linha[c]);
+                if movido.is_empty() {
+                    continue;
+                }
+                if let Some(ultimo) = linha[m.coluna].last() {
+                    let espaco = Trecho { estilo: ultimo.estilo, fmt: ultimo.fmt, ..Trecho::simples(" ") };
+                    linha[m.coluna].push(espaco);
+                }
+                linha[m.coluna].append(&mut movido);
+            }
+        }
+        let original = &original;
         let Conteudo::Tabela { linhas, .. } = &original.conteudo else {
             return Err("O bloco não é uma tabela.".into());
         };
@@ -244,7 +292,7 @@ impl Sessao {
                 }
             }
         }
-        if original.mesclagens == mesclagens {
+        if original.mesclagens == mesclagens && juntar.is_none() {
             return Ok(self.sem_mudanca());
         }
         let mut novo = original.clone();

@@ -1260,7 +1260,7 @@ fn listas_novas(preambulo: &str) -> HashMap<String, (bool, Vec<String>)> {
         let (nome, nivel) = alvo.split_once(',').map_or((alvo, None), |(n, k)| (n, k.trim().parse::<usize>().ok()));
         if let Some((_, niveis)) = listas.get_mut(nome.trim()) {
             for (k, o) in niveis.iter_mut().enumerate() {
-                if nivel.is_none_or(|n| n == k + 1) {
+                if nivel.map_or(true, |n| n == k + 1) {
                     *o = opcoes.to_string();
                 }
             }
@@ -1370,7 +1370,7 @@ fn listas_do_preambulo(preambulo: &str, cores: &HashMap<String, u32>, classe: Cl
                 continue;
             };
             for (t, c) in cor.iter_mut().enumerate() {
-                if alvo.as_deref().is_none_or(|a| a.split(',').any(|a| a.trim() == ["itemize", "enumerate"][t])) {
+                if alvo.as_deref().map_or(true, |a| a.split(',').any(|a| a.trim() == ["itemize", "enumerate"][t])) {
                     *c = achada;
                 }
             }
@@ -2578,7 +2578,7 @@ fn sem_tabulacao(codigo: &str, passo: usize) -> String {
         match c {
             '\t' => {
                 let n = passo - coluna % passo;
-                saida.extend(std::iter::repeat_n(' ', n));
+                saida.extend(std::iter::repeat(' ').take(n));
                 coluna += n;
             }
             '\n' => {
@@ -3069,7 +3069,7 @@ fn etoolbox(nome: &str, depois: &str, macros: &mut HashMap<String, MacroDef>, de
             if !decidir {
                 return Some(Passo::Copiar(k + j));
             }
-            let vazio = macros.get(&n).is_none_or(|m| m.corpo.trim().is_empty());
+            let vazio = macros.get(&n).map_or(true, |m| m.corpo.trim().is_empty());
             Passo::Trocar(ramos[if vazio { 0 } else { 1 }].to_string(), k + j)
         }
         "ifthenelse" => {
@@ -5682,7 +5682,7 @@ impl<'a> Analisador<'a> {
                 true
             }
             // Numa página que acabou de começar a quebra não faz nada (o `\clearpage` depois da capa).
-            "newpage" | "clearpage" | "pagebreak" if self.saida.last().is_none_or(|b| matches!(b.conteudo, Conteudo::QuebraDePagina)) => {
+            "newpage" | "clearpage" | "pagebreak" if self.saida.last().map_or(true, |b| matches!(b.conteudo, Conteudo::QuebraDePagina)) => {
                 self.i += n;
                 true
             }
@@ -6819,7 +6819,7 @@ impl Analisador<'_> {
         if valor("keywordstyle").is_some_and(|v| !v.contains("\\bfseries")) {
             saida.push_str(" sem_negrito");
         }
-        if valor("commentstyle").is_none_or(|v| v.contains("\\itshape")) {
+        if valor("commentstyle").map_or(true, |v| v.contains("\\itshape")) {
             saida.push_str(" italico");
         }
         if valor("frame").is_some_and(|f| !matches!(f.as_str(), "none" | "")) {

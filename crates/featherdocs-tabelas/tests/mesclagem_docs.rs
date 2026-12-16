@@ -38,13 +38,45 @@ fn mescla_duas_celulas_vazias_a_direita_com_undo_refazer() {
 }
 
 #[test]
-fn celula_com_conteudo_nao_pode_ser_encoberta() {
+fn mesclar_celula_preenchida_junta_o_texto_na_primeira_com_um_desfazer() {
     let (mut s, id) = fixture("Texto que não pode sumir");
     let antes = s.documento().clone();
-    let versao = s.versao();
+    docs_mesclar_celulas(&mut s).unwrap();
+    assert_eq!(mesclas(&s, id), vec![MesclagemTabela { linha: 0, coluna: 0, colunas: 2 }]);
+    let Conteudo::Tabela { linhas, .. } = &s.documento().blocos[0].conteudo else { panic!() };
+    let junto: String = linhas[0][0].iter().map(|t| t.texto.as_str()).collect();
+    assert_eq!(junto, "Origem Texto que não pode sumir");
+    assert!(linhas[0][1].is_empty());
+    s.desfazer().unwrap();
+    assert_eq!(s.documento(), &antes);
+}
+
+#[test]
+fn juntar_fora_da_linha_e_erro_sem_mudar_nada() {
+    let (mut s, id) = fixture("B");
+    let antes = s.documento().clone();
+    for m in [
+        MesclagemTabela { linha: 0, coluna: 5, colunas: 2 },
+        MesclagemTabela { linha: 0, coluna: 1, colunas: usize::MAX },
+        MesclagemTabela { linha: 3, coluna: 0, colunas: 2 },
+    ] {
+        assert!(s.tabela_mesclar_juntando(id, vec![m], m).is_err());
+    }
+    let m = MesclagemTabela { linha: 0, coluna: 0, colunas: 2 };
+    assert!(s.tabela_mesclar_juntando(id, Vec::new(), m).is_err());
+    assert_eq!(s.documento(), &antes);
+}
+
+#[test]
+fn celula_com_blocos_nao_junta_texto() {
+    use featherdocs_core::modelo::{Bloco, PropsCelula};
+    let (mut s, _) = fixture("Direita");
+    let mut d = s.documento().clone();
+    let lista = Bloco::novo(9, Conteudo::Paragrafo { texto: texto("Origem") });
+    d.blocos[0].tabela.celulas.push(PropsCelula { blocos: vec![lista], ..PropsCelula::default() });
+    s = Sessao::com_documento(d);
+    let antes = s.documento().clone();
     assert!(docs_mesclar_celulas(&mut s).is_err());
-    assert_eq!(mesclas(&s, id), Vec::<MesclagemTabela>::new());
-    assert_eq!(s.versao(), versao);
     assert_eq!(s.documento(), &antes);
 }
 

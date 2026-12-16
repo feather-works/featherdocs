@@ -63,7 +63,7 @@ fn frases_longas(texto: &str) -> Vec<(usize, usize, usize)> {
         // Fim de frase: . ! ? seguido de espaço (ou do fim), ou a quebra de linha; a nota de rodapé,
         // as aspas e o parêntese logo depois do ponto não contam. "Sr." também fecha; é raro numa frase longa.
         let depois = cs[i + 1..].iter().find(|&&c| !matches!(c, crate::modelo::OBJETO | '"' | '”' | '’' | '\'' | ')' | '»'));
-        let fecha = (matches!(c, '.' | '!' | '?') && depois.is_none_or(|p| p.is_whitespace())) || c == '\n';
+        let fecha = (matches!(c, '.' | '!' | '?') && depois.map_or(true, |p| p.is_whitespace())) || c == '\n';
         if fecha {
             if palavras > FRASE_LONGA {
                 v.push((ini, i + 1, palavras));

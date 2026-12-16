@@ -520,7 +520,7 @@ impl Corrida<'_> {
                     if lay.quebra_depois {
                         self.quebrar();
                         // A página nova é a `paginas.len() + 1`; sem a paridade pedida, fica uma em branco no meio.
-                        if lay.pagina_par.is_some_and(|par| (self.paginas.len() + 1).is_multiple_of(2) != par) {
+                        if lay.pagina_par.is_some_and(|par| ((self.paginas.len() + 1) % 2 == 0) != par) {
                             self.nova_pagina();
                         }
                     }

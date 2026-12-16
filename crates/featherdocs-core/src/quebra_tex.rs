@@ -178,7 +178,7 @@ fn tentar(fichas: &[Ficha], fatores: &[f32], primeira: f32, limite: f32, hifeniz
                         d += 10000.0;
                     }
                     let total = n.demeritos + d;
-                    if melhores[usize::from(classe)].is_none_or(|m| total < m.0) {
+                    if melhores[usize::from(classe)].map_or(true, |m| total < m.0) {
                         melhores[usize::from(classe)] = Some((total, a, r));
                     }
                 }

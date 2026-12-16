@@ -6,10 +6,28 @@ use std::path::{Path, PathBuf};
 /// O maior arquivo que se abre.
 pub const LIMITE: u64 = 256 * 1024 * 1024;
 
+/// O erro do arquivo que passa de [`LIMITE`] (o `ErrorKind::FileTooLarge` pede Rust 1.83, acima da
+/// versão mínima do crate): quem abre pergunta por [`grande_demais`].
+#[derive(Debug)]
+pub struct GrandeDemais;
+
+impl std::fmt::Display for GrandeDemais {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "o arquivo passa de {} MiB", LIMITE >> 20)
+    }
+}
+
+impl std::error::Error for GrandeDemais {}
+
+/// O erro de [`ler`] é o do arquivo grande demais.
+pub fn grande_demais(e: &std::io::Error) -> bool {
+    e.get_ref().is_some_and(|i| i.is::<GrandeDemais>())
+}
+
 /// Os bytes do arquivo `p`. Recusa o que não é arquivo comum (um FIFO travaria a leitura) e o que
-/// passa de [`LIMITE`] (com `ErrorKind::FileTooLarge`), sem ler tudo antes.
+/// passa de [`LIMITE`] ([`grande_demais`]), sem ler tudo antes.
 pub fn ler(p: &Path) -> std::io::Result<Vec<u8>> {
-    let grande = || std::io::Error::new(std::io::ErrorKind::FileTooLarge, format!("o arquivo passa de {} MiB", LIMITE >> 20));
+    let grande = || std::io::Error::new(std::io::ErrorKind::InvalidData, GrandeDemais);
     let arquivo = std::fs::File::open(p)?;
     let meta = arquivo.metadata()?;
     if !meta.is_file() {
@@ -65,6 +83,14 @@ pub fn gravar(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn arquivo_grande_demais_se_reconhece() {
+        let e = std::io::Error::new(std::io::ErrorKind::InvalidData, GrandeDemais);
+        assert!(grande_demais(&e));
+        assert_eq!(e.to_string(), "o arquivo passa de 256 MiB");
+        assert!(!grande_demais(&std::io::Error::new(std::io::ErrorKind::InvalidData, "outro")));
+    }
 
     #[test]
     fn grava_por_cima_mantendo_as_permissoes_e_le_de_volta() {

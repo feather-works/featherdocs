@@ -321,7 +321,7 @@ impl Analisador<'_> {
         blocos.extend(Analisador::novo(corpo.trim(), self.ctx.clone()).executar());
         // Como no `tcolorbox`: a moldura dentro das margens, o texto a 4 mm dela, cantos redondos.
         let recuo = 4.5 * 72.0 / 25.4;
-        let redonda = !so_barra && !o.iter().any(|(k, _)| k == "sharp corners") && valor("arc").is_none_or(|v| super::dimensao(&v, self.ctx.classe) != Some(0.0));
+        let redonda = !so_barra && !o.iter().any(|(k, _)| k == "sharp corners") && valor("arc").map_or(true, |v| super::dimensao(&v, self.ctx.classe) != Some(0.0));
         for b in &mut blocos {
             b.atrib.recuo_esq += recuo;
             b.atrib.recuo_dir += recuo;
