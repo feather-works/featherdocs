@@ -32,9 +32,10 @@ const ABREVIACOES: &[&str] = &[
     "GeV", "TeV", "kWh", "F", "fF", "pF", "nF", "uF", "H", "mH", "C", "nC", "mC", "uC", "K", "dB", "kibi", "mebi", "gibi",
 ];
 
-/// O número como o `siunitx` escreve: o ponto decimal vira vírgula, `e3` vira "× 10³", `+-` vira "±".
-pub(super) fn numero(n: &str) -> String {
-    let n = n.trim().replace("+-", " ± ").replace("\\pm", " ± ").replace('.', ",");
+/// O número como o `siunitx` escreve: o separador decimal vira vírgula (ponto com `ponto`, o
+/// `output-decimal-marker={.}` do `\sisetup`), `e3` vira "× 10³", `+-` vira "±".
+pub(super) fn numero(n: &str, ponto: bool) -> String {
+    let n = n.trim().replace("+-", " ± ").replace("\\pm", " ± ").replace(['.', ','], if ponto { "." } else { "," });
     let Some(p) = n.find(['e', 'E']).filter(|_| n.chars().any(|c| c.is_ascii_digit())) else { return n };
     let (base, exp) = (n[..p].trim(), &n[p + 1..]);
     let exp: String = exp.trim().chars().map(sobrescrito).collect();
@@ -119,7 +120,8 @@ pub(super) fn unidade(u: &str) -> String {
 
 /// O texto do comando do `siunitx` que começa em `depois` (logo após o nome) e quantos bytes ele leu.
 /// `None` se não é um deles ou se faltam argumentos.
-pub(super) fn ler(nome: &str, depois: &str) -> Option<(String, usize)> {
+pub(super) fn ler(nome: &str, depois: &str, ponto: bool) -> Option<(String, usize)> {
+    let numero = |n: &str| numero(n, ponto);
     let mut k = opcional(depois).map_or(0, |(_, n)| n);
     let mut arg = || {
         let (g, n) = grupo(&depois[k..])?;
@@ -165,7 +167,7 @@ fn juntar(n: &str, u: &str) -> String {
 }
 
 /// Os comandos do `siunitx` dentro de uma fórmula viram `\text{…}` (o feather-math não os conhece).
-pub(super) fn em_formula(f: &str) -> String {
+pub(super) fn em_formula(f: &str, ponto: bool) -> String {
     if !f.contains('\\') {
         return f.to_string();
     }
@@ -178,12 +180,12 @@ pub(super) fn em_formula(f: &str) -> String {
         // O `\ifmmode` dentro da fórmula: o ramo dela (o texto guardado é LaTeX que compila).
         if nome == "featherseformula" {
             if let Some((g, k)) = super::grupos(&f[i + n..], 2) {
-                saida.push_str(&em_formula(g[0]));
+                saida.push_str(&em_formula(g[0], ponto));
                 i += n + k;
                 continue;
             }
         }
-        match ler(nome, &f[i + n..]) {
+        match ler(nome, &f[i + n..], ponto) {
             Some((t, k)) => {
                 saida.push_str(&format!("\\text{{{}}}", t.replace('\u{a0}', "\\,").replace('%', "\\%")));
                 i += n + k;
@@ -204,21 +206,24 @@ mod testes {
 
     #[test]
     fn numeros_e_unidades() {
-        assert_eq!(ler("SI", "{5,4}{\\kilo\\watt}").unwrap().0, "5,4\u{a0}kW");
-        assert_eq!(ler("SI", "{98}{\\percent}").unwrap().0, "98%");
-        assert_eq!(ler("si", "{\\watt\\per\\square\\meter}").unwrap().0, "W/m²");
-        assert_eq!(ler("SI", "{520}{\\kilo\\watt\\hour}").unwrap().0, "520\u{a0}kWh");
-        assert_eq!(ler("SIrange", "{8}{12}{\\percent}").unwrap().0, "8% a 12%");
-        assert_eq!(ler("qty", "{2}{\\km\\per\\hour}").unwrap().0, "2\u{a0}km/h");
-        assert_eq!(ler("unit", "{\\kg\\per\\cubic\\m}").unwrap().0, "kg/m³");
-        assert_eq!(ler("SI", "{5}{\\us}").unwrap().0, "5\u{a0}µs");
-        assert_eq!(ler("SI", "{10}{\\kohm}").unwrap().0, "10\u{a0}kΩ");
-        assert_eq!(ler("numlist", "{1;2.5;3}").unwrap().0, "1, 2,5 e 3");
-        assert_eq!(ler("SIlist", "{1;2}{\\m}").unwrap().0, "1\u{a0}m e 2\u{a0}m");
-        assert_eq!(ler("ang", "{20}").unwrap().0, "20°");
-        assert_eq!(ler("num", "{1.5e3}").unwrap().0, "1,5 × 10³");
+        assert_eq!(ler("SI", "{5,4}{\\kilo\\watt}", false).unwrap().0, "5,4\u{a0}kW");
+        assert_eq!(ler("SI", "{98}{\\percent}", false).unwrap().0, "98%");
+        assert_eq!(ler("si", "{\\watt\\per\\square\\meter}", false).unwrap().0, "W/m²");
+        assert_eq!(ler("SI", "{520}{\\kilo\\watt\\hour}", false).unwrap().0, "520\u{a0}kWh");
+        assert_eq!(ler("SIrange", "{8}{12}{\\percent}", false).unwrap().0, "8% a 12%");
+        assert_eq!(ler("qty", "{2}{\\km\\per\\hour}", false).unwrap().0, "2\u{a0}km/h");
+        assert_eq!(ler("unit", "{\\kg\\per\\cubic\\m}", false).unwrap().0, "kg/m³");
+        assert_eq!(ler("SI", "{5}{\\us}", false).unwrap().0, "5\u{a0}µs");
+        assert_eq!(ler("SI", "{10}{\\kohm}", false).unwrap().0, "10\u{a0}kΩ");
+        assert_eq!(ler("numlist", "{1;2.5;3}", false).unwrap().0, "1, 2,5 e 3");
+        assert_eq!(ler("SIlist", "{1;2}{\\m}", false).unwrap().0, "1\u{a0}m e 2\u{a0}m");
+        assert_eq!(ler("ang", "{20}", false).unwrap().0, "20°");
+        assert_eq!(ler("num", "{1.5e3}", false).unwrap().0, "1,5 × 10³");
         // A macro `\kwp` (= `\si{\kilo\watt}p`) dentro da unidade.
-        assert_eq!(ler("SI", "{4,71}{\\si{\\kilo\\watt}p}").unwrap().0, "4,71\u{a0}kWp");
-        assert_eq!(em_formula("x = \\SI{8}{\\percent}"), "x = \\text{8\\%}");
+        assert_eq!(ler("SI", "{4,71}{\\si{\\kilo\\watt}p}", false).unwrap().0, "4,71\u{a0}kWp");
+        assert_eq!(em_formula("x = \\SI{8}{\\percent}", false), "x = \\text{8\\%}");
+        // `\sisetup{output-decimal-marker={.}}`: o ponto fica, e a vírgula da entrada vira ponto.
+        assert_eq!(ler("SI", "{5,4}{\\kilo\\watt}", true).unwrap().0, "5.4\u{a0}kW");
+        assert_eq!(ler("num", "{1.5e3}", true).unwrap().0, "1.5 × 10³");
     }
 }

@@ -7,7 +7,7 @@ use super::{grupo, opcional, Inline};
 impl Inline<'_> {
     /// Comandos em linha além dos básicos; devolve quantos bytes consumiu depois do nome.
     pub(super) fn extra(&mut self, nome: &str, depois: &str) -> Option<usize> {
-        if let Some((t, k)) = super::unidades::ler(nome, depois) {
+        if let Some((t, k)) = super::unidades::ler(nome, depois, self.ctx.ponto_decimal) {
             self.texto(&t, 0);
             return Some(k);
         }

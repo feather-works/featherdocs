@@ -349,13 +349,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     let classe = Classe::do_preambulo(preambulo);
     configurar_pagina(&mut doc, preambulo);
     cabecalho_e_rodape(&mut doc, preambulo, corpo, &cores, &macros, classe);
-    // A capa (`titlepage`) sai sem cabeçalho e sem rodapé.
-    if corpo_expandido.trim_start().starts_with("\\begin{titlepage}") {
-        let x = &mut doc.extras;
-        (x.cabecalho_primeira, x.rodape_primeira, x.primeira_diferente) = (Faixas::default(), Faixas::default(), true);
-        // E não conta: o `titlepage` volta o contador, a página seguinte é a 1.
-        x.pagina_inicial = 0;
-    }
+    capa_sem_cabecalho(&mut doc, &corpo_expandido);
     extras_da_pagina(&mut doc, preambulo, corpo, &cores);
     let colunas = colunas_do_documento(preambulo, &corpo_expandido);
     doc.extras.documento.colunas = colunas.0;
@@ -390,6 +384,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
         rotulos_do_preambulo: rotulos_do_preambulo(preambulo),
         estilo_url: preambulo.rfind("\\urlstyle").and_then(|i| grupo(&preambulo[i + 9..])).map_or(String::new(), |(g, _)| g.trim().to_string()),
         listings_utf8: ["literate", "inputencoding", "listingsutf8", "fontspec"].iter().any(|c| preambulo.contains(c)),
+        ponto_decimal: ponto_decimal(preambulo),
         tabulacao: preambulo.find("tabsize=").and_then(|p| preambulo[p + 8..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).filter(|t| *t > 0).unwrap_or(8),
         // As macros do texto (`\title{\hmwkClass}`) abertas: o `\maketitle` compõe depois da expansão do corpo.
         titulo_fonte: fonte_do_argumento(preambulo, "\\title").or_else(|| fonte_do_argumento(corpo, "\\title")).map_or_else(String::new, |t| expandir_macros(t.to_string(), &macros)),
@@ -420,6 +415,7 @@ fn ler_texto(fonte: &str, coletor: &avisos::Coletor, arquivos: Option<projeto::A
     apendices_do_abntex2(&mut doc, &estrutura, capitulo);
     idioma_do_documento(&mut doc, preambulo);
     titulos_em_maiusculas(&mut doc, preambulo, capitulo);
+    titulos_alinhados(&mut doc, preambulo, capitulo);
     for b in &mut doc.blocos {
         if let Conteudo::Titulo { nivel, .. } = b.conteudo {
             b.latex = formatos[usize::from(nivel.clamp(1, 6))].clone();
@@ -1458,6 +1454,29 @@ fn separar(src: &str) -> (&str, &str) {
 /// O argumento `{…}` do primeiro `comando` encontrado, já como texto puro.
 fn argumento_de(src: &str, comando: &str, cores: &HashMap<String, u32>) -> Option<String> {
     Some(texto_puro(&inline(fonte_do_argumento(src, comando)?, cores)).trim().to_string())
+}
+
+/// A capa (`titlepage`) sai sem cabeçalho e sem rodapé.
+fn capa_sem_cabecalho(doc: &mut Documento, corpo: &str) {
+    if corpo.trim_start().starts_with("\\begin{titlepage}") {
+        let x = &mut doc.extras;
+        (x.cabecalho_primeira, x.rodape_primeira, x.primeira_diferente) = (Faixas::default(), Faixas::default(), true);
+        // E não conta: o `titlepage` volta o contador, a página seguinte é a 1.
+        x.pagina_inicial = 0;
+    }
+}
+
+/// O `output-decimal-marker` do último `\sisetup` do preâmbulo que o diz é o ponto?
+/// shortcut: o `\sisetup` no meio do texto não muda o separador; fazer quando aparecer.
+fn ponto_decimal(preambulo: &str) -> bool {
+    let mut ponto = false;
+    for (i, _) in preambulo.match_indices("\\sisetup") {
+        let Some((g, _)) = grupo(&preambulo[i + 8..]) else { continue };
+        if let Some((_, v)) = opcoes_chave_valor(g).into_iter().rev().find(|(k, _)| k == "output-decimal-marker") {
+            ponto = v.trim().trim_matches(['{', '}']).trim() == ".";
+        }
+    }
+    ponto
 }
 
 /// O `{…}` do primeiro `comando` inteiro (o `\title`, não o `\titleformat`), como está no código.
@@ -3763,7 +3782,7 @@ impl Inline<'_> {
         match corpo.find(&resto[..abre]) {
             Some(f) => {
                 // `$$…$$` no meio do parágrafo: fica no texto, mas no estilo display (o feather-math compõe).
-                let formula = unidades::em_formula(corpo[..f].trim());
+                let formula = unidades::em_formula(corpo[..f].trim(), self.ctx.ponto_decimal);
                 let formula = formula.as_str();
                 if abre == 2 {
                     self.texto(&format!("\\displaystyle {formula}"), MATEMATICA);
@@ -3783,7 +3802,7 @@ impl Inline<'_> {
     fn matematica_parenteses(&mut self, resto: &str) -> usize {
         match resto.find("\\)") {
             Some(f) => {
-                self.texto(&unidades::em_formula(resto[..f].trim()), MATEMATICA);
+                self.texto(&unidades::em_formula(resto[..f].trim(), self.ctx.ponto_decimal), MATEMATICA);
                 f + 2
             }
             None => 0,
@@ -4673,6 +4692,8 @@ struct Ctx {
     estilo_url: String,
     /// O `tabsize` do `listings` (8 se o preâmbulo não diz).
     tabulacao: usize,
+    /// O `\sisetup{output-decimal-marker={.}}`: o `siunitx` escreve o número com ponto (sem ele, vírgula).
+    ponto_decimal: bool,
 }
 
 /// O quanto a entrelinha estica pelo `setspace` (`\onehalfspacing`, `\doublespacing`, `\setstretch{x}`)
@@ -4704,11 +4725,14 @@ fn estica_do(s: &str) -> f32 {
 
 /// A largura do `\includegraphics[width=…]` em pontos (0 = a natural); `0.8\linewidth` é fração da largura do texto.
 /// A largura e a altura (`height=`, 0 sem ela) do `\includegraphics[…]`. Com só a altura, a largura
-/// sai da proporção do arquivo (`projeto::embutir_imagens`).
-/// shortcut: o `keepaspectratio` com as duas medidas estica em vez de caber na caixa; fazer quando aparecer.
+/// sai da proporção do arquivo (`projeto::embutir_imagens`). Com as duas e `keepaspectratio`, a altura
+/// vai negativa: é a caixa onde a imagem cabe sem deformar, resolvida com a proporção do arquivo.
 fn tamanho_da_imagem(opcoes: &str, ctx: &Ctx) -> (f32, f32) {
-    let altura = opcoes_chave_valor(opcoes).iter().find(|(k, _)| k == "height").and_then(|(_, v)| comprimento(v, ctx)).unwrap_or(0.0);
-    (largura_da_imagem(opcoes, ctx), altura.max(0.0))
+    let o = opcoes_chave_valor(opcoes);
+    let altura = o.iter().find(|(k, _)| k == "height").and_then(|(_, v)| comprimento(v, ctx)).unwrap_or(0.0).max(0.0);
+    let largura = largura_da_imagem(opcoes, ctx);
+    let caixa = largura > 0.0 && altura > 0.0 && o.iter().any(|(k, v)| k == "keepaspectratio" && v.trim() != "false");
+    (largura, if caixa { -altura } else { altura })
 }
 
 fn largura_da_imagem(opcoes: &str, ctx: &Ctx) -> f32 {
@@ -4741,8 +4765,7 @@ fn titulos_em_maiusculas(doc: &mut Documento, preambulo: &str, capitulo: bool) {
     let opcoes = preambulo.find("\\documentclass").and_then(|i| opcional(&preambulo[i + 14..])).map_or(String::new(), |(o, _)| o.replace([' ', '\n', '\t'], ""));
     let mut niveis = Vec::new();
     for (k, divisao) in ["chapter", "section", "subsection", "subsubsection"].iter().enumerate() {
-        let formato = format!("\\titleformat{{\\{divisao}}}");
-        let pelo_titlesec = preambulo.find(&formato).and_then(|i| grupo(&preambulo[i + formato.len()..])).is_some_and(|(g, _)| g.contains("\\MakeUppercase"));
+        let pelo_titlesec = formato_do_titulo(preambulo, divisao).is_some_and(|g| g.contains("\\MakeUppercase"));
         if opcoes.contains(&format!("{divisao}=TITLE")) || pelo_titlesec {
             // O nível do título no documento: com `\chapter`, a seção é o nível 2.
             niveis.push(u8::try_from(k).unwrap_or(0) + u8::from(capitulo || k == 0));
@@ -4754,6 +4777,40 @@ fn titulos_em_maiusculas(doc: &mut Documento, preambulo: &str, capitulo: bool) {
                 for t in texto.iter_mut().filter(|t| t.marca.is_none() && t.estilo & MATEMATICA == 0) {
                     t.texto = t.texto.to_uppercase();
                 }
+            }
+        }
+    }
+}
+
+/// O estilo do `\titleformat{\divisao}[forma]{estilo}…` ou do `\titleformat*{\divisao}{estilo}` do `titlesec`.
+fn formato_do_titulo<'a>(preambulo: &'a str, divisao: &str) -> Option<&'a str> {
+    [format!("\\titleformat{{\\{divisao}}}"), format!("\\titleformat*{{\\{divisao}}}")].iter().find_map(|forma| {
+        // O último vale, como no LaTeX (o modelo define e o documento troca depois).
+        let r = &preambulo[preambulo.rfind(forma.as_str())? + forma.len()..];
+        let r = opcional(r).filter(|_| r.trim_start().starts_with('[')).map_or(r, |(_, k)| &r[k..]);
+        grupo(r).map(|g| g.0)
+    })
+}
+
+/// O `\centering`/`\filcenter` (ou `\raggedleft`/`\filleft`) no estilo do `\titleformat`: o título
+/// daquela divisão centrado (ou à direita).
+fn titulos_alinhados(doc: &mut Documento, preambulo: &str, capitulo: bool) {
+    let mut alinhamentos: [Option<Alinhamento>; 7] = Default::default();
+    for (divisao, sem, com) in DIVISOES {
+        let nivel = usize::from(if capitulo { com } else if divisao == "chapter" { continue } else { sem });
+        let Some(estilo) = formato_do_titulo(preambulo, divisao) else { continue };
+        alinhamentos[nivel] = if estilo.contains("\\centering") || estilo.contains("\\filcenter") {
+            Some(Alinhamento::Centro)
+        } else if estilo.contains("\\raggedleft") || estilo.contains("\\filleft") {
+            Some(Alinhamento::Direita)
+        } else {
+            None
+        };
+    }
+    for b in &mut doc.blocos {
+        if let Conteudo::Titulo { nivel, .. } = b.conteudo {
+            if let Some(a) = alinhamentos[usize::from(nivel.min(6))] {
+                b.atrib.alinhamento = a;
             }
         }
     }
@@ -4955,14 +5012,9 @@ fn formatos_dos_titulos(preambulo: &str, classe: Classe, cores: &HashMap<String,
             "subsection" => classe.tamanhos[5],
             _ => classe.tamanhos[4],
         }, NEGRITO | classe.familia, 0u32);
-        let formato = format!("\\titleformat{{\\{divisao}}}");
-        if let Some(i) = preambulo.find(&formato) {
-            let mut resto = &preambulo[i + formato.len()..];
-            resto = opcional(resto).map_or(resto, |(_, n)| &resto[n..]);
-            if let Some((f, _)) = grupo(resto) {
-                let (t, b, familia, c) = letra(f, classe, cores);
-                (tamanho, bits, cor) = (t.unwrap_or(tamanho), familia.unwrap_or(classe.familia) | b, c.unwrap_or(cor));
-            }
+        if let Some(f) = formato_do_titulo(preambulo, divisao) {
+            let (t, b, familia, c) = letra(f, classe, cores);
+            (tamanho, bits, cor) = (t.unwrap_or(tamanho), familia.unwrap_or(classe.familia) | b, c.unwrap_or(cor));
         }
         let (mut antes, mut depois) = match divisao {
             "chapter" => (50.0, 40.0),
@@ -5943,7 +5995,7 @@ impl<'a> Analisador<'a> {
     fn equacao_de(&mut self, abre: &str, fecha: &str) -> bool {
         let corpo = &self.resto()[abre.len()..];
         let Some(f) = corpo.find(fecha) else { return false };
-        self.push_bloco(Conteudo::Equacao { latex: unidades::em_formula(&limpar_formula(&corpo[..f])) });
+        self.push_bloco(Conteudo::Equacao { latex: unidades::em_formula(&limpar_formula(&corpo[..f]), self.ctx.ponto_decimal) });
         self.i += abre.len() + f + fecha.len();
         true
     }
@@ -6304,8 +6356,8 @@ impl Analisador<'_> {
             "verbatim" | "Verbatim" | "lstlisting" | "minted" => self.codigo(corpo, base),
             // O ambiente fica inteiro no LaTeX da equação: o feather-math sabe numerar (`equation`, `align`
             // sem estrela), alinhar no `&` e ler `\label`, `\tag` e `\nonumber`.
-            "displaymath" | "math" => self.push_bloco(Conteudo::Equacao { latex: unidades::em_formula(&limpar_formula(corpo)) }),
-            "split" => self.push_bloco(Conteudo::Equacao { latex: format!("\\begin{{aligned}}{}\\end{{aligned}}", unidades::em_formula(corpo.trim())) }),
+            "displaymath" | "math" => self.push_bloco(Conteudo::Equacao { latex: unidades::em_formula(&limpar_formula(corpo), self.ctx.ponto_decimal) }),
+            "split" => self.push_bloco(Conteudo::Equacao { latex: format!("\\begin{{aligned}}{}\\end{{aligned}}", unidades::em_formula(corpo.trim(), self.ctx.ponto_decimal)) }),
             "equation" | "align" | "eqnarray" | "multline" | "gather" | "flalign" | "alignat" | "xalignat" | "dmath" | "dgroup" | "dseries" | "empheq" => self.equacao(nome, base, corpo),
             // O resumo da classe `article`: "Resumo" em negrito, centrado, e o texto recuado.
             "abstract" => self.resumo(corpo),
@@ -6317,7 +6369,8 @@ impl Analisador<'_> {
             // A citação longa do abnTeX2 (NBR 10520): 4 cm da margem, letra reduzida, entrelinha simples.
             "citacao" => self.citacao_abnt(corpo),
             // `supertabular`/`xtab`: a tabela que quebra entre páginas (o FeatherDocs já quebra).
-            "tabular" | "tabularx" | "supertabular" | "xtabular" | "mpsupertabular" | "mpxtabular" => self.tabular(corpo),
+            // O `array` fora de fórmula (o LaTeX reclama de `$` faltando): as mesmas linhas e células do `tabular`.
+            "tabular" | "tabularx" | "supertabular" | "xtabular" | "mpsupertabular" | "mpxtabular" | "array" => self.tabular(corpo),
             // A `longtable` fica no meio da linha, a não ser que o `[l]`/`[r]` diga outra coisa.
             "longtable" => {
                 self.tabular(corpo);
@@ -6448,7 +6501,7 @@ impl Analisador<'_> {
     /// A equação numerada, com os `\label` de dentro ligados a ela.
     #[inline(never)]
     fn equacao(&mut self, nome: &str, base: &str, corpo: &str) {
-        self.push_bloco(Conteudo::Equacao { latex: format!("\\begin{{{nome}}}{}\\end{{{nome}}}", unidades::em_formula(corpo.trim())) });
+        self.push_bloco(Conteudo::Equacao { latex: format!("\\begin{{{nome}}}{}\\end{{{nome}}}", unidades::em_formula(corpo.trim(), self.ctx.ponto_decimal)) });
         // O `\label` de dentro fica na fórmula (o feather-math o lê) e também liga o `\ref` a ela.
         if matches!(base, "equation" | "multline") && corpo.matches("\\label").count() > 1 {
             let segundo = corpo.match_indices("\\label").nth(1).map_or("", |(p, _)| corpo[p..].split('}').next().unwrap_or(""));
@@ -7421,6 +7474,46 @@ mod testes {
         // Sem o arquivo não há proporção: tamanho natural.
         let Conteudo::Imagem { altura, .. } = &ler("\\documentclass{article}\\begin{document}\\includegraphics[height=2cm]{a.png}\\end{document}").blocos[0].conteudo else { panic!() };
         assert_eq!(*altura, 0.0);
+        // `keepaspectratio`: cabe na caixa sem deformar (a imagem é 2:1).
+        for (opcoes, esperado) in [("width=4cm,height=1cm,keepaspectratio", (56.69, 28.35)), ("width=2cm, height=5cm, keepaspectratio", (56.69, 28.35)), ("width=2cm,height=5cm", (56.69, 141.73))] {
+            let l = ler_projeto(&format!("\\documentclass{{article}}\\begin{{document}}\\includegraphics[{opcoes}]{{a.png}}\\end{{document}}"), &arquivos);
+            let Conteudo::Imagem { largura, altura, .. } = &l.documento.blocos[0].conteudo else { panic!() };
+            assert!((largura - esperado.0).abs() < 0.1 && (altura - esperado.1).abs() < 0.1, "{opcoes}: {largura} × {altura}");
+        }
+        // Sem o arquivo, a caixa fica só com a largura (a altura sai da proporção ao abrir).
+        let Conteudo::Imagem { largura, altura, .. } = &ler("\\documentclass{article}\\begin{document}\\includegraphics[width=4cm,height=1cm,keepaspectratio]{a.png}\\end{document}").blocos[0].conteudo else { panic!() };
+        assert!((largura - 113.39).abs() < 0.1 && *altura == 0.0, "{largura} × {altura}");
+    }
+
+    #[test]
+    fn array_fora_de_formula_vira_tabela() {
+        let l = ler_com_avisos("\\documentclass{article}\\begin{document}\\begin{array}{ll}a&b\\\\c&d\\\\\\end{array}\n\n$\\begin{array}{cc}1&2\\end{array}$\\end{document}");
+        assert!(l.avisos.is_empty(), "{:?}", l.avisos);
+        assert_eq!(tipos(&l.documento), ["tabela", "paragrafo"]);
+        assert_eq!(l.documento.blocos[0].conteudo.textos().into_iter().map(|t| texto_puro(t)).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+        // Dentro da fórmula continua da fórmula.
+        assert!(l.documento.blocos[1].conteudo.textos()[0].iter().all(|t| t.estilo & MATEMATICA != 0));
+    }
+
+    #[test]
+    fn titleformat_alinha_o_titulo() {
+        let d = ler("\\documentclass{article}\\usepackage{titlesec}\\titleformat{\\section}{\\bfseries\\large\\centering}{\\thesection}{1em}{}\\titleformat*{\\subsection}{\\raggedleft\\itshape}\\begin{document}\\section{A}\\subsection{B}\\subsubsection{C}\\end{document}");
+        let alinhamentos: Vec<Alinhamento> = d.blocos.iter().map(|b| b.atrib.alinhamento).collect();
+        assert_eq!(alinhamentos, [Alinhamento::Centro, Alinhamento::Direita, Alinhamento::Justificado]);
+        // O estilo do `\titleformat*` também vale (itálico, não o negrito padrão).
+        let e = featherdocs_core::modelo::Estilo::do_latex(2, &d.blocos[1].latex).expect("estilo");
+        assert!(e.bits & ITALICO != 0 && e.bits & NEGRITO == 0, "{:?}", d.blocos[1].latex);
+    }
+
+    #[test]
+    fn sisetup_com_ponto_decimal() {
+        let corpo = "\\begin{document}\\SI{1,5}{\\metre} e $\\num{2.5}$\\end{document}";
+        let texto = |pre: &str| {
+            let d = ler(&format!("\\documentclass{{article}}\\usepackage{{siunitx}}{pre}{corpo}"));
+            d.blocos[0].conteudo.textos()[0].iter().map(|t| t.texto.clone()).collect::<String>()
+        };
+        assert_eq!(texto(""), "1,5\u{a0}m e \\text{2,5}");
+        assert_eq!(texto("\\sisetup{group-digits=false, output-decimal-marker = {.}}"), "1.5\u{a0}m e \\text{2.5}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Paridade de abrangência do leitor LaTeX (FeatherDocs)
 
-Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026:** cada item que estava como `faz em parte`, `ignora em silêncio`, `avisa` ou `não faz` foi rodado com um trecho mínimo no leitor (`latex::ler_com_avisos`), olhando os blocos, a formatação e os avisos que saem. A coluna Estado mostra o resultado dessa rodada; muito do que faltava em outubro já funciona. A coluna "Onde no código" ficou como em outubro (os números de linha andaram). Itens sem a marca de conferência que continuam "(inferido)" não foram rodados.
+Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026:** cada item que estava como `faz em parte`, `ignora em silêncio`, `avisa` ou `não faz` foi rodado com um trecho mínimo no leitor (`latex::ler_com_avisos`), olhando os blocos, a formatação e os avisos que saem. A coluna Estado mostra o resultado dessa rodada; muito do que faltava em outubro já funciona. Numa segunda passada os itens `faz em parte` de figura, tabela, referência, citação e título também foram rodados. A coluna "Onde no código" ficou como em outubro (os números de linha andaram). Itens sem a marca de conferência que continuam "(inferido)" não foram rodados.
 
 **Relação com o inventário anterior.** Já existe `docs/PARIDADE-LATEX.md` (medição de 15/10/2026, gerada por exemplo `paridade_latex` que roda o leitor). Este documento é outra coisa: uma leitura do código, comando por comando, para responder "o leitor trata isto ou não". Não substitui a medição e não a corrige. Onde os dois se cruzam, a medição real vale mais que a leitura.
 
@@ -71,7 +71,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\today` | Data atual | faz - vira o campo de data do documento | `latex.rs:1145` (simbolo, ramo `"today"` vira ""); `exportar.rs:212` |
 | `\date{…}` | Data no título | faz - a data entra no `\maketitle` | `latex.rs:1453` (IGNORADOS), `latex.rs:1788` (titulo_do_documento) |
 | `\title{…}`, `\author{…}` | Título e autor | faz | `latex.rs:1666` (ramo), `latex.rs:1776` (guardar_meta) |
-| `\maketitle` | Bloco de título | faz em parte - título vira Titulo nível 1 e autor vira parágrafo em itálico; data, `\thanks` e a capa de abntex2 não entram | `latex.rs:1632`, `latex.rs:1788` |
+| `\maketitle` | Bloco de título | faz - título, autor e data centrados (com `\thanks` em nota) | `latex.rs:1632`, `latex.rs:1788` |
 | `\thanks{…}` | Nota no título | faz - vira nota de rodapé do autor | `latex.rs:1187` (fallback) |
 | `\and` (entre autores) | Separa autores | faz - os autores saem juntos no `\maketitle` | sem tratamento |
 | `\part{…}` | Divisão de nível acima de capítulo | faz - vira título de divisão centrado e sem número | `latex.rs:1443` (DIVISOES não tem part) |
@@ -84,8 +84,8 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\listoffigures`, `\listoftables` | Lista de figuras e tabelas | faz | `latex.rs:1570` (bloco, ramos de `\listof…`) |
 | `\listof…` (outras listas, ex.: algorithm) | Outras listas | avisa - `\listofalgorithms` e outras listas sem modelo avisam; `\listoffigures`/`\listoftables` funcionam | sem tratamento |
 | `\label{rótulo}` | Marca um ponto para referência | faz | `latex.rs:1497` (rotular), `latex.rs:1392` (numeros_dos_rotulos) |
-| `\ref{rótulo}` | Número do objeto marcado | faz em parte - link interno com o número; com `\chapter`, o número de seção sai sem o capítulo (a contagem em `numeros_dos_rotulos` não conta `\chapter`) (inferido); rótulo inexistente cai em `[chave]` | `latex.rs:1177`, `latex.rs:1187`, `latex.rs:1392` |
-| `\autoref{rótulo}` | Referência com nome | faz em parte - igual ao `\ref`, sem o nome do tipo ("Figura") | `latex.rs:1177` |
+| `\ref{rótulo}` | Número do objeto marcado | faz - link interno com o número; com `\chapter`, a seção sai "1.1" | `latex.rs:1177`, `latex.rs:1187`, `latex.rs:1392` |
+| `\autoref{rótulo}` | Referência com nome | faz - sai o tipo e o número ("Seção 1.1", "Figura 1"), com link | `latex.rs:1177` |
 | `\eqref{rótulo}` | Número de equação entre parênteses | faz | `latex.rs:1178` |
 | `\pageref{rótulo}` | Número da página | faz - vira referência de página que a sessão preenche ao paginar; `\pageref{LastPage}` vira o campo de total de páginas | `latex.rs:1187`, `latex.rs:429` |
 | `\footnote{…}` | Nota de rodapé | faz | `latex.rs:1188` |
@@ -127,7 +127,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 
 | Comando/ambiente | O que faz no LaTeX | Estado | Onde no código |
 |---|---|---|---|
-| `\begin{figure}` (e `figure*`) | Flutuante com imagem e legenda | faz em parte - uma imagem por figura: só o primeiro `\includegraphics` vira bloco; os demais são apagados do texto sem aviso | `latex.rs:2053` (ambiente), `latex.rs:2110` (figura), `latex.rs:2137-2151` (remoção de todos os `\includegraphics`) |
+| `\begin{figure}` (e `figure*`) | Flutuante com imagem e legenda | faz - cada `\includegraphics` vira um bloco de imagem; a legenda fica depois | `latex.rs:2053` (ambiente), `latex.rs:2110` (figura), `latex.rs:2137-2151` (remoção de todos os `\includegraphics`) |
 | Segunda e demais imagens dentro de uma figura | Imagens extras | faz - cada imagem vira um bloco de imagem; a legenda fica depois | `latex.rs:2146-2151` |
 | `\begin{table}` (e `table*`) com tabular | Tabela flutuante | faz em parte - a tabela sai no fluxo; a posição flutuante é perdida | `latex.rs:2055-2058` |
 | `\begin{table}` com imagem dentro | Figura | faz (vira figura) | `latex.rs:2055` |
@@ -156,7 +156,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `[height=…]` | Altura | faz - vira a altura; com o arquivo, a largura sai da proporção (sem o arquivo, tamanho natural) | `latex.rs:1342`; `latex/projeto.rs:181` (comentário) |
 | `[scale=…]` | Escala | faz - a fração do tamanho natural do arquivo (sem o arquivo, tamanho natural) | `latex.rs:1342` (só `width` é lido) |
 | `[angle=…]` | Rotação | ignora em silêncio - a imagem não gira (o `width` junto é lido); o modelo não tem rotação | `latex.rs:1342` |
-| `[trim=…]`, `[clip]`, `[keepaspectratio]`, `[page=…]` | Recorte e opções | ignora em silêncio | `latex.rs:1342` |
+| `[trim=…]`, `[clip]`, `[keepaspectratio]`, `[page=…]` | Recorte e opções | faz em parte - `keepaspectratio` com largura e altura cabe na caixa sem deformar; `trim`, `clip` e `page` são ignorados | `latex.rs:1342` |
 | PNG e JPEG (tamanho natural pelo cabeçalho) | Tamanho natural | faz | `latex/projeto.rs:212` (pixels), `latex/projeto.rs:262` (tipo) |
 | GIF e WEBP | Imagem | faz em parte - entram como data URL; o tamanho natural não é lido (pixels só aceita PNG e JPEG) (inferido) | `latex/projeto.rs:212` |
 | SVG | Vetor | faz em parte - entra como data URL; sem tamanho natural (inferido) | `latex/projeto.rs:181` |
@@ -196,28 +196,28 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 
 | Comando/ambiente | O que faz no LaTeX | Estado | Onde no código |
 |---|---|---|---|
-| `\begin{tabular}{colunas}` | Tabela simples | faz em parte - linhas e células sim; alinhamento por coluna (l, c, r) não aplicado; a especificação de colunas só serve para detectar réguas verticais e a última coluna `r` em linha única | `latex.rs:2164` (tabular), `latex.rs:2178` (tem_regua) |
+| `\begin{tabular}{colunas}` | Tabela simples | faz em parte - linhas e células sim; a especificação de colunas fica no bloco (réguas verticais e `l`/`c`/`r`), sem conferir na tela | `latex.rs:2164` (tabular), `latex.rs:2178` (tem_regua) |
 | `\begin{tabular}[t]{…}` | Alinhamento vertical | ignora em silêncio - o `[t]` é pulado (correto: não muda o conteúdo) | `latex.rs:2164` |
 | `&` (separa células) e `\\` (separa linhas) | Células e linhas | faz | `latex.rs:2247` (linhas_de_tabela), `latex.rs:2275` (dividir_celulas) |
-| `\hline` | Régua horizontal | faz em parte - some; serve só para decidir se a primeira linha é cabeçalho; o modelo não guarda régua por linha | `latex.rs:2249` (linhas_de_tabela), `latex.rs:2180` (cabecalho) |
-| `\cline{i-j}` | Régua em parte das colunas | faz em parte - o `\cline` não vaza; a régua parcial não é desenhada | `latex.rs:2249` (lista de réguas sem `\cline`), `latex.rs:2179` |
+| `\hline` | Régua horizontal | faz - vira fio desenhado entre as linhas | `latex.rs:2249` (linhas_de_tabela), `latex.rs:2180` (cabecalho) |
+| `\cline{i-j}` | Régua em parte das colunas | faz - vira fio parcial nas colunas i a j | `latex.rs:2249` (lista de réguas sem `\cline`), `latex.rs:2179` |
 | `\vline` e barra vertical nas colunas | Régua vertical | ignora em silêncio - só usado para decidir réguas; o modelo não tem réguas verticais | `latex.rs:2178` |
 | `@{…}`, `>{…}`, `<{…}`, `p{larg}`, `m{larg}`, `b{larg}`, `X` (tabularx) | Tipos e larguras de coluna | ignora em silêncio - a especificação não é lida, só o `r` final e as réguas | `latex.rs:2164` |
 | `\begin{tabularx}{larg}{…}` | Tabela de largura fixa | faz em parte - a largura é pulada; as colunas `X` não são distribuídas | `latex.rs:2032` (ambiente, pula `{larg}`), `latex.rs:2052` |
 | `\multicolumn{n}{align}{texto}` | Célula que ocupa n colunas | faz - vira mesclagem horizontal da célula | `latex.rs:1187` (fallback de barra), `latex/tabelas.rs:1` (módulo só com documentação) |
 | `\multirow{n}{larg}{texto}` | Célula que ocupa n linhas | faz - vira mesclagem vertical da célula (cortada no fim da tabela e antes de uma célula com texto, que não some); `\multirow{-n}` sobe e o texto vai para a célula de cima | `latex.rs:1187` (fallback) |
-| `\cmidrule{i-j}`, `\addlinespace`, `\specialrule` (booktabs) | Réguas parciais e espaçamento | faz em parte - não vazam; as réguas parciais e o espaço extra não são desenhados | `latex.rs:1187` (fallback) |
-| `\toprule`, `\midrule`, `\bottomrule` (booktabs) | Réguas do booktabs | faz em parte - some; `\midrule` conta como cabeçalho; sem réguas no modelo | `latex.rs:2249` (linhas_de_tabela), `latex.rs:2178` |
+| `\cmidrule{i-j}`, `\addlinespace`, `\specialrule` (booktabs) | Réguas parciais e espaçamento | faz em parte - o `\cmidrule` vira fio parcial; `\addlinespace` e `\specialrule` não vazam, sem o espaço extra | `latex.rs:1187` (fallback) |
+| `\toprule`, `\midrule`, `\bottomrule` (booktabs) | Réguas do booktabs | faz - viram os fios de cima, do meio e de baixo; o `\midrule` marca o cabeçalho | `latex.rs:2249` (linhas_de_tabela), `latex.rs:2178` |
 | `\\[2pt]` (com medida) | Espaço entre linhas | faz - a medida não vaza na célula | `latex.rs:2253` |
 | Tabela com uma só linha e sem réguas | Arrumação de texto | faz em parte - vira parágrafo (a última coluna `r` vai para a direita com tabulação) | `latex.rs:2183` |
 | `\renewcommand{\arraystretch}{x}` | Altura das linhas | faz | `latex.rs:1741` (ignorado), `latex.rs:1335` (estica_do) |
 | `\setlength{\tabcolsep}{…}` | Espaço entre colunas | ignora em silêncio | `latex.rs:1024` |
 | `\begin{tabular*}{larg}{…}` | Tabela com largura exata | faz - vira tabela comum (a largura total é ignorada) | `latex/pacotes.rs:22` |
-| `\begin{longtable}` | Tabela que quebra de página | faz em parte - as linhas entram; o cabeçalho repetido aparece duplicado (inferido) | `latex.rs:2052` |
+| `\begin{longtable}` | Tabela que quebra de página | faz - as linhas entram e o cabeçalho repetido não duplica | `latex.rs:2052` |
 | `\endfirsthead`, `\endhead`, `\endfoot`, `\endlastfoot` (longtable) | Marcas de cabeçalho e rodapé | faz - o cabeçalho repetido não duplica | `latex.rs:1187` (fallback) |
 | `\caption` dentro de longtable | Legenda de tabela longa | faz - vira legenda centrada antes da tabela | `latex.rs:1833` (só no nível de bloco) |
 | `\caption` dentro de `table` (com tabular) | Legenda numerada | faz | `latex.rs:2056` (table executa os filhos), `latex.rs:1833` |
-| `\begin{array}` fora de fórmula | Matriz no texto | avisa - ambiente desconhecido; a especificação de colunas vaza (`lla&b`) | `latex/pacotes.rs:22` |
+| `\begin{array}` fora de fórmula | Matriz no texto | faz - vira tabela, como o `tabular` | `latex/pacotes.rs:22` |
 | `\tabularnewline` | Quebra de linha | faz - vale como `\\` | `latex.rs:1187` |
 
 ---
@@ -226,16 +226,16 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 
 | Comando/ambiente | O que faz no LaTeX | Estado | Onde no código |
 |---|---|---|---|
-| booktabs: `\toprule`, `\midrule`, `\bottomrule` | Réguas de tabela | faz em parte - ver seção 6 | `latex.rs:2249` |
-| booktabs: `\cmidrule`, `\addlinespace`, `\specialrule`, `\heavyrulewidth` | Réguas e espaços | faz em parte - ver seção 6 (não vazam; réguas parciais não desenhadas) | `latex.rs:1187` |
+| booktabs: `\toprule`, `\midrule`, `\bottomrule` | Réguas de tabela | faz - ver seção 6 | `latex.rs:2249` |
+| booktabs: `\cmidrule`, `\addlinespace`, `\specialrule`, `\heavyrulewidth` | Réguas e espaços | faz em parte - ver seção 6 | `latex.rs:1187` |
 | multirow: `\multirow` | Célula em várias linhas | faz - ver seção 6 | `latex/tabelas.rs:1` (só documentação) |
 | `\multicolumn` | Célula em várias colunas | faz - ver seção 6 | `latex/tabelas.rs:1` (só documentação) |
-| `\cline` | Régua parcial | faz em parte - ver seção 6 | `latex.rs:2179` |
+| `\cline` | Régua parcial | faz - ver seção 6 | `latex.rs:2179` |
 | colortbl: `\rowcolors{i}{cor1}{cor2}` | Faixas alternadas | faz - vira o fundo listrado da tabela | `latex.rs:1187` (fallback) |
 | colortbl: `\cellcolor{cor}` | Cor da célula | avisa (SemEfeito) - a cor não é aplicada; o nome da cor não vaza | `latex.rs:1187` (fallback) |
 | colortbl: `\rowcolor{cor}`, `\columncolor{cor}` | Cor da linha ou coluna | avisa (SemEfeito) - a cor não é aplicada; o nome da cor não vaza | `latex.rs:1187` (fallback) |
 | `\arrayrulecolor{cor}` | Cor das réguas | avisa (SemEfeito) - a cor das réguas não é aplicada; a tabela fica tabela. Atenção: tabela de uma linha só e sem régua vira texto de propósito (é arrumação, nome à esquerda e data à direita) | `latex.rs:1450` (SEM_EFEITO) |
-| `array` no texto (fora de equação) | Matriz | avisa - ambiente desconhecido; ver seção 6 | `latex/pacotes.rs:22` |
+| `array` no texto (fora de equação) | Matriz | faz - ver seção 6 | `latex/pacotes.rs:22` |
 | `array` dentro de equação | Matriz em fórmula | faz (repassa ao feather-math; matemática não auditada) | `latex.rs:2048` |
 
 ---
@@ -308,7 +308,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\begin{proof}…\end{proof}` | Prova com QED | faz - sai `Demonstração.` e o □ no fim | `latex/pacotes.rs:22` |
 | `\qed`, `\qedhere` | Quadradinho de fim de prova | faz em parte - dentro de `proof` sai o □; solto no texto o `\qed` avisa | sem tratamento |
 | `\theoremstyle{…}` | Estilo do teorema | faz (lido no preâmbulo) | `latex/avisos.rs:186` |
-| Pacote amsthm | Reconhecido | faz em parte - está na lista de pacotes conhecidos, mas nenhum comando é tratado | `latex/avisos.rs:197-210` |
+| Pacote amsthm | Reconhecido | faz - ver seção 13 | `latex/avisos.rs:197-210` |
 
 ---
 
@@ -320,7 +320,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\si{unidade}` | Unidade | faz - sai a unidade (`m`) | `latex.rs:1187` |
 | `\num{1234.5}` | Número com separador e vírgula decimal | faz - sai `1234,5` | `latex.rs:1187` |
 | `\SIrange`, `\numrange`, `\ang`, `\qty`, `\unit` | Intervalos e unidades | faz - `1 m a 2 m`, `1 a 2`, `30°`, `2 kg`, `m` | `latex.rs:1187` |
-| `\sisetup{…}` | Opções do pacote | ignora em silêncio (no preâmbulo) | `latex/avisos.rs:183` |
+| `\sisetup{…}` | Opções do pacote | faz em parte - o `output-decimal-marker` do preâmbulo vale (ponto ou vírgula); as outras opções são ignoradas | `latex/avisos.rs:183` |
 | Prefixos e nomes de unidades (kilo, metre, second…) | Vocabulário do siunitx | faz - prefixos e unidades comuns viram símbolos (`latex/unidades.rs`) | sem tratamento |
 
 ---
@@ -350,7 +350,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\Cref{rótulo}` | "Figura 1" com maiúscula | faz - sai `Figura 1` com link | `latex.rs:1187` |
 | `\crefrange{a}{b}`, `\labelcref`, `\cpageref` | Intervalos e variantes | avisa - sai a chave do rótulo como texto | `latex.rs:1187` |
 | `\crefname{tipo}{…}`, `\Crefname` | Nomes dos tipos | ignora em silêncio (no preâmbulo) | `latex/avisos.rs` (não lido) |
-| Pacote cleveref | Reconhecido | faz em parte - pacote aceito sem aviso, mas `\cref` não funciona | `latex/avisos.rs:197-210` |
+| Pacote cleveref | Reconhecido | faz - ver acima | `latex/avisos.rs:197-210` |
 
 ---
 
@@ -362,7 +362,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\textquote{…}`, `\foreignquote{…}` | Aspas de citação | faz - sai entre aspas | `latex.rs:1187` |
 | `\blockquote{…}` | Citação em bloco | avisa - sai o texto sem aspas nem recuo | `latex.rs:1187` |
 | `\MakeOuterQuote`, `\MakeAutoQuote` | Configuração de aspas | ignora em silêncio (no preâmbulo) | `latex/avisos.rs` (não lido) |
-| Pacote csquotes | Reconhecido | faz em parte - aceito sem aviso, mas `\enquote` não tem aspas | `latex/avisos.rs:197-210` |
+| Pacote csquotes | Reconhecido | faz - ver acima | `latex/avisos.rs:197-210` |
 
 ---
 
@@ -370,7 +370,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 
 | Comando/ambiente | O que faz no LaTeX | Estado | Onde no código |
 |---|---|---|---|
-| `\usepackage[brazil]{babel}` | Idioma | faz em parte - aceito sem aviso; os rótulos ("Figura", "Tabela") são fixos e a hifenização não é aplicada | `latex/avisos.rs:200` |
+| `\usepackage[brazil]{babel}` | Idioma | faz em parte - aceito; os rótulos ("Figura", "Seção") ficam em português mesmo com `english` | `latex/avisos.rs:200` |
 | `\selectlanguage{idioma}` | Troca de idioma | faz - o idioma do trecho muda | `latex.rs:1187` |
 | `\foreignlanguage{idioma}{texto}` | Trecho em outro idioma | faz - o texto sai no idioma; o nome do idioma não vaza | `latex.rs:1187` |
 | `\hyphenation{…}` | Hifenização | ignora em silêncio | `latex/avisos.rs:180` |
@@ -389,7 +389,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\nocite{*}` | Lista todas as fontes | faz | `latex.rs:1720`, `latex.rs:77` |
 | `\nocite{chave}` | Lista uma fonte | ignora em silêncio (só `*` tem efeito) | `latex.rs:1720` |
 | `\printbibliography` | Lista de referências | faz | `latex.rs:1720` (referencias) |
-| `\printbibliography[título=…]` | Lista com título próprio | faz em parte - o título e as opções são descartados em silêncio | `latex.rs:1720` (opções puladas) |
+| `\printbibliography[título=…]` | Lista com título próprio | faz - o `title=` vira o título da lista | `latex.rs:1720` (opções puladas) |
 | `\bibliography{arquivo}` | Lista (BibTeX) | faz em parte - aceita o arquivo do projeto; a lista sai com o título padrão | `latex.rs:1720`, `latex/projeto.rs:153` |
 | `\bibliographystyle{estilo}` | Estilo | ignora em silêncio - o estilo sai do preâmbulo, não do comando | `latex.rs:1461` (IGNORADOS), `latex.rs:196` (ler_fontes) |
 | `\addbibresource{arquivo.bib}` | Fonte (biblatex) | faz - lido do projeto (zip ou pasta) | `latex/projeto.rs:153` |
@@ -446,8 +446,8 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | Comando/ambiente | O que faz no LaTeX | Estado | Onde no código |
 |---|---|---|---|
 | `\titleformat{\section}{…\MakeUppercase…}` | Título em maiúsculas | faz | `latex.rs:1358` (titulos_em_maiusculas) |
-| `\titleformat{\section}{\bfseries\large\centering}` (negrito, tamanho, alinhamento) | Formato do título | faz em parte - lido sem aviso; o `\centering` não centraliza o título | `latex.rs:1358` |
-| `\titleformat` nos níveis chapter, section, subsection, subsubsection | Por nível | faz em parte - só capítulo a subseção no `\MakeUppercase`; paragraph e subparagraph não são lidos | `latex.rs:1358` |
+| `\titleformat{\section}{\bfseries\large\centering}` (negrito, tamanho, alinhamento) | Formato do título | faz - `\centering`/`\filcenter` centralizam, `\raggedleft`/`\filleft` alinham à direita; tamanho, negrito, itálico e cor também valem (no `\titleformat*` também) | `latex.rs:1358` |
+| `\titleformat` nos níveis chapter, section, subsection, subsubsection | Por nível | faz - de `\chapter` a `\subparagraph` | `latex.rs:1358` |
 | `\titlespacing{…}` | Espaços do título | ignora em silêncio (no preâmbulo) | `latex/avisos.rs:184` |
 | `\titleclass`, `\titlecontents` | Outros | ignora em silêncio (no preâmbulo) | sem tratamento |
 | `\titleformat` com `[display]` | Forma do título | ignora em silêncio | `latex.rs:1358` |
@@ -517,7 +517,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\begin{itemize}[label=--]` | Marcador próprio | faz - o marcador vira `--` | `latex.rs:2196` |
 | `\begin{itemize}[itemsep=…]` local | Espaço entre itens | ignora em silêncio | `latex.rs:2196` |
 | `\item[rótulo]` em `itemize` ou `enumerate` | Rótulo próprio | faz - o rótulo vira o marcador do item | `latex.rs:2229` (itens_de) |
-| `\begin{description}` com `\item[Termo]` | Lista de termos | faz em parte - vira lista com marcador; o termo é descartado em silêncio | `latex.rs:2042`, `latex.rs:2229` |
+| `\begin{description}` com `\item[Termo]` | Lista de termos | faz - o termo sai antes da definição | `latex.rs:2042`, `latex.rs:2229` |
 | Listas aninhadas (itemize dentro de enumerate, etc.) | Níveis | faz - até o nível 5 | `latex.rs:2191` (lista) |
 | `\begin{compactitem}`, `\begin{inparaenum}` | Listas compactas | faz - `compactitem` é lista; `inparaenum` sai na linha (1. b 2. c) | `latex/pacotes.rs:22` |
 
@@ -551,7 +551,7 @@ Levantamento de 18/10/2026, feito só lendo o código. **Conferido em 15/12/2026
 | `\titulo`, `\autor`, `\local`, `\data`, `\instituicao`, `\orientador`, `\coorientador`, `\preambulo`, `\tipotrabalho`, `\data` | Dados da capa | faz - os dados entram na capa e na folha de rosto | `latex.rs:77` (ler_texto) |
 | `\imprimircapa`, `\imprimirfolhaderosto`, `\imprimirfolhadeaprovacao` | Capa e folhas | faz em parte - `\imprimircapa` e `\imprimirfolhaderosto` montam as páginas; `\imprimirfolhadeaprovacao` avisa | `latex.rs:1187` |
 | `\begin{resumo}…\end{resumo}` (e `\imprimirresumo`) | Resumo em português | faz - sai o título "Resumo" centrado e o texto | `latex/pacotes.rs:22` |
-| `\begin{abstract}…\end{abstract}` | Resumo em inglês | faz em parte - vira citação (bloco recuado), sem título | `latex.rs:2051` |
+| `\begin{abstract}…\end{abstract}` | Resumo em inglês | faz - sai o título "Resumo" centrado e o texto | `latex.rs:2051` |
 | `\imprimirsumario`, `\imprimirlistadefiguras`, `\imprimirlistadetabelas`, `\imprimirindice`, `\imprimirbibliografia` | Listas e índices da ABNT | avisa - sem tratamento (o `\tableofcontents` e o `\printbibliography` funcionam) | `latex.rs:1187` |
 | `\apendice`, `\anexo`, `\begin{apendice}`, `\begin{anexo}` | Apêndice e anexo | faz em parte - `apendicesenv`/`anexosenv` e `\apendices`/`\anexos` dão "APÊNDICE A –"; `\apendice` e `\anexo` (singular) avisam | `latex/pacotes.rs:22` |
 | `\abntexchapterfont`, `\abntexsectionfont` | Fonte dos títulos | ignora em silêncio (no preâmbulo) | sem tratamento |
@@ -589,17 +589,16 @@ Contagem por estado depois da conferência de 15/12/2026 (linhas de tabela das s
 
 | Estado | Linhas | Parcela |
 |---|---|---|
-| faz | 212 | 58% |
-| faz em parte | 86 | 24% |
-| ignora em silêncio | 39 | 11% |
-| avisa | 27 | 7% |
+| faz | 232 | 64% |
+| faz em parte | 70 | 19% |
+| ignora em silêncio | 37 | 10% |
+| avisa | 25 | 7% |
 | não faz | 1 | 0% |
 
 Total de 365 linhas (atualizado em 15/12/2026, depois das correções de tabela, legenda e imagem). Em outubro eram 119 `faz` (33%) e 18 `não faz`.
 
 O que ainda deixa o documento errado (conferido com trecho mínimo):
 
-- **`\begin{array}` fora de fórmula**: a especificação de colunas vaza como texto.
 - **`\restylefloat{figure}`, `\fancypagestyle{nome}`, `\fancyheadoffset{medida}`, `\inputminted`, `\babelprovide`**: avisam e o argumento vaza como texto.
 - **`\colorbox` e `\fcolorbox` no meio do parágrafo**: o trecho vira um parágrafo próprio com fundo.
 
@@ -608,11 +607,11 @@ O que ainda deixa o documento errado (conferido com trecho mínimo):
 1. **Cor de célula e de linha (`\cellcolor`, `\rowcolor`, `\columncolor`) e `\arrayrulecolor`.** Avisam e não pintam. O `\rowcolors` já funciona.
 2. **Rotação de imagem (`angle=`).** O modelo não tem rotação.
 3. **Réguas parciais (`\cline`, `\cmidrule`).** Não vazam mais; a régua parcial não é desenhada.
-4. **`keepaspectratio` com largura e altura.** A imagem estica em vez de caber na caixa.
+4. **Legenda e título curtos (`\caption[curta]{…}`, `\section[curto]{…}`).** A lista de figuras e o sumário usam o texto longo.
 5. **abntex2: `\imprimirfolhadeaprovacao`, `\apendice`/`\anexo` no singular e `\imprimir…` das listas.** Capa, folha de rosto, resumo, `apendicesenv`/`anexosenv` e `\citeauthoronline` já funcionam.
 6. **Citações menos comuns (`\citetitle`, `\citeurl`, `\fullcite`, `\cites`) e `\crefrange`, `\labelcref`, `\cpageref`, `\subref`.** Avisam e a chave vaza.
 7. **`\setlength{\parindent}` no corpo e `\renewcommand{\baselinestretch}`.** Sem efeito e sem aviso (no preâmbulo o `\parindent` e o `setspace` funcionam).
-8. **`\titleformat` com `\centering`, cores e `[display]`.** Lido sem aviso, mas o título não centraliza.
+8. **Rótulos em outra língua.** Com `babel` em inglês o `\autoref` ainda escreve "Figura" e "Seção".
 9. **`enumerate[start=5]`.** A lista começa em 1.
 10. **`\textasciitilde`, `\textasciicircum`, `\qed` fora de `proof`, `\blockquote`.** Avisam e somem.
 11. **`\definecolor` com cmyk, Hsb e `\colorlet`.** A cor não é registrada (avisa).
