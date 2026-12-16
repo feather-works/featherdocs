@@ -445,6 +445,26 @@ impl Sessao {
     pub fn tabela_tem_cabecalho(&self) -> bool {
         self.celula_do_cursor().is_some_and(|(i, _, _)| matches!(self.doc.blocos[i].conteudo, Conteudo::Tabela { cabecalho: true, .. }))
     }
+
+    /// A tabela do cursor inteira como planilha (TSV), sem precisar selecionar: para colar no
+    /// FeatherSheet ou no Excel. `None` fora de tabela.
+    pub fn tabela_como_planilha(&self) -> Option<String> {
+        let (i, _, _) = self.celula_do_cursor()?;
+        let Conteudo::Tabela { linhas, .. } = &self.doc.blocos[i].conteudo else { return None };
+        Some(grade_em_tsv(linhas))
+    }
+}
+
+/// As linhas da tabela em TSV, uma linha por linha e uma tabulação entre células, todas com o mesmo
+/// número de colunas (a célula coberta por mescla sai vazia, no lugar dela). A célula com tabulação,
+/// quebra ou aspas vai entre aspas, com as aspas dobradas, como as planilhas leem.
+pub fn grade_em_tsv(linhas: &[Vec<crate::modelo::Celula>]) -> String {
+    let colunas = linhas.iter().map(Vec::len).max().unwrap_or(0);
+    let campo = |c: &crate::modelo::Celula| {
+        let t = crate::inline::texto_puro(c).replace([crate::modelo::QUEBRA_DE_LINHA, crate::modelo::QUEBRA_DE_PARAGRAFO], "\n");
+        if t.contains(['\t', '\n', '"']) { format!("\"{}\"", t.replace('"', "\"\"")) } else { t }
+    };
+    linhas.iter().map(|l| (0..colunas).map(|c| l.get(c).map(campo).unwrap_or_default()).collect::<Vec<_>>().join("\t")).collect::<Vec<_>>().join("\n")
 }
 
 const BRANCO: u32 = 0xffff_ffff;
@@ -514,6 +534,18 @@ mod testes {
         let mut s = Sessao::com_documento(d);
         s.inserir_tabela(2, 2).unwrap();
         s
+    }
+
+    #[test]
+    fn tabela_como_planilha_sai_em_tsv() {
+        let mut s = com_tabela();
+        s.inserir_texto("1,5");
+        assert_eq!(s.tabela_como_planilha().as_deref(), Some("1,5\t\n\t"), "a tabela inteira, sem selecionar");
+        let c = |t: &str| vec![crate::modelo::Trecho::simples(t)];
+        let grade = vec![vec![c("Nome"), c("Valor"), c("Obs")], vec![c("a\tb"), c("2"), c("diz \"oi\"")], vec![c(&format!("x{}y", crate::modelo::QUEBRA_DE_LINHA))]];
+        assert_eq!(super::grade_em_tsv(&grade), "Nome\tValor\tObs\n\"a\tb\"\t2\t\"diz \"\"oi\"\"\"\n\"x\ny\"\t\t");
+        s.ir_para_bloco(s.documento().blocos.last().unwrap().id);
+        assert_eq!(s.tabela_como_planilha(), None, "fora da tabela");
     }
 
     fn medidas(s: &Sessao) -> (usize, usize) {

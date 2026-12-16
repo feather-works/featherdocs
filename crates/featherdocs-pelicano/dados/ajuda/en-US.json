@@ -62,7 +62,8 @@
           "• Next to each heading you see the words in its section. Drag the ⋮ handle to the left of a heading to move the whole section (subheadings and text included) somewhere else.",
           "• Alt+Shift+↑ and Alt+Shift+↓ move the paragraph at the cursor (or the selected paragraphs) up and down.",
           "• Putting a list in alphabetical order: select the paragraphs or items and click Sort A to Z (Home → Paragraph); in the classic menu, Format → Sort paragraphs also has Z to A. Capitals and accents are ignored, “item 2” comes before “item 10” and empty lines go to the end. One Ctrl+Z undoes it. A list with sub-items is sorted one level at a time, and nothing is sorted in Suggest mode.",
-          "• In the classic menu (Ctrl+F1), Format also has Increase and Decrease font size and the space before and after the paragraph, and References has the Citation style (ABNT, APA, Vancouver, IEEE, Chicago)."
+          "• In the classic menu (Ctrl+F1), Format also has Increase and Decrease font size and the space before and after the paragraph, and References has the Citation style (ABNT, APA, Vancouver, IEEE, Chicago).",
+          "• Taking a table to a spreadsheet: with the cursor in the table, right-click → Copy table as spreadsheet (or Table in the classic menu). The whole table goes to the clipboard, one cell per column; paste it into FeatherSheet or Excel. A merged cell comes out empty in its place."
         ]
       },
       "tabelas": {

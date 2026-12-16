@@ -185,6 +185,23 @@ fn tc_de_outra_lista_do_word_volta_com_o_identificador() {
 }
 
 #[test]
+fn tc_sem_identificador_volta_sem_identificador() {
+    let campo = |instr: &str, resultado: bool| format!("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {instr} </w:instrText></w:r>{}<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>", if resultado { "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>" } else { "" });
+    let titulo = format!("<w:p><w:pPr><w:pStyle w:val=\"Ttulo1\"/></w:pPr><w:r><w:t>Título longo</w:t></w:r>{}</w:p>", campo("TC \"Entrada\" \\l 2", false));
+    // Sem sumário montado por `TC`: o campo fica como veio, sem ganhar `\f`.
+    let d = ler(&corpo(&titulo)).unwrap();
+    assert_eq!(d.blocos[0].curto, "");
+    let xml = xml_do_documento(&d);
+    assert!(xml.contains("TC \"Entrada\" \\l 2") || xml.contains("TC &quot;Entrada&quot; \\l 2"), "volta igual");
+    assert!(!xml.contains("\\f C"), "não ganha identificador");
+    assert_eq!(ida_e_volta(&d).blocos[0].curto, "");
+    // Com o sumário montado por `TC` (`TOC \f`), o mesmo campo é a entrada curta do título.
+    let sumario = format!("<w:p>{}</w:p>", campo("TOC \\f \\l \"1-3\" \\h", true));
+    let d = ler(&corpo(&format!("{sumario}{titulo}"))).unwrap();
+    assert_eq!(d.blocos.iter().map(|b| b.curto.as_str()).collect::<Vec<_>>(), ["", "Entrada"]);
+}
+
+#[test]
 fn texto_curto_volta_no_campo_tc() {
     let mut d = Documento::vazio();
     d.acrescentar(Conteudo::Titulo { nivel: 2, texto: analisar("Um título longo") });

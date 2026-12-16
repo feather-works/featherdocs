@@ -109,6 +109,8 @@ pub enum Comando {
     /// Um estilo pronto da galeria (`ESTILOS_DE_TABELA`).
     TabelaEstilo(usize),
     TabelaLimparFormatacao,
+    /// A tabela do cursor inteira em TSV na área de transferência, para colar numa planilha.
+    TabelaCopiarPlanilha,
     TabelaExcluir,
     /// Bordas da tabela inteira (`todas`, `externas`, `nenhuma`).
     TabelaBordas(&'static str),
@@ -2791,6 +2793,12 @@ impl App {
             Comando::TabelaLimparFormatacao => {
                 self.sessao.tabela_formatacao_limpar();
             }
+            Comando::TabelaCopiarPlanilha => {
+                if let Some(t) = self.sessao.tabela_como_planilha() {
+                    self.status = tr("Tabela copiada: cole no FeatherSheet ou no Excel.").to_string();
+                    tarefa = Task::write_clipboard(t);
+                }
+            }
             Comando::TabelaCabecalho => {
                 if self.visao.formato.tabela.is_some() {
                     self.sessao.tabela_cabecalho();
@@ -4402,6 +4410,9 @@ impl App {
             .push(item("copy", tr("Copiar"), Msg::Comando(Comando::Copiar)))
             .push(item("clipboard", tr("Colar"), Msg::Comando(Comando::Colar)))
             .push(item("clipboard", tr("Colar sem formatação"), Msg::Comando(Comando::ColarSemFormatacao)));
+        if self.visao.formato.tabela.is_some() {
+            col = col.push(item("table", tr("Copiar tabela como planilha"), Msg::Comando(Comando::TabelaCopiarPlanilha)));
+        }
         if self.sessao.link_no_cursor().is_some() {
             col = col
                 .push(item("link-open", tr("Abrir link"), Msg::AbrirLink))

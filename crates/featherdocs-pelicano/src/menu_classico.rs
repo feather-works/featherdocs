@@ -120,6 +120,7 @@ pub fn menus(app: &App) -> Vec<(&'static str, Vec<Item>)> {
         cmd("excluir_celula", "Excluir linha", "", Comando::TabelaEstrutura("linha-")),
         cmd("excluir_celula", "Excluir coluna", "", Comando::TabelaEstrutura("coluna-")),
         cmd("trash", "Excluir tabela", "", Comando::TabelaExcluir),
+        cmd("copy", "Copiar tabela como planilha", "", Comando::TabelaCopiarPlanilha),
         sep(),
         cmd("mesclar_celulas", "Mesclar →", "", Comando::TabelaMesclar),
         cmd("desmesclar_celulas", "Desmesclar", "", Comando::TabelaDesmesclar),
@@ -509,6 +510,17 @@ mod testes {
                 assert_ne!(crate::localidade::tr_em(idioma, rotulo), rotulo, "{rotulo} sem tradução em {idioma}");
             }
         }
+    }
+
+    #[test]
+    fn copiar_tabela_como_planilha_no_menu_da_tabela() {
+        let mut app = App::default();
+        // A tabela nova deixa o cursor na primeira célula.
+        let _ = app.update(Msg::Comando(Comando::TabelaTam(2, 2)));
+        let tabela = menus(&app).into_iter().find(|(t, _)| *t == "Tabela").expect("menu Tabela com o cursor na tabela").1;
+        let Some(Acao::Msg(m)) = tabela.into_iter().find(|i| i.rotulo == "Copiar tabela como planilha").and_then(|i| i.acao) else { panic!("falta o item") };
+        let _ = app.update(Msg::DoMenu(Box::new(m)));
+        assert_eq!(app.status, "Tabela copiada: cole no FeatherSheet ou no Excel.");
     }
 
     #[test]

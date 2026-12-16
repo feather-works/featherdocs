@@ -1574,6 +1574,8 @@ struct Leitor {
     entradas_do_sumario: bool,
     /// Dentro do resultado do campo `TOC` (oculto): o texto da entrada do parágrafo aberto.
     texto_do_sumario: Option<String>,
+    /// O sumário do documento é montado por campos `TC` (`TOC \f`): o `TC` sem `\f` é entrada dele.
+    sumario_por_tc: bool,
     /// O tamanho (pt) lido de `wp:extent`, que vem antes do `a:blip` da mesma imagem.
     extensao: (f32, f32),
     /// A imagem do `w:drawing` (ou do `w:pict` antigo) aberto, juntando as propriedades até ele fechar.
@@ -1650,6 +1652,7 @@ impl Leitor {
             sumario_posto: false,
             entradas_do_sumario: false,
             texto_do_sumario: None,
+            sumario_por_tc: false,
             extensao: (0.0, 0.0),
             desenho: None,
             posicao_aberta: 0,
@@ -2130,6 +2133,7 @@ impl Leitor {
         let palavras: Vec<&str> = instr.split_whitespace().collect();
         match palavras.first().map(|p| p.to_ascii_uppercase()).as_deref() {
             Some("TOC") => {
+                self.sumario_por_tc |= palavras.iter().any(|p| p.eq_ignore_ascii_case("\\f"));
                 self.texto_do_sumario = Some(String::new());
                 let instr = instr.to_string();
                 self.com_par(|p| p.sumario = Some(instr));
@@ -2251,8 +2255,9 @@ impl Leitor {
                 // do sumário do Word) continua campo guardado, com as opções.
                 let de_titulo_ou_legenda = self.par.as_ref().is_some_and(|p| (1..=6).contains(&p.atrib.mais.nivel_topico) || p.estilo.as_deref().is_some_and(|id| matches!(id, "Caption" | "FDLegendaImagem") || self.estilos.get(id).is_some_and(|e| e.nivel.is_some())));
                 // Só os identificadores que o FeatherDocs grava (C sumário, F figuras, T tabelas): o `TC`
-                // de outra lista do Word (`\\f A`) fica campo guardado e volta como estava.
-                let identificador_nosso = instr.split("\\f").nth(1).and_then(|r| r.split_whitespace().next()).map_or(true, |id| matches!(id.trim_matches('"'), "C" | "F" | "T"));
+                // de outra lista do Word (`\f A`) fica campo guardado e volta como estava.
+                // O `TC` sem `\f` só é texto curto num sumário montado por `TC`; noutro, fica como veio.
+                let identificador_nosso = instr.split("\\f").nth(1).and_then(|r| r.split_whitespace().next()).map_or(self.sumario_por_tc, |id| matches!(id.trim_matches('"'), "C" | "F" | "T"));
                 if let Some(curto) = texto_do_tc(&instr).filter(|_| de_titulo_ou_legenda && identificador_nosso) {
                     self.com_par(|p| p.curto = curto);
                 } else if !instr.trim().is_empty() && !self.campo_objeto(&instr) {
@@ -2961,7 +2966,7 @@ impl Leitor {
 /// O sumário de uma instrução `TOC`: `\o "1-3"` (níveis), `\c "Figura"` (lista de figuras), `\n` (sem números).
 fn sumario_de(instr: &str) -> Conteudo {
     let niveis = instr.split("\\o").nth(1).and_then(|r| r.trim().trim_start_matches('"').split(['-', '"']).nth(1)).and_then(|n| n.trim().parse::<u8>().ok()).unwrap_or(3).clamp(1, 6);
-    // Montado pelos campos `TC` (`\\f F`, `\\f T`, `\\f C \\l "1-3"`): os níveis vêm do `\\l`.
+    // Montado pelos campos `TC` (`\f F`, `\f T`, `\f C \l "1-3"`): os níveis vêm do `\l`.
     let niveis = if instr.contains("\\o") { niveis } else { instr.split("\\l").nth(1).and_then(|r| r.trim().trim_start_matches('"').split(['-', '"']).nth(1)).and_then(|n| n.trim().parse::<u8>().ok()).unwrap_or(niveis).clamp(1, 6) };
     let rotulo = instr.split("\\c").nth(1).map(|r| r.trim().trim_start_matches('"').split('"').next().unwrap_or("").to_string());
     let lista = match (rotulo.as_deref().and_then(tipo_de_legenda), instr.split("\\f").nth(1).and_then(|r| r.split_whitespace().next())) {
@@ -2980,7 +2985,7 @@ pub(crate) mod sacola;
 #[cfg(test)]
 mod testes;
 
-/// O texto do campo `TC "entrada" \\l 2` (a entrada do sumário ou da lista que o Word guarda no parágrafo).
+/// O texto do campo `TC "entrada" \l 2` (a entrada do sumário ou da lista que o Word guarda no parágrafo).
 fn texto_do_tc(instr: &str) -> Option<String> {
     let resto = instr.trim().strip_prefix("TC ")?.trim_start().strip_prefix('"')?;
     let mut texto = String::new();
@@ -2995,7 +3000,7 @@ fn texto_do_tc(instr: &str) -> Option<String> {
     Some(texto)
 }
 
-/// A legenda pelo nome do `SEQ` ou do `TOC \\c` ("Figura", "Figure", "Tabla"…): 0 figura, 1 tabela, 2 equação.
+/// A legenda pelo nome do `SEQ` ou do `TOC \c` ("Figura", "Figure", "Tabla"…): 0 figura, 1 tabela, 2 equação.
 fn tipo_de_legenda(rotulo: &str) -> Option<usize> {
     use featherdocs_core::paginacao::rotulo_no_idioma;
     let r = rotulo.to_lowercase();

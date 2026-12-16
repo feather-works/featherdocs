@@ -357,7 +357,9 @@ impl<'a> Gravador<'a> {
                 (format!("{} {} – {}", self.rotulo(i), self.legendas.get(i).copied().unwrap_or(0), texto_ou_curto(texto)), format!("\\f {}", ["F", "T"][i]))
             }
             Conteudo::Imagem { legenda, .. } if imagem_numerada && self.tc[1] => (format!("{} {} – {}", self.rotulo(0), self.legendas[0], texto_ou_curto(legenda)), "\\f F".to_string()),
-            _ if !b.curto.is_empty() => (b.curto.clone(), "\\l 1".to_string()),
+            // Sempre com identificador: o `TC` sem `\f` o leitor só aceita num sumário montado por `TC`.
+            Conteudo::Imagem { .. } if !b.curto.is_empty() => (b.curto.clone(), "\\f F".to_string()),
+            _ if !b.curto.is_empty() => (b.curto.clone(), "\\f C \\l 1".to_string()),
             _ => return None,
         };
         Some(format!("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> TC \"{}\" {opcoes} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>", esc(&texto.replace('"', "\\\""))))
