@@ -1267,11 +1267,13 @@ pub fn menu_grupo(app: &App, i: u8) -> Element<'_, Msg> {
 
 /// "Recolher faixa" / "Expandir faixa" (Ctrl+F1), na ponta direita da linha das abas.
 pub(crate) fn botao_recolher(app: &App) -> Element<'static, Msg> {
-    button(text(tr(if app.config.faixa_recolhida { "Expandir faixa" } else { "Recolher faixa" }).to_string()).size(12))
-        .padding([4, 8])
-        .style(estilo_botao_pequeno(false))
-        .on_press(Msg::AlternarFaixa)
-        .into()
+    let recolhida = app.config.faixa_recolhida;
+    let rotulo = tr(if recolhida { "Expandir faixa" } else { "Recolher faixa" });
+    // Em janela estreita as abas ocupam a linha toda: fica só a seta, com o nome na dica.
+    let estreita = app.tamanho_principal.width < 940.;
+    let conteudo: Element<'static, Msg> = if estreita { icone(if recolhida { "chevron-down" } else { "chevron-up" }, 14.).into() } else { text(rotulo.to_string()).size(12).into() };
+    let botao = button(conteudo).padding([4, 8]).style(estilo_botao_pequeno(false)).on_press(Msg::AlternarFaixa);
+    if estreita { feather_ui::formatacao::dica(botao, rotulo) } else { botao.into() }
 }
 
 pub fn view(app: &App) -> Element<'_, Msg> {

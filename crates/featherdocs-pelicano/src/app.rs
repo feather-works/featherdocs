@@ -1423,6 +1423,11 @@ impl App {
                 self.config.gravar();
             }
             Msg::BoasVindas(e) => return self.evento_boas_vindas(e),
+            // Pela Configuração (Sobre): ela sai da frente, porque a opinião abre na janela principal.
+            Msg::OpiniaoAbrir if self.janelas.aberta(JanelaAux::Configuracoes) => {
+                self.abrir_opiniao();
+                return self.janelas.fechar_tipo(JanelaAux::Configuracoes);
+            }
             Msg::OpiniaoAbrir => self.abrir_opiniao(),
             Msg::Opiniao(m) => return self.evento_opiniao(m),
             Msg::TrazerParaFrente(id) => return feather_ui::novidades::focar(id),
@@ -3894,7 +3899,7 @@ impl App {
             None => so(tela),
         };
         let tela = match &self.formulario {
-            Some(f) => f.view(&self.sessao, tela),
+            Some(f) => f.view(&self.sessao, self.tamanho_principal.height, tela),
             None => so(tela),
         };
         let tela = match &self.campo_aberto {
@@ -4177,6 +4182,7 @@ impl App {
                 .largura(880.0)
                 .altura_maxima(800.0)
                 .topo(70.0)
+                .altura_janela(self.tamanho_principal.height)
                 .rodape_esquerda(resumo)
                 .secundario(tr("cancelar"), Some(Msg::Cancelar))
                 .primario(tr("Imprimir"), pode.then_some(Msg::ConfirmarPdf))
@@ -4196,6 +4202,7 @@ impl App {
             .largura(520.0)
             .altura_maxima(800.0)
             .topo(70.0)
+            .altura_janela(self.tamanho_principal.height)
             .secundario(tr("cancelar"), Some(Msg::Cancelar))
             .primario(tr("Exportar"), valido.then_some(Msg::ConfirmarPdf))
             .sobre(base)
@@ -4270,6 +4277,7 @@ impl App {
             .ao_fechar(Msg::Cancelar)
             .largura(460.0)
             .topo(170.0)
+            .altura_janela(self.tamanho_principal.height)
             .rodape_esquerda(dlg::botao_secundario(tr("descartar"), Some(Msg::Descartar)))
             .secundario(tr("cancelar"), Some(Msg::Cancelar))
             .primario(tr("salvar"), Some(Msg::SalvarEContinuar))
@@ -4330,6 +4338,7 @@ impl App {
             .ao_fechar(Msg::CampoFechar)
             .largura(380.0)
             .topo(170.0)
+            .altura_janela(self.tamanho_principal.height)
             .secundario(tr("cancelar"), Some(Msg::CampoFechar));
         if c.tipo != T::Lista {
             d = d.primario(tr("OK"), Some(Msg::CampoOk));
@@ -4791,9 +4800,10 @@ impl App {
             }
             _ => column![
                 text(tr("FeatherDocs")).size(22),
-                text(tr("Editor de documentos da suíte FeatherWorks, nativo em Rust/Iced.")),
+                text(tr("Editor de documentos da suíte FeatherWorks, nativo em Rust.")),
                 text(tr("Arquivos e operações são locais. Não há conta, telemetria ou envio automático de conteúdo.")),
                 text(tr("Tema, botões, menus e configurações vêm da biblioteca feather-ui.")),
+                button(text(tr("Enviar opinião…")).size(12.5)).padding([6, 13]).style(estilo_botao_pequeno(true)).on_press(Msg::OpiniaoAbrir),
             ].spacing(12).into(),
         };
         feather_ui::configuracoes::tela(
@@ -4988,6 +4998,82 @@ fn nome_tecla(k: &keyboard::Key) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn os_botoes_do_dialogo_alto_cabem_em_tela_de_notebook() {
+        use crate::dialogos::{Formulario, Tipo::*};
+        for tipo in [NovaFonte, AplicarEstilo, SecaoFaixas] {
+            let mut app = App::default();
+            app.inicio.tela_cheia = false;
+            app.tamanho_principal = Size::new(1366., 640.);
+            app.formulario = Some(Formulario::novo(tipo, &app.sessao));
+            let (mut r, st, tema) = (pelicano::Renderer::new(), pelicano::States::default(), app.tema(WindowId::MAIN));
+            r.begin(app.tamanho_principal, 1.0, tema.background);
+            let el = app.view(WindowId::MAIN);
+            let no = pelicano::layout(&el, app.tamanho_principal, &mut r, &st, &tema);
+            let arvore = pelicano::access_tree(&el, &no, &mut r, &st, &tema, "");
+            let ok = arvore.nodes.iter().find(|(_, n)| n.label() == Some("OK")).and_then(|(_, n)| n.bounds()).expect("botão OK");
+            assert!(ok.y1 <= 640., "{tipo:?}: OK em {ok:?}");
+        }
+    }
+
+    #[test]
+    fn opiniao_pela_configuracao_fecha_a_configuracao() {
+        let mut app = App::default();
+        let _ = app.alternar_aux(JanelaAux::Configuracoes);
+        let _ = app.update(Msg::OpiniaoAbrir);
+        assert!(!app.janelas.aberta(JanelaAux::Configuracoes) && app.opiniao.is_some());
+    }
+
+    /// `CAPTURA_TELAS=pasta cargo test fotografar_telas -- --ignored`: abas da faixa (larga e estreita), diálogos, seções da
+    /// Configuração e janelas, uma imagem de cada, para procurar vão, texto cortado e botão fora da borda.
+    #[test]
+    #[ignore]
+    fn fotografar_telas() {
+        use crate::dialogos::{Formulario, Tipo::*};
+        let pasta = std::env::var("CAPTURA_TELAS").expect("CAPTURA_TELAS");
+        let novo = || {
+            let mut app = App::default();
+            app.inicio.tela_cheia = false;
+            let texto = "# Relatório\n\nTexto do parágrafo de abertura.\n\n## Medidas\n\n| Ano | Valor |\n|---|---|\n| 2025 | 10 |\n".to_string();
+            app.sessao = Sessao::com_documento(featherdocs_io::markdown::ler(&texto));
+            app.atualizar();
+            app
+        };
+        let foto = |app: &App, id, tamanho, nome: String| {
+            let png = pelicano::capture(&app.view(id), tamanho, 1., &app.tema(id), &mut pelicano::Renderer::new(), None);
+            std::fs::write(format!("{pasta}/{nome}.png"), png).unwrap();
+        };
+        for largura in [1200., 820.] {
+            let mut app = novo();
+            let _ = app.update(Msg::JanelaRedimensionada(Size::new(largura, 560.)));
+            for aba in faixa::Aba::TODAS {
+                let _ = app.update(Msg::Aba(aba));
+                foto(&app, WindowId::MAIN, Size::new(largura, 560.), format!("aba-{largura}-{}", aba.nome()));
+            }
+        }
+        for tipo in [Link, NotaRodape, Comentario, Cabecalho, Rodape, MarcaDagua, Marcador, IndiceEntrada, Referencia, Margens, Papel, BordaPagina,
+            Propriedades, Tabela, NovaFonte, Citacao, NovoEstilo, SecaoFaixas, SecaoNumeracao, AplicarEstilo, CampoFormulario(1), NomeDaVersao,
+            MetaDePalavras, NomeDoModelo, CampoMalaDireta, IrParaPagina, Autotexto, NovoAutotexto] {
+            let mut app = novo();
+            let nome = format!("dialogo-{tipo:?}");
+            app.formulario = Some(Formulario::novo(tipo, &app.sessao));
+            app.tamanho_principal = Size::new(900., 700.);
+            foto(&app, WindowId::MAIN, app.tamanho_principal, nome);
+        }
+        for (tipo, tamanho) in [(JanelaAux::Ajuda, Size::new(980., 700.)), (JanelaAux::Monitor, Size::new(980., 640.)),
+            (JanelaAux::PrimeirosPassos, Size::new(1000., 680.)), (JanelaAux::Novidades, Size::new(1000., 680.))] {
+            let mut app = novo();
+            let _ = app.alternar_aux(tipo);
+            foto(&app, app.janelas.id(tipo).unwrap(), tamanho, format!("janela-{tipo:?}"));
+        }
+        let mut app = novo();
+        let _ = app.alternar_aux(JanelaAux::Configuracoes);
+        for secao in 0..8 {
+            let _ = app.update(Msg::ConfigSecao(secao));
+            foto(&app, app.janelas.id(JanelaAux::Configuracoes).unwrap(), Size::new(900., 640.), format!("config-{secao}"));
+        }
+    }
+
     #[test]
     fn ui013_ajuda_nativa_pesquisa_e_navega_sem_editar_documento() {
         let mut app=App::default();

@@ -85,6 +85,18 @@ Legenda: `[X]` feito e compilado · `[ ]` falta.
 - [X] Arquivos → Enviar opinião…: abre um rascunho no e-mail ou no GitHub; o app pergunta sozinho uma única vez, na décima abertura pela tela inicial. Nada é enviado pelo app.
 - [X] A barra de baixo mostra as palavras e os caracteres da seleção.
 
+## Telas conferidas por imagem (22/12/2026)
+
+`CAPTURA_TELAS=pasta cargo test fotografar_telas -- --ignored` grava uma imagem de cada aba da faixa (1200 e 820 px), diálogo, seção da
+Configuração e janela. O que apareceu e foi consertado:
+
+- **OK e Cancelar fora da tela** em janela com menos de uns 740 px de altura (notebook de 1366×768): Nova fonte e Aplicar estilos. Os
+  diálogos agora informam a altura da janela (`altura_janela`) e o corpo rola. Teste `os_botoes_do_dialogo_alto_cabem_em_tela_de_notebook`.
+- **"Recolher faixa" cortado** abaixo de 940 px: vira só a seta, com o nome na dica.
+- **Sobre:** "Enviar opinião…" também ali (fecha a Configuração e abre na janela principal); saiu o "Iced" do texto.
+
+Fica: em janela estreita, ou com nome de arquivo comprido, a engrenagem some da barra de cima (`cromo::barra` do feather-ui não encolhe o nome).
+
 ## Desempenho (22/12/2026)
 
 Documento de 303 páginas, com o corretor ligado, sem a placa de vídeo (`medir_tempos`, em `app.rs`, repete a medição):

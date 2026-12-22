@@ -452,7 +452,7 @@ impl Formulario {
         Ok(trf("{} aplicado", &[&tr(self.tipo.titulo())]))
     }
 
-    pub fn view<'a>(&'a self, s: &'a Sessao, base: Element<'a, Msg>) -> Element<'a, Msg> {
+    pub fn view<'a>(&'a self, s: &'a Sessao, altura_janela: f32, base: Element<'a, Msg>) -> Element<'a, Msg> {
         let mut corpo = column![].spacing(10);
         if let Some(e) = self.tipo.explicacao() {
             corpo = corpo.push(text(tr(e)).size(12).color(COR_TEXTO_MUTED()));
@@ -499,6 +499,7 @@ impl Formulario {
             .icone(self.tipo.icone())
             .ao_fechar(Msg::FormFechar)
             .topo(170.0)
+            .altura_janela(altura_janela)
             .secundario(tr("Cancelar"), Some(Msg::FormFechar));
         if self.tipo != Tipo::Referencia {
             d = d.primario("OK", Some(Msg::FormOk));
