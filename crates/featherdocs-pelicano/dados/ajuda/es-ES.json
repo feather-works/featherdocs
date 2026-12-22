@@ -45,7 +45,7 @@
           "Texto en otro idioma (el Abstract, una cita en inglés): selecciónalo y elige Revisar → Idioma. Ese fragmento se revisa con el diccionario de su idioma (incluye portugués, inglés y español; los demás idiomas solo no se subrayan), y el idioma va con él al .docx. El texto sin idioma marcado sigue el del documento, o el de la interfaz.",
           "Todo el documento en un idioma (una carta en español): Revisar → Idioma → Documento entero. Vale para todo el texto sin idioma propio; el documento nuevo ya nace en el idioma de la interfaz.",
           "Comprobar también señala la frase demasiado larga (más de 45 palabras), que pasa de tres líneas y cansa al lector: al hacer clic en ella queda seleccionada para que la divida en dos.",
-          "El panel Revisar también muestra el tiempo de lectura (200 palabras por minuto) y el tiempo para leerlo en voz alta (130 por minuto): útil para preparar una presentación de diez minutos. Con texto seleccionado, cuenta solo la selección. La meta (Revisar → Meta de palabras…) puede ser en palabras, en caracteres con espacios (como piden redacciones y convocatorias) o en ambas: la barra inferior las cuenta y se pone roja al pasarse.",
+          "El panel Revisar también muestra el tiempo de lectura (200 palabras por minuto) y el tiempo para leerlo en voz alta (130 por minuto): útil para preparar una presentación de diez minutos. Con texto seleccionado, cuenta solo la selección, y la barra de abajo también muestra sus palabras y caracteres. La meta (Revisar → Meta de palabras…) puede ser en palabras, en caracteres con espacios (como piden redacciones y convocatorias) o en ambas: la barra inferior las cuenta y se pone roja al pasarse.",
           "Antes de enviar, Revisar → Comprobar lista lo que sigue pendiente: referencias rotas, citas sin fuente, comentarios abiertos, cambios sugeridos y palabras desconocidas. Hacer clic en un elemento te lleva a él.",
           "En el modo Sugerencias, borrar un fragmento que pasa de un párrafo a otro también sugiere unir los párrafos: la marca ¶ aparece tachada en el color de quien la sugirió y entra en la lista de cambios. Aceptar los une; rechazar los deja como estaban. En un documento de Word, el párrafo con formato sugerido y la fila de tabla insertada o eliminada llevan una barra en el margen izquierdo, del mismo color, y también entran en la lista.",
           "Trabajo académico: en el panel de Comprobar, activa Normas ABNT. La lista avisa del papel que no es A4, márgenes distintos de 3 / 2 / 2 / 3 cm, párrafos del texto sin letra 12 o sin interlineado 1,5 y citas largas (más de tres líneas) sin la sangría de 4 cm. Solo señala: consulta la guía de tu facultad, que a veces cambia alguna norma."
@@ -109,6 +109,14 @@
         "corpo": [
           "El engranaje (arriba en la ventana) abre la Configuración: tema (automático, claro u oscuro), color de acento e idioma.",
           "El tema, el color y el idioma se aplican al momento."
+        ]
+      },
+      "opiniao": {
+        "titulo": "Enviar opinión",
+        "corpo": [
+          "En el menú Archivos (arriba en la ventana), Enviar opinión… abre una ventana para contar cómo va el uso, un fallo o una idea.",
+          "FeatherDocs solo abre un borrador en tu correo o en GitHub: lo revisas y lo envías desde allí. Van tu texto, la nota, la versión de la aplicación y el sistema; en GitHub, el informe es público.",
+          "La aplicación pregunta por su cuenta una sola vez, después de abrirla algunas veces."
         ]
       }
     },

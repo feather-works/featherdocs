@@ -7,7 +7,7 @@ const JSON_PT: &str = include_str!("../dados/ajuda/pt-BR.json");
 const JSON_EN: &str = include_str!("../dados/ajuda/en-US.json");
 const JSON_ES: &str = include_str!("../dados/ajuda/es-ES.json");
 const TOPICOS: &[&str] = &[
-    "comecar", "formatar", "estrutura", "tabelas", "pagina", "arquivos", "configuracoes",
+    "comecar", "formatar", "estrutura", "tabelas", "pagina", "arquivos", "configuracoes", "opiniao",
 ];
 const GRUPOS: &[(&str, &[(&str, &str)])] = &[
     ("movimento", &[
@@ -92,7 +92,7 @@ mod tests {
     #[test] fn idiomas_originais_têm_mesma_cobertura() {
         for idioma in ["pt-BR","en-US","es-ES"] {
             let c=carregar(idioma);
-            assert_eq!(c.secoes[0].topicos.len(),7);
+            assert_eq!(c.secoes[0].topicos.len(),8);
             assert_eq!(c.secoes[1].topicos.len(),5);
             assert!(!c.titulo.trim().is_empty());
         }
@@ -115,7 +115,7 @@ mod tests {
     #[test] fn portou_todos_os_topicos_e_atalhos_do_typescript() {
         let c=carregar("pt-BR");
         assert_eq!(c.secoes.len(),2);
-        assert_eq!(c.secoes[0].topicos.len(),7);
+        assert_eq!(c.secoes[0].topicos.len(),8);
         assert_eq!(c.secoes[1].topicos.len(),5);
         assert_eq!(c.secoes[1].topicos.iter().map(|t|t.linhas.len()).sum::<usize>(),35);
         assert!(c.quantidade_encontrada("formatação")>0);

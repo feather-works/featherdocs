@@ -187,6 +187,8 @@ pub enum Msg {
     EstruturaMover(f32),
     EstruturaSoltar,
     BoasVindas(crate::boas_vindas::Evento),
+    OpiniaoAbrir,
+    Opiniao(feather_ui::opiniao::Msg),
     /// Traz a janela para a frente (as boas-vindas, depois que a principal aparece).
     TrazerParaFrente(window::Id),
     Atalho(Comando),
@@ -377,7 +379,7 @@ pub struct App {
     pub(crate) imagens: HashMap<String, pelicano::Image>,
     pub(crate) caminho: Option<PathBuf>,
     pub(crate) status: String,
-    foco_documento: bool,
+    pub(crate) foco_documento: bool,
     ocupado: bool,
     pagina_ativa: usize,
     pub(crate) janelas: Janelas<JanelaAux>,
@@ -505,13 +507,18 @@ pub struct App {
     /// O passo aberto nos Primeiros passos e a versão aberta em O que há de novo.
     pub(crate) passo: usize,
     pub(crate) novidades_versao: usize,
+    /// "Enviar opinião…" aberta por cima da janela, e o aviso no alto dela.
+    pub(crate) opiniao: Option<feather_ui::opiniao::Opiniao>,
+    pub(crate) opiniao_aviso: String,
     /// A borda do painel Estrutura está sendo arrastada.
     arrastando_estrutura: bool,
     /// O evento que chega ao `on_window_event` não foi usado por widget nenhum.
     evento_livre: std::cell::Cell<bool>,
-    /// A contagem do painel Revisão, por versão do documento e cursor: o `view` roda a cada quadro.
+    /// A contagem do painel Revisão e da seleção no rodapé, por versão do documento e cursor: o `view` roda a cada quadro.
     contagem: std::cell::RefCell<Option<(u64, featherdocs_core::cursor::Cursor, featherdocs_core::insercao::Contagem)>>,
     /// Estrutura, comentários e alterações dos painéis, pela versão do documento (ver [`App::pela_versao`]).
+    /// Palavras e caracteres do documento inteiro (o rodapé).
+    total_guardado: std::cell::RefCell<Option<(u64, (usize, usize))>>,
     estrutura_guardada: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::sessao::Titulo>)>>,
     comentarios_guardados: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::revisao::InfoComentario>)>>,
     revisoes_guardadas: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::revisao::InfoRevisao>)>>,
@@ -604,12 +611,15 @@ impl Default for App {
             tamanho_principal: Size::new(1200.0, 800.0),
             evento_livre: std::cell::Cell::new(false),
             contagem: std::cell::RefCell::new(None),
+            total_guardado: std::cell::RefCell::new(None),
             estrutura_guardada: std::cell::RefCell::new(None),
             comentarios_guardados: std::cell::RefCell::new(None),
             revisoes_guardadas: std::cell::RefCell::new(None),
             inicio: crate::inicio::Inicio::default(),
             passo: 0,
             novidades_versao: 0,
+            opiniao: None,
+            opiniao_aviso: String::new(),
             arrastando_estrutura: false,
         };
         app.atualizar();
@@ -649,7 +659,9 @@ impl App {
         // Sem arquivo na linha de comando, abre na tela inicial (modelos e recentes), como o FeatherSheet;
         // com cópia para recuperar, abre no editor, onde está o aviso.
         app.inicio.tela_cheia = inicial.is_none() && app.recuperaveis.is_empty() && std::env::var_os("FEATHERDOCS_CAPTURAR").is_none();
-        let janela = match app.janela_de_boas_vindas() {
+        let boas_vindas = app.janela_de_boas_vindas();
+        if boas_vindas.is_none() { app.talvez_perguntar_opiniao(); }
+        let janela = match boas_vindas {
             Some(aux) => {
                 let abrir = app.alternar_aux(aux);
                 // A principal aparece depois e ficava por cima, escondendo as boas-vindas.
@@ -935,25 +947,26 @@ impl App {
             .cursor
             .map_or(self.pagina_ativa, |c| c.pagina)
             .min(total.saturating_sub(1));
-        // Página nova ou de tamanho trocado refaz tudo (o tamanho de cada uma posiciona a rolagem);
-        // fora isso, a cada tecla só as páginas perto da vista.
+        // Só a página nova ou de tamanho trocado (o tamanho posiciona a rolagem) é feita aqui; das
+        // outras, as perto da vista. Refazer todas a cada página a mais travava documento longo.
         // Cada página tem o papel da seção dela.
-        let tudo = self.quadros.len() != total || self.quadros.iter().enumerate().any(|(i, q)| {
-            let cfg = self.sessao.cfg_da_pagina(i);
-            q.largura != cfg.largura || q.altura != cfg.altura
-        });
-        if tudo {
-            self.quadros.clear();
-            self.versao_dos_quadros.clear();
-            for p in 0..total {
-                if let Some(q) = self.montar_quadro(p) {
-                    self.quadros.push(q);
-                    self.versao_dos_quadros.push(self.sessao.versao());
-                }
+        self.quadros.truncate(total);
+        self.versao_dos_quadros.truncate(self.quadros.len());
+        for p in 0..total {
+            let cfg = self.sessao.cfg_da_pagina(p);
+            if self.quadros.get(p).is_some_and(|q| q.largura == cfg.largura && q.altura == cfg.altura) {
+                continue;
             }
-        } else {
-            self.refazer_visiveis();
+            let Some(q) = self.montar_quadro(p) else { continue };
+            let versao = self.sessao.versao();
+            if p < self.quadros.len() {
+                (self.quadros[p], self.versao_dos_quadros[p]) = (q, versao);
+            } else {
+                self.quadros.push(q);
+                self.versao_dos_quadros.push(versao);
+            }
         }
+        self.refazer_visiveis();
         self.sincronizar_codigo();
     }
 
@@ -1382,6 +1395,8 @@ impl App {
                 self.config.gravar();
             }
             Msg::BoasVindas(e) => return self.evento_boas_vindas(e),
+            Msg::OpiniaoAbrir => self.abrir_opiniao(),
+            Msg::Opiniao(m) => return self.evento_opiniao(m),
             Msg::TrazerParaFrente(id) => return feather_ui::novidades::focar(id),
             // O editor do pelicano já mudou o texto: marca o código como pendente (aplicado depois da pausa).
             // shortcut: o pelicano edita o `Content` direto; com o app ocupado a edição não é barrada (o
@@ -1729,6 +1744,7 @@ impl App {
                 }
             }
             Msg::Cancelar => {
+                self.opiniao = None;
                 if self.sessao.pincel_cheio() {
                     self.sessao.pincel_cancelar();
                     self.status = tr("Pincel cancelado").into();
@@ -3530,14 +3546,15 @@ impl App {
             }
             return corpo;
         }
-        if self.inicio.tela_cheia {
-            let corpo = self.view_tela_inicio();
-            if self.config.barra_propria {
-                return feather_ui::cromo::janela_com_barra(&self.titulo(janela), corpo, Self::acoes_janela(janela));
-            }
-            return corpo;
+        let tela = match self.inicio.tela_cheia {
+            true if self.config.barra_propria => feather_ui::cromo::janela_com_barra(&self.titulo(janela), self.view_tela_inicio(), Self::acoes_janela(janela)),
+            true => self.view_tela_inicio(),
+            false => self.view_editor(janela),
+        };
+        match &self.opiniao {
+            Some(o) => o.dialogo(Msg::Opiniao).subtitulo(self.opiniao_aviso.as_str()).sobre(tela),
+            None => so(tela),
         }
-        self.view_editor(janela)
     }
     fn view_editor(&self, janela: window::Id) -> Element<'_, Msg> {
         let titulo_documento = self.caminho.as_ref()
@@ -3743,18 +3760,26 @@ impl App {
         if self.painel_revisao {
             centro = centro.push(self.view_revisao());
         }
-        let e = self.sessao.estado();
+        let (n_palavras, n_caracteres) = self.pela_versao(&self.total_guardado, || {
+            let e = self.sessao.estado();
+            (e.palavras, e.caracteres)
+        });
         let mut palavras = match self.meta_palavras() {
-            Some(m) => format!("{} / {m} {}", e.palavras, tr("palavras")),
-            None => format!("{} {}", e.palavras, tr("palavras")),
+            Some(m) => format!("{n_palavras} / {m} {}", tr("palavras")),
+            None => format!("{n_palavras} {}", tr("palavras")),
         };
         if let Some(m) = self.meta_caracteres() {
-            palavras += &format!(" · {} / {m} {}", e.caracteres, tr("caracteres"));
+            palavras += &format!(" · {n_caracteres} / {m} {}", tr("caracteres"));
         }
-        let passou = self.meta_palavras().is_some_and(|m| e.palavras > m as usize) || self.meta_caracteres().is_some_and(|m| e.caracteres > m as usize);
+        // Com texto selecionado, quanto há nele (como no Word), sem perder o total de vista.
+        if !self.sessao.cursor().vazio() {
+            let c = self.contagem_atual();
+            palavras = format!("{} · {palavras}", trf("Seleção: {} palavras, {} caracteres", &[&c.palavras, &c.caracteres]));
+        }
+        let passou = self.meta_palavras().is_some_and(|m| n_palavras > m as usize) || self.meta_caracteres().is_some_and(|m| n_caracteres > m as usize);
         let rodape = container(
             row![
-                text(format!("{} {} / {} · {palavras}", tr("pagina"), self.pagina_ativa + 1, e.paginas))
+                text(format!("{} {} / {} · {palavras}", tr("pagina"), self.pagina_ativa + 1, self.sessao.total_de_paginas()))
                     .size(12)
                     .color(if passou { COR_ERRO() } else { COR_TEXTO() }),
                 text(if self.ocupado {
@@ -4477,16 +4502,18 @@ impl App {
             _ => g.insert((v, fazer())).1.clone(),
         }
     }
+    /// A contagem da seleção (ou do documento, sem seleção), guardada por versão e cursor.
+    fn contagem_atual(&self) -> featherdocs_core::insercao::Contagem {
+        let chave = (self.sessao.versao(), *self.sessao.cursor());
+        let mut guardada = self.contagem.borrow_mut();
+        match guardada.as_ref() {
+            Some((v, k, c)) if (*v, *k) == chave => c.clone(),
+            _ => guardada.insert((chave.0, chave.1, self.sessao.contagem())).2.clone(),
+        }
+    }
     fn view_revisao(&self) -> Element<'_, Msg> {
         use feather_ui::dialogo as dlg;
-        let chave = (self.sessao.versao(), *self.sessao.cursor());
-        let c = {
-            let mut guardada = self.contagem.borrow_mut();
-            match guardada.as_ref() {
-                Some((v, k, c)) if (*v, *k) == chave => c.clone(),
-                _ => guardada.insert((chave.0, chave.1, self.sessao.contagem())).2.clone(),
-            }
-        };
+        let c = self.contagem_atual();
         let mut col = column![
             row![text(tr("Revisão")).size(16), horizontal_space(),
                 feather_ui::componentes::botao_icone(icone("x", 14.), tr("Fechar painel"), Some(Msg::Comando(Comando::PainelRevisao)), false)],
@@ -5498,7 +5525,7 @@ mod tests {
     }
 
     #[test]
-    fn app006_mescla_rejeita_celula_ocupada_sem_apagar_dados() {
+    fn app006_mescla_de_celula_ocupada_junta_o_texto_sem_apagar_dados() {
         use featherdocs_core::modelo::{Conteudo, Documento, Trecho};
         let mut documento = Documento::vazio();
         documento.acrescentar(Conteudo::Tabela {
@@ -5513,8 +5540,10 @@ mod tests {
         app.atualizar();
         let antes = app.sessao.documento().clone();
         let _ = app.update(Msg::Comando(Comando::TabelaMesclar));
+        let Conteudo::Tabela { linhas, .. } = &app.sessao.documento().blocos[0].conteudo else { panic!() };
+        assert_eq!(linhas[0][0].iter().map(|t| t.texto.as_str()).collect::<String>(), "A B", "como no Word");
+        let _ = app.update(Msg::Comando(Comando::Desfazer));
         assert_eq!(app.sessao.documento(), &antes);
-        assert!(!app.status.is_empty(), "a GUI deve explicar por que a mesclagem falhou");
         let _ = app.update(Msg::Comando(Comando::TabelaCabecalho));
         assert_ne!(app.sessao.documento(), &antes);
         let _ = app.update(Msg::Comando(Comando::Desfazer));
@@ -6091,6 +6120,30 @@ mod tests {
     }
 
         #[test]
+    fn pagina_a_mais_so_refaz_as_da_vista_e_a_rolagem_acerta_as_outras() {
+        let mut app = App::default();
+        app.sessao.inserir_texto(&"linha\n".repeat(600));
+        app.atualizar();
+        let antes = app.quadros.len();
+        assert!(antes > 8);
+        app.sessao.ir_para_bloco(app.sessao.documento().blocos[0].id);
+        app.sessao.inserir_texto(&"nova\n".repeat(60));
+        app.atualizar();
+        let (total, versao) = (app.sessao.total_de_paginas(), app.sessao.versao());
+        assert!(total > antes);
+        assert_eq!((app.quadros.len(), app.versao_dos_quadros.len()), (total, total));
+        assert_eq!(app.versao_dos_quadros[0], versao, "a página à vista");
+        assert_ne!(app.versao_dos_quadros[antes - 1], versao, "a longe fica para a rolagem");
+        let y: f32 = app.quadros.iter().take(antes - 1).map(|q| q.altura * app.config.zoom + 24.).sum();
+        let _ = app.update(Msg::Rolou(Vector::new(0., y)));
+        assert_eq!(app.versao_dos_quadros[antes - 1], versao);
+        // Menos páginas: as que sobraram saem.
+        while app.sessao.total_de_paginas() >= antes { app.sessao.desfazer().unwrap(); }
+        app.atualizar();
+        assert_eq!((app.quadros.len(), app.versao_dos_quadros.len()), (app.sessao.total_de_paginas(), app.sessao.total_de_paginas()));
+    }
+
+    #[test]
     fn estrutura_guardada_muda_com_o_documento_e_ao_abrir_outro() {
         use featherdocs_core::modelo::{Bloco, Conteudo, Documento, Trecho};
         let titulo = |t: &str| Documento { blocos: vec![Bloco::novo(1, Conteudo::Titulo { nivel: 1, texto: vec![Trecho::simples(t)] })], ..Documento::default() };
@@ -6362,8 +6415,13 @@ const LARGURA_ESTRUTURA_MIN: f32 = 140.0;
 const LARGURA_ESTRUTURA_SOME: f32 = 60.0;
 
 pub(crate) fn abrir_no_sistema(alvo: &std::ffi::OsStr) -> std::io::Result<()> {
+    // O explorer se perde em endereço com `?` e `&` (o rascunho de e-mail); o rundll32 o recebe inteiro.
     #[cfg(target_os = "windows")]
-    let r = std::process::Command::new("explorer").arg(alvo).spawn();
+    let r = if alvo.to_str().is_some_and(|a| ["http://", "https://", "mailto:"].iter().any(|p| a.starts_with(p))) {
+        std::process::Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(alvo).spawn()
+    } else {
+        std::process::Command::new("explorer").arg(alvo).spawn()
+    };
     #[cfg(target_os = "macos")]
     let r = std::process::Command::new("open").arg(alvo).spawn();
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]

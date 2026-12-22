@@ -598,6 +598,7 @@ impl App {
             self.item_lateral("Informações", "info-circle", pag(PaginaMenu::Informacoes), p == PaginaMenu::Informacoes),
             self.item_lateral("Primeiros passos", "rocket", Some(Msg::BoasVindas(crate::boas_vindas::Evento::AbrirPassos)), false),
             self.item_lateral("O que há de novo", "sparkles", Some(Msg::BoasVindas(crate::boas_vindas::Evento::AbrirNovidades)), false),
+            self.item_lateral("Enviar opinião…", "message-circle", Some(Msg::OpiniaoAbrir), false),
             self.item_lateral("Opções", "settings", c(Comando::Configuracoes), false),
             divisor(),
             self.item_lateral("Fechar menu", "x", Some(Msg::Cancelar), false),

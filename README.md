@@ -26,10 +26,12 @@ history kept inside the file itself, no account and no cloud.
 | **Tables from spreadsheets** | a range copied from FeatherSheet, Excel or LibreOffice pastes as a table, or fills the table at the cursor |
 | **Before sending** | **Review → Check** lists what is still open: broken cross-references, citations without a source, open comments, pending suggestions, unknown words, sentences over 45 words; optionally the ABNT rules for academic papers (paper, margins, 12 pt, 1.5 spacing, long quotes) |
 | **Reorganizing** | Alt+Shift+↑/↓ moves paragraphs; dragging a heading in the Outline moves the whole section; **Sort A to Z** puts the selected paragraphs or list items in alphabetical order (accents ignored, “item 2” before “item 10”) |
+| **Status bar** | page, word count and goals; with text selected, also the words and characters in the selection |
 | **Printing** | Ctrl+P prints straight to a system printer (CUPS `lp` on Linux and macOS); Ctrl+Shift+P exports the PDF |
 | **Forms** | **Insert → Form** adds check boxes, lists, date and text fields; fills in Word forms: tick boxes, drop-down lists and date pickers are clicked like in Word and go back to `.docx` filled in |
 | **Letters** | mail merge: `{{name}}` fields filled from a `.csv`, one copy per row |
 | **Images and charts** | image effects and charts through the shared [`feather-charts`](https://github.com/feather-works/feather-charts) engine |
+| **Feedback** | **Files → Send feedback…** opens a draft in your email or on GitHub for you to check and send; the app sends nothing by itself |
 | **AI assistants** | `featherdocs-mcp`, an MCP server that lets assistants read and edit local documents and fill in Word forms (`docs_formulario`); with **Review → AI assistant** on, it edits the document open in the app (each change is one Ctrl+Z) |
 
 ## A LaTeX interpreter of its own (work in progress)

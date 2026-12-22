@@ -32,6 +32,8 @@ pub struct Configuracao {
     pub primeiros_passos_vistos: bool,
     /// A versão cujas novidades já foram mostradas; outra = atualizou.
     pub versao_vista: String,
+    /// Aberturas na tela inicial, contadas até o app perguntar (uma vez) como está o uso.
+    pub aberturas: u32,
     /// Atalhos trocados em Configurações → Atalhos (`atalhos::ATALHOS`): id → combinação.
     pub atalhos: std::collections::BTreeMap<String, String>,
     /// O papel dos documentos novos: `a4` ou `carta`.
@@ -81,6 +83,7 @@ impl Default for Configuracao {
             largura_estrutura: crate::app::LARGURA_ESTRUTURA,
             primeiros_passos_vistos: false,
             versao_vista: String::new(),
+            aberturas: 0,
             atalhos: Default::default(),
             papel_novo: "a4".into(),
             recuperacao: true,

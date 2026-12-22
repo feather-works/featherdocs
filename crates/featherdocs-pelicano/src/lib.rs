@@ -9,6 +9,7 @@ pub mod configuracao;
 pub mod desenho_compartilhado;
 pub mod cor_ui;
 pub mod recuperacao;
+pub mod opiniao;
 pub mod ortografia;
 pub mod sinonimos;
 pub mod meus_modelos;
