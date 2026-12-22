@@ -119,7 +119,12 @@ impl Configuracao {
     /// O mesmo caminho de leitura do app, com arquivo explícito para
     /// testar persistência real sem interferir no HOME do usuário.
     fn carregar_de(path: &std::path::Path) -> Self {
-        let lida: Option<Self> = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let bytes = std::fs::read(path).ok();
+        let lida: Option<Self> = bytes.as_ref().and_then(|b| serde_json::from_slice(b).ok());
+        // O arquivo ilegível é regravado logo na abertura: guarda uma cópia dele antes.
+        if bytes.is_some() && lida.is_none() {
+            let _ = std::fs::copy(path, path.with_extension("ilegivel.json"));
+        }
         let existia = lida.is_some();
         let mut c = lida.unwrap_or_default();
         c.existia = existia;
@@ -216,6 +221,16 @@ mod testes_ui010 {
         let lida = Configuracao::carregar_de(&p);
         assert!(lida.autotextos.contains_key("assinatura"));
         assert!((lida.zoom - 1.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn configuracao_ilegivel_fica_guardada_numa_copia() {
+        let p = arquivo_teste();
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "{ \"zoom\": ").unwrap();
+        Configuracao::carregar_de(&p).gravar_em(&p).unwrap();
+        assert_eq!(std::fs::read_to_string(p.with_extension("ilegivel.json")).unwrap(), "{ \"zoom\": ");
+        let _ = std::fs::remove_dir_all(p.parent().unwrap());
     }
 
     #[test]

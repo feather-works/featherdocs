@@ -79,6 +79,10 @@ mod testes {
         assert_eq!(app.opiniao_aviso, "Texto copiado");
         let _ = app.update(Msg::Opiniao(opiniao::Msg::Email));
         assert!(app.opiniao_aviso.starts_with("Rascunho aberto") && app.opiniao.is_some());
+        app.sessao.inserir_texto("carta");
+        let antes = app.sessao.documento().clone();
+        let _ = app.update(Msg::AtalhoJanela(janela, crate::compat::keyboard::Key::Character("n".into()), crate::compat::keyboard::Modifiers::CONTROL));
+        assert!(app.opiniao.is_some() && app.sessao.documento() == &antes, "Ctrl+N não age por trás");
         let esc = crate::compat::keyboard::Key::Named(crate::compat::keyboard::key::Named::Escape);
         let _ = app.update(Msg::AtalhoJanela(janela, esc, Default::default()));
         assert!(app.opiniao.is_none() && app.foco_documento);

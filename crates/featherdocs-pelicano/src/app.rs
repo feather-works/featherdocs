@@ -516,9 +516,9 @@ pub struct App {
     evento_livre: std::cell::Cell<bool>,
     /// A contagem do painel Revisão e da seleção no rodapé, por versão do documento e cursor: o `view` roda a cada quadro.
     contagem: std::cell::RefCell<Option<(u64, featherdocs_core::cursor::Cursor, featherdocs_core::insercao::Contagem)>>,
-    /// Estrutura, comentários e alterações dos painéis, pela versão do documento (ver [`App::pela_versao`]).
     /// Palavras e caracteres do documento inteiro (o rodapé).
     total_guardado: std::cell::RefCell<Option<(u64, (usize, usize))>>,
+    /// Estrutura, comentários e alterações dos painéis, pela versão do documento (ver [`App::pela_versao`]).
     estrutura_guardada: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::sessao::Titulo>)>>,
     comentarios_guardados: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::revisao::InfoComentario>)>>,
     revisoes_guardadas: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::revisao::InfoRevisao>)>>,
@@ -957,7 +957,8 @@ impl App {
             if self.quadros.get(p).is_some_and(|q| q.largura == cfg.largura && q.altura == cfg.altura) {
                 continue;
             }
-            let Some(q) = self.montar_quadro(p) else { continue };
+            // Pular esta e pôr a próxima no lugar dela trocaria as páginas: para aqui e a próxima atualização tenta de novo.
+            let Some(q) = self.montar_quadro(p) else { break };
             let versao = self.sessao.versao();
             if p < self.quadros.len() {
                 (self.quadros[p], self.versao_dos_quadros[p]) = (q, versao);
@@ -1657,6 +1658,13 @@ impl App {
                     }
                     return Task::none();
                 }
+                // Com a opinião aberta, nenhum atalho age no documento por trás dela.
+                if self.opiniao.is_some() {
+                    if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
+                        return self.update(Msg::Opiniao(feather_ui::opiniao::Msg::Fechar));
+                    }
+                    return Task::none();
+                }
                 if let Some(acao) = feather_ui::atalhos::acao_global(&key, mods) {
                     use feather_ui::atalhos::AcaoGlobal;
                     if acao != AcaoGlobal::AlternarFaixa && self.painel_cedo() { return Task::none(); }
@@ -1744,7 +1752,6 @@ impl App {
                 }
             }
             Msg::Cancelar => {
-                self.opiniao = None;
                 if self.sessao.pincel_cheio() {
                     self.sessao.pincel_cancelar();
                     self.status = tr("Pincel cancelado").into();
