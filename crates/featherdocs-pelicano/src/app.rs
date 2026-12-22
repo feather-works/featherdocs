@@ -282,6 +282,7 @@ pub enum Msg {
     MalaDiretaGerada(Result<Option<Documento>, String>),
     /// O dicionário terminou de carregar (fora da tela, ao abrir o programa).
     CorretorPronto(Result<(), String>),
+    MiniaturasProntas(crate::inicio::Miniaturas),
     OrtografiaTrocar(String),
     /// O pulso que atende os pedidos da IA (com a ponte ligada).
     PontePulso,
@@ -520,6 +521,8 @@ pub struct App {
     total_guardado: std::cell::RefCell<Option<(u64, (usize, usize))>>,
     /// Estrutura, comentários e alterações dos painéis, pela versão do documento (ver [`App::pela_versao`]).
     estrutura_guardada: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::sessao::Titulo>)>>,
+    /// As páginas que `visao` cobre: rolar para fora delas a refaz.
+    paginas_da_visao: std::ops::RangeInclusive<usize>,
     comentarios_guardados: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::revisao::InfoComentario>)>>,
     revisoes_guardadas: std::cell::RefCell<Option<(u64, Vec<featherdocs_core::revisao::InfoRevisao>)>>,
 }
@@ -613,6 +616,7 @@ impl Default for App {
             contagem: std::cell::RefCell::new(None),
             total_guardado: std::cell::RefCell::new(None),
             estrutura_guardada: std::cell::RefCell::new(None),
+            paginas_da_visao: 0..=0,
             comentarios_guardados: std::cell::RefCell::new(None),
             revisoes_guardadas: std::cell::RefCell::new(None),
             inicio: crate::inicio::Inicio::default(),
@@ -683,7 +687,9 @@ impl App {
             },
             Msg::CorretorPronto,
         );
-        let janela = Task::batch([janela, dicionario]);
+        // Montar a primeira página de todos os modelos leva mais de um segundo: a janela não espera.
+        let miniaturas = Task::perform(async { tokio::task::spawn_blocking(crate::inicio::montar_miniaturas).await.unwrap_or_default() }, Msg::MiniaturasProntas);
+        let janela = Task::batch([janela, miniaturas, dicionario]);
         let tarefas = if let Some(p) = inicial {
             Task::batch([
                 janela,
@@ -906,9 +912,7 @@ impl App {
     /// Só o cursor e a seleção mudaram: refaz a visão, sem redesenhar as páginas (o arrasto do mouse
     /// manda um evento por pixel; refazer todas as páginas a cada um travava a seleção).
     fn atualizar_cursor(&mut self) {
-        let total = self.sessao.total_de_paginas();
-        self.visao = self.sessao.visao(0, total.saturating_sub(1));
-        self.pagina_ativa = self.visao.cursor.map_or(self.pagina_ativa, |c| c.pagina).min(total.saturating_sub(1));
+        self.refazer_visao();
         self.sincronizar_codigo();
     }
     /// As páginas como saem no papel (sem grade nem marcas de quebra), para o PDF.
@@ -941,12 +945,6 @@ impl App {
         self.sessao.rotulo_do_capitulo_definir(&r("Capítulo"));
         self.sessao.rotulos_de_legenda_definir([r("Figura"), r("Tabela"), r("Equação")], [r("Lista de figuras"), r("Lista de tabelas")]);
         let total = self.sessao.total_de_paginas();
-        self.visao = self.sessao.visao(0, total.saturating_sub(1));
-        self.pagina_ativa = self
-            .visao
-            .cursor
-            .map_or(self.pagina_ativa, |c| c.pagina)
-            .min(total.saturating_sub(1));
         // Só a página nova ou de tamanho trocado (o tamanho posiciona a rolagem) é feita aqui; das
         // outras, as perto da vista. Refazer todas a cada página a mais travava documento longo.
         // Cada página tem o papel da seção dela.
@@ -967,22 +965,51 @@ impl App {
                 self.versao_dos_quadros.push(versao);
             }
         }
+        self.refazer_visao();
         self.refazer_visiveis();
         self.sincronizar_codigo();
     }
 
-    /// Refaz os quadros velhos das páginas que estão perto da vista (e o da página do cursor).
-    fn refazer_visiveis(&mut self) {
+    /// As páginas perto da vista (sempre ao menos uma).
+    fn paginas_perto(&self) -> std::ops::RangeInclusive<usize> {
         // shortcut: a altura da vista é estimada (2000 px); com tela maior que isso, a página de baixo pode aparecer velha até a rolagem. Guardar o tamanho da janela se acontecer.
         const VISTA: f32 = 2000.;
-        let versao = self.sessao.versao();
         let (topo, fim) = (self.rolagem.y - VISTA, self.rolagem.y + 2. * VISTA);
-        let mut y = 24.;
-        for p in 0..self.quadros.len() {
-            let altura = self.quadros[p].altura * self.config.zoom;
-            let perto = y + altura >= topo && y <= fim || p == self.pagina_ativa;
+        let (mut de, mut ate, mut y) = (None, 0, 24.);
+        for (p, q) in self.quadros.iter().enumerate() {
+            let altura = q.altura * self.config.zoom;
+            if y + altura >= topo && y <= fim {
+                de = de.or(Some(p));
+                ate = p;
+            }
             y += altura + 24.;
-            if perto && self.versao_dos_quadros[p] != versao {
+        }
+        let ultima = self.sessao.total_de_paginas().saturating_sub(1);
+        de.map_or(ultima..=ultima, |de| de.min(ultima)..=ate.min(ultima))
+    }
+
+    /// O cursor, a seleção, os achados e os erros de ortografia só das páginas perto da vista e da do
+    /// cursor: conferir a ortografia do documento inteiro custava 190 ms por tecla em 300 páginas.
+    fn refazer_visao(&mut self) {
+        let perto = self.paginas_perto();
+        let ultima = self.sessao.total_de_paginas().saturating_sub(1);
+        self.visao = self.sessao.visao(*perto.start(), *perto.end());
+        self.pagina_ativa = self.visao.cursor.map_or(self.pagina_ativa, |c| c.pagina).min(ultima);
+        let p = self.pagina_ativa;
+        if !perto.contains(&p) {
+            self.visao.retangulos.extend(self.sessao.retangulos_da_selecao(p, p));
+            self.visao.achados.extend(self.sessao.retangulos_dos_achados(p, p));
+            self.visao.ortografia.extend(self.sessao.retangulos_da_ortografia(p, p));
+        }
+        self.paginas_da_visao = perto;
+    }
+
+    /// Refaz os quadros velhos das páginas que estão perto da vista (e o da página do cursor).
+    fn refazer_visiveis(&mut self) {
+        let versao = self.sessao.versao();
+        let perto = self.paginas_perto();
+        for p in 0..self.quadros.len() {
+            if (perto.contains(&p) || p == self.pagina_ativa) && self.versao_dos_quadros[p] != versao {
                 if let Some(q) = self.montar_quadro(p) {
                     self.quadros[p] = q;
                     self.versao_dos_quadros[p] = versao;
@@ -1861,6 +1888,10 @@ impl App {
                 Ok(()) => self.atualizar(),
                 Err(e) => self.status = trf("Não consegui carregar o dicionário de ortografia: {}", &[&e]),
             },
+            Msg::MiniaturasProntas(m) => {
+                self.inicio.receber_miniaturas(m);
+                return Task::none();
+            }
             Msg::PontePulso => return self.ponte_atender(),
             Msg::OrtografiaTrocar(nova) => {
                 self.sessao.ortografia_trocar(&nova);
@@ -2222,6 +2253,9 @@ impl App {
             // Rolar não muda o documento: nada de redesenhar as páginas a cada passo da roda.
             Msg::Rolou(v) => {
                 self.rolagem = v;
+                if self.paginas_perto() != self.paginas_da_visao {
+                    self.refazer_visao();
+                }
                 self.refazer_visiveis();
                 return Task::none();
             }
@@ -3150,6 +3184,8 @@ impl App {
                 }
                 // `FEATHERDOCS_CAPTURAR_INICIO=1`: a tela inicial; `FEATHERDOCS_CAPTURAR_MENU=inicio|recentes|exportar|informacoes`: o menu Arquivos.
                 self.inicio.tela_cheia = std::env::var_os("FEATHERDOCS_CAPTURAR_INICIO").is_some();
+                // A foto não espera a tarefa de fundo.
+                self.inicio.receber_miniaturas(crate::inicio::montar_miniaturas());
                 if let Ok(m) = std::env::var("FEATHERDOCS_CAPTURAR_MENU") {
                     use crate::inicio::PaginaMenu;
                     self.menu_aberto = true;
@@ -4982,6 +5018,96 @@ mod tests {
         let _ = app.update(Msg::Clicar(0, 20.0, 20.0, false, 1));
         assert!(app.foco_documento);
         assert_eq!(app.sessao.documento(), &documento);
+    }
+
+    #[test]
+    fn a_visao_cobre_so_as_paginas_perto_e_acompanha_a_rolagem_e_o_cursor() {
+        let mut app = App::default();
+        app.sessao = Sessao::com_documento(featherdocs_io::markdown::ler(&"Um parágrafo com a palavra achada no meio.\n\n".repeat(2_000)));
+        app.atualizar();
+        let ultima = app.sessao.total_de_paginas() - 1;
+        assert!(ultima > 20, "{ultima} páginas");
+        let _ = app.update(Msg::Consulta("achada".into()));
+        let paginas = |app: &App| app.visao.achados.iter().map(|r| r.pagina).collect::<std::collections::BTreeSet<_>>();
+        assert!(paginas(&app).contains(&0) && !paginas(&app).contains(&ultima));
+        // Rolar até o fim mostra os de lá sem precisar de tecla.
+        let _ = app.update(Msg::Rolou(Vector::new(0., 1e9)));
+        assert!(paginas(&app).contains(&ultima));
+        let altura: f32 = app.quadros.iter().take(ultima).map(|q| q.altura * app.config.zoom + 24.).sum();
+        let _ = app.update(Msg::Rolou(Vector::new(0., altura)));
+        assert!(paginas(&app).contains(&ultima) && paginas(&app).contains(&(ultima - 1)));
+        // O cursor na primeira página, com a vista no fim: a página dele também vem.
+        let primeiro = app.sessao.documento().blocos[0].id;
+        app.sessao.ir_para_bloco(primeiro);
+        app.atualizar();
+        assert_eq!(app.pagina_ativa, 0);
+        assert!(paginas(&app).contains(&0) && paginas(&app).contains(&ultima));
+        assert!(paginas(&app).len() < 15, "o meio do documento fica de fora");
+    }
+
+    /// Tempos do dia a dia num documento de 5 e num de umas 300 páginas:
+    /// `cargo test --release --bin featherdocs-pelicano medir_tempos -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "medição: rode à mão"]
+    fn medir_tempos() {
+        use featherdocs_core::modelo::{Bloco, Conteudo};
+        // Com o dicionário, como no uso: sem ele a verificação ortográfica não roda e a conta sai menor.
+        crate::ortografia::carregar_todos().unwrap();
+        featherdocs_core::ortografia::ligar(true);
+        let frase = "O relatório mostra a posição das águas no trecho estudado, com medidas de campo e comparação entre os anos. ";
+        for capitulos in [2, 120] {
+            let mut texto = String::new();
+            for c in 0..capitulos {
+                texto += &format!("# Capítulo {c}\n\n");
+                for k in 0..14 {
+                    texto += &format!("{}Parágrafo {k}, **com destaque**.\n\n", frase.repeat(5));
+                }
+                texto += "- primeiro item\n- segundo item\n\n| Ano | Valor |\n|---|---|\n| 2025 | 10 |\n| 2026 | 12 |\n\n";
+            }
+            let mut doc = featherdocs_io::markdown::ler(&texto);
+            doc.blocos.insert(0, Bloco::novo(9_000_001, Conteudo::sumario(3)));
+            doc.proximo_id = doc.proximo_id.max(9_000_002);
+            let t = Instant::now();
+            let mut app = App::default();
+            println!("montar o app: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+            let t = Instant::now();
+            app.sessao = Sessao::com_documento(doc);
+            app.foco_documento = true;
+            app.atualizar();
+            let paginas = app.sessao.total_de_paginas();
+            println!("{paginas} páginas: abrir: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+            let mut desenho = pelicano::Renderer::new();
+            // A mediana de 7: a primeira paga cache frio, e uma lenta sozinha não diz nada.
+            let mut medir = |app: &mut App, nome: &str, f: &mut dyn FnMut(&mut App)| {
+                let (mut so, mut com) = (Vec::new(), Vec::new());
+                for _ in 0..7 {
+                    let t = Instant::now();
+                    f(app);
+                    so.push(t.elapsed().as_secs_f64() * 1e3);
+                    let _ = pelicano::capture(&app.view(WindowId::MAIN), Size::new(1200., 800.), 1., &app.tema(WindowId::MAIN), &mut desenho, None);
+                    com.push(t.elapsed().as_secs_f64() * 1e3);
+                }
+                so.sort_by(f64::total_cmp);
+                com.sort_by(f64::total_cmp);
+                println!("{paginas} páginas: {nome}: {:.1} ms (com o desenho {:.1} ms)", so[3], com[3]);
+            };
+            let tecla = |app: &mut App, t: &str| { let _ = app.update(Msg::Tecla(keyboard::Key::Character(t.into()), keyboard::Modifiers::default(), Some(t.into()))); };
+            let nomeada = |app: &mut App, k| { let _ = app.update(Msg::Tecla(keyboard::Key::Named(k), keyboard::Modifiers::default(), None)); };
+            medir(&mut app, "parado", &mut |_| {});
+            let (n, primeiro) = (app.sessao.documento().blocos.len(), app.sessao.documento().blocos[2].id);
+            app.sessao.ir_para_bloco(primeiro);
+            medir(&mut app, "tecla no começo", &mut |a| tecla(a, "a"));
+            medir(&mut app, "Enter no começo", &mut |a| nomeada(a, keyboard::key::Named::Enter));
+            medir(&mut app, "seta", &mut |a| nomeada(a, keyboard::key::Named::ArrowRight));
+            let ultimo = app.sessao.documento().blocos[n - 5].id;
+            app.sessao.ir_para_bloco(ultimo);
+            medir(&mut app, "tecla no fim", &mut |a| tecla(a, "a"));
+            medir(&mut app, "desfazer", &mut |a| { let _ = a.update(Msg::Comando(Comando::Desfazer)); });
+            medir(&mut app, "buscar", &mut |a| { let _ = a.update(Msg::Consulta("trecho".into())); });
+            medir(&mut app, "próximo achado", &mut |a| { let _ = a.update(Msg::BuscaIr(1)); });
+            app.foco_documento = true;
+            medir(&mut app, "gravar .fdoz", &mut |a| { let _ = featherdocs_io::fdoz::gravar(a.sessao.documento()); });
+        }
     }
 
     #[test]

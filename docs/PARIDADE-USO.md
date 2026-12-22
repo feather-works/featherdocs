@@ -84,3 +84,17 @@ Legenda: `[X]` feito e compilado · `[ ]` falta.
 
 - [X] Arquivos → Enviar opinião…: abre um rascunho no e-mail ou no GitHub; o app pergunta sozinho uma única vez, na décima abertura pela tela inicial. Nada é enviado pelo app.
 - [X] A barra de baixo mostra as palavras e os caracteres da seleção.
+
+## Desempenho (22/12/2026)
+
+Documento de 303 páginas, com o corretor ligado, sem a placa de vídeo (`medir_tempos`, em `app.rs`, repete a medição):
+
+| | Antes | Agora |
+|---|---|---|
+| Tecla | 197 ms | 4,4 ms |
+| Seta | 191 ms | 1,3 ms |
+| Buscar (a cada letra) | 244 ms | 5,2 ms |
+| Montar o app, antes de abrir a janela | 1,4 s | 1,5 ms |
+
+- A ortografia, os achados da busca e a seleção só se calculam nas páginas perto da vista e na do cursor (`refazer_visao`).
+- As miniaturas dos modelos da tela inicial são montadas em segundo plano: os cartões aparecem na hora e o desenho deles chega depois.

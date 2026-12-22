@@ -60,25 +60,41 @@ impl Default for Inicio {
         let mut visao = Sessao::default().visao(0, 0);
         visao.cursor = None;
         visao.retangulos.clear();
-        let miniaturas = modelos::lista().iter().filter_map(|m| Some((m.id, primeira_pagina(modelos::criar(m.id)?)?))).collect::<Vec<_>>();
-        let mut imagens = std::collections::HashMap::new();
-        for (_, q) in &miniaturas {
-            carregar_imagens(q, &mut imagens);
-        }
         let mut inicio = Self {
             tela_cheia: false,
             pagina: PaginaMenu::Inicio,
             busca: String::new(),
             carrossel: 0,
             ver_todos: false,
-            miniaturas,
+            miniaturas: Vec::new(),
             meus: Vec::new(),
-            imagens,
+            imagens: Default::default(),
             visao,
         };
         inicio.recarregar_meus();
         inicio
     }
+}
+
+/// A primeira página de cada modelo e as figuras delas.
+#[derive(Clone, Default)]
+pub struct Miniaturas(Vec<(&'static str, Quadro)>, std::collections::HashMap<String, pelicano::Image>);
+
+// A imagem do pelicano não tem `Debug`, e a mensagem que leva as miniaturas precisa.
+impl std::fmt::Debug for Miniaturas {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} miniaturas", self.0.len())
+    }
+}
+
+/// Monta as miniaturas de todos os modelos: leva mais de um segundo, chamar fora da thread da tela.
+pub(crate) fn montar_miniaturas() -> Miniaturas {
+    let miniaturas = modelos::lista().iter().filter_map(|m| Some((m.id, primeira_pagina(modelos::criar(m.id)?)?))).collect::<Vec<_>>();
+    let mut imagens = Default::default();
+    for (_, q) in &miniaturas {
+        carregar_imagens(q, &mut imagens);
+    }
+    Miniaturas(miniaturas, imagens)
 }
 
 /// A primeira página do documento, como sai impressa (a miniatura do cartão).
@@ -100,6 +116,11 @@ fn carregar_imagens(q: &Quadro, imagens: &mut std::collections::HashMap<String, 
 }
 
 impl Inicio {
+    pub(crate) fn receber_miniaturas(&mut self, Miniaturas(miniaturas, imagens): Miniaturas) {
+        self.miniaturas = miniaturas;
+        self.imagens.extend(imagens);
+    }
+
     /// Lê de novo os modelos da pessoa (depois de salvar ou tirar um). O que não abre fica de fora.
     pub(crate) fn recarregar_meus(&mut self) {
         let arquivos = crate::meus_modelos::pasta().map(|p| crate::meus_modelos::listar_em(&p)).unwrap_or_default();
@@ -713,7 +734,8 @@ mod testes {
     fn data_civil_e_miniaturas_de_todos_os_modelos() {
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(20_754), (2026, 10, 28));
-        let inicio = Inicio::default();
+        let mut inicio = Inicio::default();
+        inicio.receber_miniaturas(montar_miniaturas());
         assert_eq!(inicio.miniaturas.len(), modelos::lista().len(), "todo modelo tem miniatura");
     }
 }
