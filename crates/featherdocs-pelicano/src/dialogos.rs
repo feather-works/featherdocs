@@ -475,22 +475,22 @@ impl Formulario {
             corpo = corpo.push(self.view_citacao(s));
         }
         if self.tipo == Tipo::AplicarEstilo {
-            let filtro = self.campos[0].trim().to_lowercase();
-            let lista = column(estilos_aplicaveis(s).into_iter().filter(|(nome, _)| nome.to_lowercase().contains(&filtro)).map(|(nome, _)| {
+            let filtro = feather_ui::ajuda::normalizar(self.campos[0].trim());
+            let lista = column(estilos_aplicaveis(s).into_iter().filter(|(nome, _)| feather_ui::ajuda::normalizar(nome).contains(&filtro)).map(|(nome, _)| {
                 button(text(nome.clone()).size(12)).width(Length::FILL).padding([5, 8])
-                    .style(estilo_botao_pequeno(nome.to_lowercase() == filtro))
+                    .style(estilo_botao_pequeno(feather_ui::ajuda::normalizar(&nome) == filtro))
                     .on_press(Msg::FormCampo(0, nome)).into()
             })).spacing(2);
             corpo = corpo.push(dlg::rolagem(lista));
         }
         if self.tipo == Tipo::Autotexto {
-            let filtro = self.campos[0].trim().to_lowercase();
+            let filtro = feather_ui::ajuda::normalizar(self.campos[0].trim());
             if self.opcoes.is_empty() {
                 corpo = corpo.push(dlg::aviso_vazio(tr("Nenhum autotexto guardado ainda.")));
             }
-            let lista = column(self.opcoes.iter().filter(|n| n.to_lowercase().contains(&filtro)).map(|nome| {
+            let lista = column(self.opcoes.iter().filter(|n| feather_ui::ajuda::normalizar(n).contains(&filtro)).map(|nome| {
                 button(text(nome.clone()).size(12)).width(Length::FILL).padding([5, 8])
-                    .style(estilo_botao_pequeno(nome.to_lowercase() == filtro))
+                    .style(estilo_botao_pequeno(feather_ui::ajuda::normalizar(nome) == filtro))
                     .on_press(Msg::FormCampo(0, nome.clone())).into()
             })).spacing(2);
             corpo = corpo.push(dlg::rolagem(lista));

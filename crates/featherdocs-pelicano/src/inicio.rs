@@ -511,9 +511,9 @@ impl App {
                     .width(Length::FILL).align_x(Align::Center).padding(28),
             ].spacing(10).into();
         }
-        let busca = self.inicio.busca.trim().to_lowercase();
+        let busca = feather_ui::ajuda::normalizar(self.inicio.busca.trim());
         let achados: Vec<(usize, &PathBuf)> = recentes.iter().enumerate()
-            .filter(|(_, p)| busca.is_empty() || p.to_string_lossy().to_lowercase().contains(&busca))
+            .filter(|(_, p)| busca.is_empty() || feather_ui::ajuda::normalizar(&p.to_string_lossy()).contains(&busca))
             .take(if todos { usize::MAX } else { 6 })
             .collect();
         let rotulo = |s: &str| text(tr(s).to_owned()).size(11).color(COR_TEXTO_MUTED());
