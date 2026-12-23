@@ -676,7 +676,7 @@ impl App {
             text(nome).size(17),
             text(self.caminho.as_ref().map_or_else(|| tr("Ainda não salvo em .fdoz").to_string(), |p| p.display().to_string())).size(12).color(COR_TEXTO_MUTED()),
             divisor(),
-            text(trf("{} páginas · {} palavras · {} caracteres", &[&e.paginas, &e.palavras, &e.caracteres])).size(13),
+            text(trf(if e.paginas == 1 { "{} página · {} palavras · {} caracteres" } else { "{} páginas · {} palavras · {} caracteres" }, &[&e.paginas, &e.palavras, &e.caracteres])).size(13),
             text(tr(if e.sujo { "Há alterações não salvas" } else { "Sem alterações pendentes" })).size(13),
             row![
                 button(text(tr("Propriedades…")).size(12.5)).padding([7, 14]).style(estilo_botao_secundario)

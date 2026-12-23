@@ -1368,5 +1368,9 @@
  "Copiar texto": "Copy text",
  "Relatar no GitHub": "Report on GitHub",
  "Enviar por e-mail": "Send by email",
- "Seleção: {} palavras, {} caracteres": "Selection: {} words, {} characters"
+ "Seleção: {} palavras, {} caracteres": "Selection: {} words, {} characters",
+ "{} · {} página": "{} · {} page",
+ "{} de {} página": "{} of {} page",
+ "{} página · {} palavras · {} caracteres": "{} page · {} words · {} characters",
+ "Personalizado": "Custom"
 }

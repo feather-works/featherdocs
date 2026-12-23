@@ -4065,7 +4065,7 @@ impl App {
         let total = self.quadros.len();
         let atual = (self.pagina_ativa + 1).to_string();
         let (resumo, valido) = match crate::pdf::paginas_do_intervalo(&o.paginas, total) {
-            Ok(p) => (trf("{} de {} páginas", &[&p.len().to_string(), &total.to_string()]), true),
+            Ok(p) => (trf(if total == 1 { "{} de {} página" } else { "{} de {} páginas" }, &[&p.len(), &total]), true),
             Err(e) => (e, false),
         };
         let mut paginas = column![row![
@@ -4761,7 +4761,11 @@ impl App {
             ].spacing(10).into(),
             2 => column![
                 feather_ui::configuracoes::linha(tr("Documento aberto"), tr("Papel e paginação calculados pelo motor Rust."),
-                    text(trf("{} · {} páginas", &[&self.sessao.papel().to_string(), &self.sessao.total_de_paginas()])).size(12.5)),
+                    text({
+                        let papel = crate::faixa::PAPEIS.iter().find(|p| p.0 == self.sessao.papel()).map_or("Personalizado", |p| p.1);
+                        let n = self.sessao.total_de_paginas();
+                        trf(if n == 1 { "{} · {} página" } else { "{} · {} páginas" }, &[&tr(papel), &n])
+                    }).size(12.5)),
                 feather_ui::configuracoes::linha(tr("Papel dos documentos novos"), tr("Vale para Novo (Ctrl+N); o documento aberto não muda."),
                     row![
                         opcao("A4", self.config.papel_novo != "carta", Msg::PapelNovo("a4")),
