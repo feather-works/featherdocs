@@ -1372,5 +1372,17 @@
  "{} · {} página": "{} · {} página",
  "{} de {} página": "{} de {} página",
  "{} página · {} palavras · {} caracteres": "{} página · {} palabras · {} caracteres",
- "Personalizado": "Personalizado"
+ "Personalizado": "Personalizado",
+ "Documento longo sem travar e janelas que cabem em tela pequena": "Documentos largos sin trabas y ventanas que caben en pantallas pequeñas",
+ "Documento longo sem travar": "Documentos largos sin trabas",
+ "Em 300 páginas com o corretor ligado, cada tecla responde na hora.": "En 300 páginas con el corrector activado, cada tecla responde al instante.",
+ "Abre mais rápido": "Abre más rápido",
+ "A janela aparece mais de um segundo antes; as miniaturas dos modelos vêm depois.": "La ventana aparece más de un segundo antes; las miniaturas de las plantillas llegan después.",
+ "Diálogos em tela de notebook": "Diálogos en pantallas de portátil",
+ "OK e Cancelar ficam sempre à vista; o conteúdo rola quando não cabe.": "Aceptar y Cancelar están siempre a la vista; el contenido se desplaza si no cabe.",
+ "Busca sem acento": "Búsqueda sin acentos",
+ "Procurar relatorio acha Relatório nos recentes, nos estilos e no AutoTexto.": "Buscar relatorio encuentra Relatório en recientes, estilos y Autotexto.",
+ "A barra de baixo mostra as palavras e os caracteres da seleção.": "La barra inferior muestra las palabras y los caracteres de la selección.",
+ "Arquivos → Enviar opinião… abre um rascunho no e-mail ou no GitHub; nada sai sozinho.": "Archivo → Enviar opinión… abre un borrador en el correo o en GitHub; nada se envía solo.",
+ "Uma configuração que não dá para ler fica guardada, em vez de ser apagada.": "Una configuración que no se puede leer se guarda aparte en vez de borrarse."
 }

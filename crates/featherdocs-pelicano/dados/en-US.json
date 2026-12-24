@@ -1372,5 +1372,17 @@
  "{} · {} página": "{} · {} page",
  "{} de {} página": "{} of {} page",
  "{} página · {} palavras · {} caracteres": "{} page · {} words · {} characters",
- "Personalizado": "Custom"
+ "Personalizado": "Custom",
+ "Documento longo sem travar e janelas que cabem em tela pequena": "Long documents without freezing and windows that fit small screens",
+ "Documento longo sem travar": "Long documents without freezing",
+ "Em 300 páginas com o corretor ligado, cada tecla responde na hora.": "In 300 pages with the spell checker on, each key answers right away.",
+ "Abre mais rápido": "Opens faster",
+ "A janela aparece mais de um segundo antes; as miniaturas dos modelos vêm depois.": "The window shows more than a second sooner; the template thumbnails come later.",
+ "Diálogos em tela de notebook": "Dialogs on laptop screens",
+ "OK e Cancelar ficam sempre à vista; o conteúdo rola quando não cabe.": "OK and Cancel are always in view; the content scrolls when it does not fit.",
+ "Busca sem acento": "Search without accents",
+ "Procurar relatorio acha Relatório nos recentes, nos estilos e no AutoTexto.": "Typing relatorio finds Relatório in recent files, styles and AutoText.",
+ "A barra de baixo mostra as palavras e os caracteres da seleção.": "The bottom bar shows the words and characters of the selection.",
+ "Arquivos → Enviar opinião… abre um rascunho no e-mail ou no GitHub; nada sai sozinho.": "File → Send feedback… opens a draft in your e-mail or on GitHub; nothing is sent by itself.",
+ "Uma configuração que não dá para ler fica guardada, em vez de ser apagada.": "Settings that cannot be read are kept aside instead of erased."
 }

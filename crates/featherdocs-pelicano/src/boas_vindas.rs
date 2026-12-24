@@ -20,6 +20,23 @@ pub use feather_ui::novidades::Versao;
 /// Da mais nova para a mais antiga. A primeira é a desta compilação.
 pub const VERSOES: &[Versao] = &[
     Versao {
+        numero: "0.3.1",
+        data: "24/12/2026",
+        resumo: "Documento longo sem travar e janelas que cabem em tela pequena",
+        ilustracao: Ilustracao::Atualizacao,
+        destaques: &[
+            ("clock", "Documento longo sem travar", "Em 300 páginas com o corretor ligado, cada tecla responde na hora."),
+            ("rocket", "Abre mais rápido", "A janela aparece mais de um segundo antes; as miniaturas dos modelos vêm depois."),
+            ("device-desktop", "Diálogos em tela de notebook", "OK e Cancelar ficam sempre à vista; o conteúdo rola quando não cabe."),
+            ("search", "Busca sem acento", "Procurar relatorio acha Relatório nos recentes, nos estilos e no AutoTexto."),
+        ],
+        tambem: &[
+            "A barra de baixo mostra as palavras e os caracteres da seleção.",
+            "Arquivos → Enviar opinião… abre um rascunho no e-mail ou no GitHub; nada sai sozinho.",
+            "Uma configuração que não dá para ler fica guardada, em vez de ser apagada.",
+        ],
+    },
+    Versao {
         numero: "0.3.0",
         data: "16/12/2026",
         resumo: "Tabelas mais práticas, .docx mais fiel e LaTeX ainda mais completo",

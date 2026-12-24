@@ -80,7 +80,7 @@ Legenda: `[X]` feito e compilado · `[ ]` falta.
 
 - [X] Teste `app006_cabecalho_exclusao_undo_e_round_trip_fdoz` falhava antes de 18/10: o conteúdo volta exato no desfazer, só o contador de ids não volta (de propósito); o teste passou a comparar os blocos
 
-## Depois da 0.3.0 (entra nas novidades da próxima versão)
+## Na 0.3.1 (24/12/2026)
 
 - [X] Arquivos → Enviar opinião…: abre um rascunho no e-mail ou no GitHub; o app pergunta sozinho uma única vez, na décima abertura pela tela inicial. Nada é enviado pelo app.
 - [X] A barra de baixo mostra as palavras e os caracteres da seleção.
